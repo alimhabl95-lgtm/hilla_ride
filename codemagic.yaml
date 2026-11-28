@@ -21,7 +21,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "135"
+        BUILD_NUMBER: "136"
       flutter: stable
       # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
       xcode: "27.2"
@@ -46,6 +46,12 @@ workflows:
           - 'app-store-assets/**'
           - 'functions/**'
           - '.firebase/**'
+          - 'firestore.rules'
+          - 'firestore.indexes.json'
+          - 'storage.rules'
+          - 'database.rules.json'
+          - 'firebase.json'
+          - '.firebaserc'
     scripts:
       - name: Verify Flutter iOS project
         script: |
