@@ -21,9 +21,10 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "132"
+        BUILD_NUMBER: "133"
       flutter: stable
-      xcode: latest
+      # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
+      xcode: "27.2"
     triggering:
       events:
         - push
@@ -45,6 +46,13 @@ workflows:
           test -f "$CM_BUILD_DIR/ios/Runner.xcodeproj/project.pbxproj"
           test -f "$CM_BUILD_DIR/ios/build_release_ipa.sh"
           flutter --version
+          xcodebuild -version
+          SDK_VERSION="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "iOS SDK: ${SDK_VERSION}"
+          if [ "${SDK_VERSION%%.*}" -lt 27 ]; then
+            echo "ERROR: iOS SDK ${SDK_VERSION} is older than 27. Select Xcode 27 or later."
+            exit 1
+          fi
       - name: Set up code signing
         script: |
           set -euo pipefail
@@ -65,6 +73,17 @@ workflows:
           bash ios/build_release_ipa.sh
           IPA="$(ls build/ios/ipa/*.ipa | head -1)"
           echo "Built IPA: $IPA"
+          TMP="$(mktemp -d)"
+          unzip -q "$IPA" -d "$TMP"
+          PLIST="$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)"
+          DT_SDK="$(/usr/libexec/PlistBuddy -c 'Print :DTSDKName' "$PLIST")"
+          DT_XCODE="$(/usr/libexec/PlistBuddy -c 'Print :DTXcode' "$PLIST")"
+          echo "IPA built with SDK ${DT_SDK}, Xcode ${DT_XCODE}"
+          rm -rf "$TMP"
+          case "$DT_SDK" in
+            iphoneos2[7-9]*|iphoneos[3-9][0-9]*) ;;
+            *) echo "ERROR: IPA SDK ${DT_SDK} does not meet the iOS 27 SDK requirement."; exit 1 ;;
+          esac
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
@@ -92,7 +111,7 @@ workflows:
         XCODE_SCHEME: HelloTukTuk
         MARKETING_VERSION: "2.2.0"
         BUILD_NUMBER: "131"
-      xcode: latest
+      xcode: "27.2"
     # Manual start only — avoids duplicate TestFlight uploads alongside Flutter iOS.
     scripts:
       - name: Verify native Swift project
