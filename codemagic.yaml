@@ -21,7 +21,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "134"
+        BUILD_NUMBER: "135"
       flutter: stable
       # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
       xcode: "27.2"
@@ -33,6 +33,19 @@ workflows:
           include: true
         - pattern: main
           include: true
+    # Website, docs and Android-only pushes must not rebuild iOS: a rebuild
+    # reuses BUILD_NUMBER and App Store Connect rejects the duplicate upload.
+    when:
+      changeset:
+        excludes:
+          - 'web/**'
+          - 'docs/**'
+          - '**/*.md'
+          - 'android/**'
+          - 'play-store-assets/**'
+          - 'app-store-assets/**'
+          - 'functions/**'
+          - '.firebase/**'
     scripts:
       - name: Verify Flutter iOS project
         script: |
