@@ -273,8 +273,12 @@ class FcmTokenSync extends StatefulWidget {
   State<FcmTokenSync> createState() => _FcmTokenSyncState();
 }
 
-class _FcmTokenSyncState extends State<FcmTokenSync> {
+class _FcmTokenSyncState extends State<FcmTokenSync>
+    with WidgetsBindingObserver {
   var _initialized = false;
+
+  static bool get _isIos =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
   @override
   void didChangeDependencies() {
@@ -282,8 +286,20 @@ class _FcmTokenSyncState extends State<FcmTokenSync> {
     if (!_initialized) {
       _initialized = true;
       NotificationService.tokenRefresh().listen((_) => _syncToken());
+      if (_isIos) WidgetsBinding.instance.addObserver(this);
     }
     _syncToken();
+  }
+
+  @override
+  void dispose() {
+    if (_isIos) WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_isIos && state == AppLifecycleState.resumed) _syncToken();
   }
 
   Future<void> _syncToken() async {

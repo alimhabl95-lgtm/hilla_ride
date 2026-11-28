@@ -330,7 +330,30 @@ class NotificationService {
 
   static Future<String?> getToken() async {
     if (kIsWeb) return null;
+    if (defaultTargetPlatform == TargetPlatform.iOS) return _getIosToken();
     return _messaging.getToken();
+  }
+
+  /// iOS cannot issue an FCM token until APNs has registered the device;
+  /// calling getToken() earlier throws `apns-token-not-set`.
+  static Future<String?> _getIosToken() async {
+    try {
+      String? apnsToken;
+      for (var attempt = 0; attempt < 15 && apnsToken == null; attempt++) {
+        apnsToken = await _messaging.getAPNSToken();
+        if (apnsToken == null) {
+          await Future<void>.delayed(const Duration(seconds: 2));
+        }
+      }
+      if (apnsToken == null) {
+        debugPrint('FCM: APNs token not available yet');
+        return null;
+      }
+      return await _messaging.getToken();
+    } catch (error) {
+      debugPrint('FCM iOS getToken failed: $error');
+      return null;
+    }
   }
 
   static Stream<String> tokenRefresh() => _messaging.onTokenRefresh;
