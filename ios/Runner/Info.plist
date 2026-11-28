@@ -41,15 +41,15 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Hello Tuk-Tuk uses your location to show nearby drivers and set your pickup point.</string>
+	<string>Hello Tuk-Tuk uses your location while you use the app to set your pickup point, show nearby drivers, and share your position with your driver or customer during a ride. Drivers' location is also used to receive ride requests in their service area.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Hello Tuk-Tuk uses your location to show nearby drivers and set your pickup point.</string>
+	<string>Hello Tuk-Tuk uses your location while you use the app to set your pickup point, show nearby drivers, and share your position with your driver or customer during a ride. The app does not track your location in the background.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Hello Tuk-Tuk uses the microphone so you can send voice messages to your driver or customer during a ride.</string>
+	<string>Hello Tuk-Tuk uses the microphone only when you record a voice message to your driver or customer during a ride.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Hello Tuk-Tuk uses the camera so drivers can upload ID and profile photos during registration.</string>
+	<string>Hello Tuk-Tuk uses the camera when you take a profile photo, or when drivers photograph their ID or a wallet payment receipt.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Hello Tuk-Tuk uses your photo library so drivers can upload ID and profile photos during registration.</string>
+	<string>Hello Tuk-Tuk uses photos you select for your profile photo, or for drivers' ID and wallet payment receipts.</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>waze</string>

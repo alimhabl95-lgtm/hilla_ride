@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/shared/screens/announcements_screen.dart';
 import 'package:hilla_ride/features/shared/screens/help_support_screen.dart';
+import 'package:hilla_ride/core/config/legal_config.dart';
 import 'package:hilla_ride/features/shared/screens/legal_content_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_history_screen.dart';
 import 'package:hilla_ride/features/shared/screens/user_profile_screen.dart';
@@ -283,6 +284,24 @@ class DriverAndroidSideMenu extends StatelessWidget {
                         );
                       },
                     ),
+                    if (LegalConfig.usesCompanyDocuments)
+                      item(
+                        icon: Icons.description_outlined,
+                        label: l10n.termsOfService,
+                        onTap: () async {
+                          final config = await context
+                              .read<AppState>()
+                              .appConfigService
+                              .getConfig();
+                          if (!context.mounted) return;
+                          await LegalContentScreen.open(
+                            context: context,
+                            kind: LegalContentKind.terms,
+                            config: config,
+                            languageCode: isAr ? 'ar' : 'en',
+                          );
+                        },
+                      ),
                     const Divider(),
                     item(
                       icon: Icons.logout,

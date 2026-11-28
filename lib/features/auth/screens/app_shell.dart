@@ -18,6 +18,7 @@ import 'package:hilla_ride/features/customer/widgets/customer_app_entry.dart';
 import 'package:hilla_ride/features/customer/screens/customer_profile_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_rewards_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_saved_places_screen.dart';
+import 'package:hilla_ride/core/config/legal_config.dart';
 import 'package:hilla_ride/features/shared/screens/legal_content_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_home_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_registration_screen.dart';
@@ -790,6 +791,25 @@ class MobileFloatingChrome extends StatelessWidget {
                         );
                       },
                     ),
+                    if (LegalConfig.usesCompanyDocuments)
+                      item(
+                        icon: Icons.description_outlined,
+                        label: l10n.termsOfService,
+                        onTap: () async {
+                          final config = await context
+                              .read<AppState>()
+                              .appConfigService
+                              .getConfig();
+                          if (!context.mounted) return;
+                          await LegalContentScreen.open(
+                            context: context,
+                            kind: LegalContentKind.terms,
+                            config: config,
+                            languageCode:
+                                l10n.localeName.startsWith('ar') ? 'ar' : 'en',
+                          );
+                        },
+                      ),
                     const Divider(),
                     item(
                       icon: Icons.logout,

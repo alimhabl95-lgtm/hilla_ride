@@ -71,7 +71,11 @@ class LegalContentScreen extends StatelessWidget {
       LegalContentKind.contact => config.contactFor(languageCode),
     };
 
-    if (inline.trim().isNotEmpty) {
+    final useInline = inline.trim().isNotEmpty &&
+        !(LegalConfig.usesCompanyDocuments &&
+            (kind == LegalContentKind.privacy ||
+                kind == LegalContentKind.terms));
+    if (useInline) {
       await Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => LegalContentScreen(

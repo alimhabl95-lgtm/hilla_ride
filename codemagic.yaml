@@ -21,7 +21,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "131"
+        BUILD_NUMBER: "132"
       flutter: stable
       xcode: latest
     triggering:
