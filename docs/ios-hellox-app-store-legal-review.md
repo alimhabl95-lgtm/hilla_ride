@@ -2,7 +2,7 @@
 
 Scope: iOS app only (bundle `com.hillaride.hillaRide`, team `XAZ6V7UTYT`, App Store Connect app 6786867377). Android is unchanged.
 
-Status: drafts for management approval. Nothing has been submitted to App Review.
+Status: final versions awaiting owner sign-off (preview: https://hello-tiktok-57dc5--hellox-signoff-664ckepa.web.app/legal/). The live URLs still show the drafts. Nothing has been submitted to App Review.
 
 ## 1. Documents and public URLs
 
@@ -11,7 +11,7 @@ Status: drafts for management approval. Nothing has been submitted to App Review
 | Privacy Policy | https://hello-tiktok-57dc5.web.app/legal/hellox-privacy.html | `web/legal/hellox-privacy.html` |
 | Terms and Conditions | https://hello-tiktok-57dc5.web.app/legal/hellox-terms.html | `web/legal/hellox-terms.html` |
 
-Both are static pages on Firebase Hosting and do not require sign-in. Both carry a visible "Draft for management approval" notice. Remove that notice, and fill every "[to be confirmed]" item, before App Review submission.
+Both are static pages on Firebase Hosting and do not require sign-in. The final versions in the repository have no draft notice or placeholders; they replace the live drafts after owner sign-off.
 
 The existing `privacy.html` / `terms.html` pages and the inline legal text in remote config are still used by Android and the web app. They are not shown on iOS.
 
@@ -30,20 +30,20 @@ The existing `privacy.html` / `terms.html` pages and the inline legal text in re
 
 | Data | Who | Why | Where stored | Shared with | Deleted by in-app account deletion? |
 | --- | --- | --- | --- | --- | --- |
-| Name, phone number | All | Account, sign-in (phone mapped to an internal auth email), shown to the other party in a ride | Firebase Auth, Firestore `users` | Firebase; the other party in a ride | Yes. A `released_phones` record (phone + old UID) is kept |
+| Name, phone number | All | Account, sign-in (phone mapped to an internal auth email), shown to the other party in a ride | Firebase Auth, Firestore `users` | Firebase; the other party in a ride | Yes. A `released_phones` record (phone only) is kept until the number is registered again; it can no longer be listed by clients |
 | Email | Optional | Account contact | Firestore `users` | Firebase | Yes |
 | Password | All | Sign-in | Firebase Auth only | Firebase | Yes |
 | Profile photo | Optional | Profile | Cloud Storage | Firebase; the other party in a ride | Yes |
-| Driver ID photo, plate, colour, vehicle type, licence | Drivers | Verification, shown to customer (plate) | Firestore `drivers`, Storage | Firebase; customer sees plate | Yes |
+| Driver age, ID photo, plate, colour, vehicle type, licence | Drivers | Verification, shown to customer (plate) | Firestore `drivers`, Storage | Firebase; customer sees plate. ID photo readable only by the driver and admins (via server) | Yes |
 | Precise location | All (While Using only) | Pickup, nearby drivers, live tracking, area matching | Firestore user/driver/ride docs | Firebase; Google Maps Platform; the other party during a ride | Yes (with profile and rides) |
 | Trip records (points, fare, commission, status, timestamps, ratings, cancellations) | All | Service, earnings, disputes | Firestore `rides` | Firebase; the other party | Yes. Also removes the trip from the other party's history |
-| Ride rejections | Drivers | Do not re-offer rejected rides | Firestore | Firebase | **No** |
+| Ride rejections | Drivers | Do not re-offer rejected rides | Firestore | Firebase | Yes |
 | Chat text | All | In-ride communication | Firestore ride sub-collection | Firebase; the other party | Yes |
-| Chat voice / images | All | In-ride communication | Cloud Storage | Firebase; the other party | **No** |
+| Chat voice messages | All | In-ride communication | Cloud Storage | Firebase; the other party | Yes |
 | Support messages | All | Support | Firestore | Firebase | Yes |
-| Complaints | All | Complaints handling | Firestore | Firebase | **No** |
-| Wallet ledger, recharge requests (receipt screenshot), withdrawal requests (cardholder name, **full card number**) | Drivers | Wallet and payouts | Firestore, Storage | Firebase; HELLOX staff | **No** |
-| Rewards, referrals, favourite businesses, business orders | Customers | Rewards and offers | Firestore | Firebase | **No** |
+| Complaints | All | Complaints handling | Firestore | Firebase | Yes (complaints the user submitted) |
+| Wallet ledger, recharge requests (receipt screenshot), withdrawal requests (cardholder name, last 4 digits), reward payments | Drivers | Wallet and payouts | Firestore, Storage | Firebase; HELLOX staff | No: kept as financial records as long as the law requires. Full card number is stored server-only and erased when the withdrawal closes |
+| Referral info, saved places, favourite businesses, reward progress | All | Rewards and offers | Firestore | Firebase | Yes (reward payments to drivers are kept as financial records) |
 | Push token | All | Notifications | Firestore user doc | Firebase Cloud Messaging, Apple APNs | Yes |
 | Language and notification preferences | All | App settings | On device (UserDefaults) | No one | Removed with the app |
 
@@ -73,7 +73,7 @@ There is no background location mode in `UIBackgroundModes`. Only `fetch` and `r
 ## 6. Apple requirements checked
 
 - 5.1.1(i): privacy policy link in the app and in App Store Connect. Done in the app; the URL must be entered in App Store Connect.
-- 5.1.1(v): in-app account deletion exists (Settings → Delete account). **Gap:** some data is kept after deletion (see section 3). Apple expects associated data to be deleted unless it must legally be kept, and users told what is kept. The policy currently discloses what is retained. Management should decide whether to extend server-side deletion (`deleteMyAccount` in `functions/index.js`, shared backend) or confirm legal retention periods.
+- 5.1.1(v): in-app account deletion exists (profile, then Delete account). Since 28 Nov 2026 it also deletes chat voice files, complaints the user submitted, ride rejection records, reward progress, all profile sub-collections, and pending withdrawals with their card numbers. Only financial records, the released-phone marker, and admin audit logs remain; the policy and the iOS deletion dialog say so.
 - 5.1.1(ix): apps in sensitive categories should be submitted by a legal entity. The App Store seller name comes from the Apple Developer account. If the current account is an individual account, it must be converted to or re-enrolled as an organisation (HELLOX TECHNOLOGIES LTD, needs a D-U-N-S number) before the seller shows as the company. Only the account holder can do this with Apple.
 - 5.1.2(i): the app does not require location or notifications to open or browse.
 - Privacy manifest (`ios/Runner/PrivacyInfo.xcprivacy`) updated to declare the collected data types below.
@@ -93,24 +93,40 @@ Tracking: **No**, for all data types. Linked to the user: **Yes**, for all. Purp
 
 Not collected: Health, Fitness, Contacts, Browsing History, Search History, Sensitive Info, Diagnostics, Usage Data, Advertising Data.
 
-## 8. Items needing management confirmation
+## 8. Resolution of open items (28 Nov 2026)
 
-1. ~~Company registration number and registered address.~~ Confirmed 28 Nov 2026: SC895882, 9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ.
-2. Effective date of both documents.
-3. Relationship between HELLOX and Hello Tuk-Tuk (brand owned by HELLOX?) and whether drivers are independent contractors.
-4. Minimum user age.
-5. Commission rate, cancellation fees (the app currently charges none), refunds, and fare-dispute process.
-6. Complaint and data-request response times.
-7. Limitation of liability wording (needs legal counsel).
-8. Governing law and jurisdiction.
-9. Retention periods for retained data. (Firestore region verified: `nam5`, United States multi-region.)
-10. Incomplete account deletion (section 6): extend deletion or confirm legal retention.
-11. Withdrawal requests store full card numbers in Firestore. Recommend storing only the last four digits or using a payout provider.
-12. Apple Developer account type and seller name (organisation enrolment).
-13. Arabic translation of both documents after the English versions are approved.
+Resolved from verified app behaviour or applicable law:
+- Company number and registered office: confirmed by management.
+- Data location: Firestore `nam5` (United States).
+- Commission: percentage set by HELLOX, shown per ride in the driver wallet (no rate stated).
+- Cancellation fees: none charged today (verified); any future fee must be shown in the app first.
+- Fare disputes and complaints: handled through in-app complaints or email (no response-time commitment).
+- Data-request response time: one month (UK GDPR Article 12).
+- Driver minimum age 18: enforced in the sign-up form.
+- Account deletion and card-number storage: fixed server-side (see section 10).
+
+Owner decisions (recommended options used in the final text):
+- Effective date: 1 December 2026.
+- Customer minimum age: 18.
+- Drivers are independent and not employees of HELLOX.
+- Liability: standard UK consumer-safe wording; counsel review recommended.
+- Governing law: Scotland, with consumers' mandatory local protections preserved.
+- Apple Developer organisation account for the seller name.
+- Arabic translation after English sign-off.
 
 ## 9. Build
 
-- Codemagic workflow `hello-tuk-tuk-flutter-ios`, version 1.1.0 build 132.
+- Codemagic workflow `hello-tuk-tuk-flutter-ios`, Xcode 27.2. Build 134 is in TestFlight; the next build will add the iOS-only deletion-dialog text.
 - Upload to App Store Connect only (`submit_to_testflight: false`). Add the build to an internal tester group manually.
-- Do not submit for App Review until management approves the build and both documents.
+- Do not submit for App Review until the owner approves the build and both documents.
+
+## 10. Backend privacy and security fixes deployed (28 Nov 2026)
+
+- Account deletion extended (`deleteUserFirestoreData`, `deleteRidesForUser`).
+- Withdrawal card numbers erased on cancel, reject, complete, and account deletion; the hourly `privacyMaintenance` job erases any remaining closed ones.
+- Driver ID photos and wallet receipts: Storage reads limited to the owner (admins use server functions). The public ID-photo link is no longer stored on driver profiles, and existing links are revoked by `privacyMaintenance`.
+- `released_phones`: clients can no longer list it; the old account ID is no longer stored.
+- `requestPasswordReset` restricted to admins; `resetPasswordByPhoneVerified` now requires a verification code; the debug functions `sendWhatsAppOtpDebug` and `sendWhatsAppOtpDryRun` were deleted.
+- Functions runtime moved to Node.js 22 (Node.js 20 can no longer be deployed).
+- Still open: `resetPasswordByPhone` (used by Forgot Password) accepts any phone number without verification. This is the owner's decision.
+- Still open: `users` and `drivers` profiles are readable by every signed-in user. Fixing this needs app changes on both platforms.
