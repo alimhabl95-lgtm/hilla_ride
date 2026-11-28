@@ -42,16 +42,13 @@ const {
   createVerifyWhatsAppOtp,
   createSignUpWithVerifiedPhone,
   runSignUpWithVerifiedPhone,
-  createResetPasswordByPhoneVerified,
   getSignupPromoFields,
   authEmailFromPhoneKey,
-  runResetPasswordByPhone,
 } = require("./whatsapp_otp");
 
 const sendWhatsAppOtpV1 = createSendWhatsAppOtp(normalizePhone);
 const verifyWhatsAppOtpV1 = createVerifyWhatsAppOtp(normalizePhone);
 const signUpWithVerifiedPhoneV1 = createSignUpWithVerifiedPhone(normalizePhone);
-const resetPasswordByPhoneVerifiedV1 = createResetPasswordByPhoneVerified(normalizePhone);
 
 async function sendToToken(token, title, body, data = {}, soundName, options = {}) {
   if (!token) return false;
@@ -1830,9 +1827,15 @@ exports.signUpWithVerifiedPhone = onCall(
   { region: "us-central1", invoker: "public" },
   async (request) => runSignUpWithVerifiedPhone(normalizePhone, request.data, request.auth),
 );
-exports.resetPasswordByPhoneVerified = authAdminCallable(async (data) =>
-  runResetPasswordByPhone(normalizePhone, data, { requireVerification: true }),
-);
+// Self-service password reset is disabled: callers must not learn whether a
+// phone number has an account, and no password may change without a verified owner.
+async function passwordResetDisabled() {
+  throw new functions.https.HttpsError(
+    "failed-precondition",
+    "Password reset is currently unavailable. Please contact Hello Tuk-Tuk support.",
+  );
+}
+exports.resetPasswordByPhoneVerified = functions.https.onCall(passwordResetDisabled);
 
 exports.registerWithPhonePassword = functions.https.onCall(async (data) => {
   try {
@@ -2006,9 +2009,7 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
   return { ok: true, approvalStatus: status, registrationBonusIqd };
 });
 
-exports.resetPasswordByPhone = authAdminCallable(async (data) =>
-  runResetPasswordByPhone(normalizePhone, data),
-);
+exports.resetPasswordByPhone = functions.https.onCall(passwordResetDisabled);
 
 exports.testPing = functions.https.onCall(async () => {
   return { ok: true, ts: Date.now() };

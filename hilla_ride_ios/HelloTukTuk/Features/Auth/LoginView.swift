@@ -98,12 +98,6 @@ struct LoginView: View {
                         .tint(BrandColors.teal)
 
                         Spacer()
-
-                        Button(L10n.string(.forgotPassword, language: appState.language)) {
-                            showForgotPassword = true
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(BrandColors.tealDark)
                     }
 
                     if let errorMessage {

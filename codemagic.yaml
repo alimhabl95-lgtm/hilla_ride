@@ -72,6 +72,12 @@ workflows:
             echo "ERROR: iOS SDK ${SDK_VERSION} is older than 27. Select Xcode 27 or later."
             exit 1
           fi
+      - name: Login screen tests
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          flutter pub get
+          flutter test test/login_forgot_password_test.dart
       - name: Set up code signing
         script: |
           set -euo pipefail

@@ -1,4 +1,5 @@
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/auth/auth_error_messages.dart';
 import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
@@ -22,6 +23,9 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  bool get _passwordResetDisabled =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   var _rememberMe = true;
@@ -129,22 +133,23 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => const ForgotPasswordScreen(),
+                  if (!_passwordResetDisabled)
+                    TextButton(
+                      onPressed: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const ForgotPasswordScreen(),
+                          ),
+                        );
+                      },
+                      child: Text(
+                        l10n.forgotPassword,
+                        style: const TextStyle(
+                          color: AppBrandAssets.brandTealDark,
+                          fontWeight: FontWeight.w600,
                         ),
-                      );
-                    },
-                    child: Text(
-                      l10n.forgotPassword,
-                      style: const TextStyle(
-                        color: AppBrandAssets.brandTealDark,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
                 ],
               ),
               const SizedBox(height: 20),
