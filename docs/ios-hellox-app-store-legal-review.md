@@ -95,7 +95,7 @@ Not collected: Health, Fitness, Contacts, Browsing History, Search History, Sens
 
 ## 8. Items needing management confirmation
 
-1. Company registration number and registered address.
+1. ~~Company registration number and registered address.~~ Confirmed 28 Nov 2026: SC895882, 9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ.
 2. Effective date of both documents.
 3. Relationship between HELLOX and Hello Tuk-Tuk (brand owned by HELLOX?) and whether drivers are independent contractors.
 4. Minimum user age.
@@ -103,7 +103,7 @@ Not collected: Health, Fitness, Contacts, Browsing History, Search History, Sens
 6. Complaint and data-request response times.
 7. Limitation of liability wording (needs legal counsel).
 8. Governing law and jurisdiction.
-9. Firebase data region and retention periods for retained data.
+9. Retention periods for retained data. (Firestore region verified: `nam5`, United States multi-region.)
 10. Incomplete account deletion (section 6): extend deletion or confirm legal retention.
 11. Withdrawal requests store full card numbers in Firestore. Recommend storing only the last four digits or using a payout provider.
 12. Apple Developer account type and seller name (organisation enrolment).
