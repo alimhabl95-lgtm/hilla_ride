@@ -203,7 +203,10 @@ service cloud.firestore {
 
     match /released_phones/{phoneKey} {
 
-      allow read: if true;
+      // Sign-up checks a single number before auth; listing would expose
+      // every deleted account's phone number.
+      allow get: if true;
+      allow list: if isAdminUser();
 
       allow create, update: if isManager()
         || (isAssistant() && hasPermission('customers'))

@@ -5,8 +5,14 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    match /driver_applications/{userId}/{allPaths=**} {
+    // Customers may load a driver's profile photo; ID documents are readable
+    // only by the driver (admins use getDriverPhotoForAdmin).
+    match /driver_applications/{userId}/profile_photo.jpg {
       allow read: if signedIn();
+    }
+
+    match /driver_applications/{userId}/{allPaths=**} {
+      allow read: if signedIn() && request.auth.uid == userId;
       allow write: if signedIn()
         && request.auth.uid == userId
         && request.resource.size < 15 * 1024 * 1024;
@@ -19,8 +25,9 @@ service firebase.storage {
         && request.resource.size < 15 * 1024 * 1024;
     }
 
+    // Payment receipts: the driver only (admins use getWalletReceiptForAdmin).
     match /wallet_recharges/{userId}/{allPaths=**} {
-      allow read: if signedIn();
+      allow read: if signedIn() && request.auth.uid == userId;
       allow write: if signedIn()
         && request.auth.uid == userId
         && request.resource.size < 10 * 1024 * 1024

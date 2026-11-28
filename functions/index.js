@@ -43,7 +43,6 @@ const {
   createSignUpWithVerifiedPhone,
   runSignUpWithVerifiedPhone,
   createResetPasswordByPhoneVerified,
-  createSendWhatsAppOtpDebug,
   getSignupPromoFields,
   authEmailFromPhoneKey,
   runResetPasswordByPhone,
@@ -284,6 +283,50 @@ exports.cleanupStaleMapPresence = functions.pubsub
     functions.logger.info("cleanupStaleMapPresence", {
       deleted: snapshot.size,
     });
+    return null;
+  });
+
+exports.privacyMaintenance = functions.pubsub
+  .schedule("every 60 minutes")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const bucket = admin.storage().bucket();
+
+    let secretsDeleted = 0;
+    const secrets = await db.collection("walletWithdrawalSecrets").limit(300).get();
+    for (const secret of secrets.docs) {
+      const request = await db.collection("walletWithdrawalRequests").doc(secret.id).get();
+      const status = String(request.data()?.status || "");
+      if (!request.exists || CLOSED_WITHDRAWAL_STATUSES.has(status)) {
+        await deleteWithdrawalSecret(secret.id);
+        secretsDeleted += 1;
+      }
+    }
+
+    let idLinksRemoved = 0;
+    const drivers = await db
+      .collection("drivers")
+      .where("idPhotoUrl", ">", "")
+      .limit(100)
+      .get();
+    for (const driver of drivers.docs) {
+      try {
+        const file = bucket.file(`driver_applications/${driver.id}/id_photo.jpg`);
+        const [exists] = await file.exists();
+        if (exists) {
+          await file.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+        }
+        await driver.ref.update({ idPhotoUrl: admin.firestore.FieldValue.delete() });
+        idLinksRemoved += 1;
+      } catch (error) {
+        functions.logger.warn("privacyMaintenance id link skipped", {
+          driverId: driver.id,
+          message: error.message,
+        });
+      }
+    }
+
+    functions.logger.info("privacyMaintenance", { secretsDeleted, idLinksRemoved });
     return null;
   });
 
@@ -1788,7 +1831,7 @@ exports.signUpWithVerifiedPhone = onCall(
   async (request) => runSignUpWithVerifiedPhone(normalizePhone, request.data, request.auth),
 );
 exports.resetPasswordByPhoneVerified = authAdminCallable(async (data) =>
-  runResetPasswordByPhone(normalizePhone, data),
+  runResetPasswordByPhone(normalizePhone, data, { requireVerification: true }),
 );
 
 exports.registerWithPhonePassword = functions.https.onCall(async (data) => {
@@ -1971,18 +2014,8 @@ exports.testPing = functions.https.onCall(async () => {
   return { ok: true, ts: Date.now() };
 });
 
-exports.sendWhatsAppOtpDryRun = functions.https.onCall(async (data) => {
-  const payload = data && typeof data === "object" && data.data ? data.data : data;
-  return {
-    ok: true,
-    phone: String(payload?.phone || ""),
-    purpose: String(payload?.purpose || ""),
-  };
-});
-
-exports.sendWhatsAppOtpDebug = createSendWhatsAppOtpDebug(normalizePhone);
-
-exports.requestPasswordReset = authAdminCallable(async (data) => {
+exports.requestPasswordReset = authAdminCallable(async (data, context) => {
+  await assertAdminPermissionAny(context, ["customers", "allDrivers"]);
   const phone = normalizePhone(String(data.phone || "").trim());
   if (!phone) {
     throw new functions.https.HttpsError("invalid-argument", "Phone number required.");
@@ -2067,12 +2100,73 @@ async function deleteCollection(ref) {
   await deleteQueryBatch(ref);
 }
 
+async function deleteAllSubcollections(docRef) {
+  const subcollections = await docRef.listCollections();
+  for (const collectionRef of subcollections) {
+    await deleteCollection(collectionRef);
+  }
+}
+
+async function deleteWhere(collectionName, field, value) {
+  await deleteQueryBatch(
+    admin.firestore().collection(collectionName).where(field, "==", value),
+  );
+}
+
 async function deleteDriverFirestoreData(driverId) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
-  await deleteCollection(driverRef.collection("bonuses"));
-  await deleteCollection(driverRef.collection("profit_settlements"));
+  await deleteAllSubcollections(driverRef);
   await driverRef.delete();
+}
+
+const CLOSED_WITHDRAWAL_STATUSES = new Set(["completed", "rejected", "cancelled"]);
+
+async function deleteWithdrawalSecret(requestId) {
+  if (!requestId) return;
+  try {
+    await admin.firestore().collection("walletWithdrawalSecrets").doc(requestId).delete();
+  } catch (error) {
+    functions.logger.warn("deleteWithdrawalSecret failed", {
+      requestId,
+      message: error.message,
+    });
+  }
+}
+
+// Pending withdrawals are cancelled (the driver could cancel them anyway) and
+// card numbers are erased. Approved/processing payouts keep the card number
+// until an admin completes or rejects them; the secret is erased then.
+async function closeWithdrawalsForDeletedDriver(driverId) {
+  const db = admin.firestore();
+  const snapshot = await db
+    .collection("walletWithdrawalRequests")
+    .where("driverId", "==", driverId)
+    .get();
+  for (const doc of snapshot.docs) {
+    const status = String(doc.data()?.status || "");
+    if (status === "pending") {
+      await doc.ref.update({
+        status: "cancelled",
+        cancelReason: "account_deleted",
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await deleteWithdrawalSecret(doc.id);
+    } else if (CLOSED_WITHDRAWAL_STATUSES.has(status)) {
+      await deleteWithdrawalSecret(doc.id);
+    }
+  }
+}
+
+async function deleteRideChatMedia(rideId) {
+  try {
+    await admin.storage().bucket().deleteFiles({ prefix: `ride_chat/${rideId}/` });
+  } catch (error) {
+    functions.logger.warn("deleteRideChatMedia skipped", {
+      rideId,
+      message: error.message,
+    });
+  }
 }
 
 // Deletes every ride that references this user (as customer or driver) plus each
@@ -2092,13 +2186,14 @@ async function deleteRidesForUser(userId) {
       }
       for (const doc of snapshot.docs) {
         try {
-          await deleteCollection(doc.ref.collection("messages"));
+          await deleteAllSubcollections(doc.ref);
         } catch (error) {
           functions.logger.warn("deleteRidesForUser messages skipped", {
             rideId: doc.id,
             message: error.message,
           });
         }
+        await deleteRideChatMedia(doc.id);
         await doc.ref.delete();
       }
     }
@@ -2128,9 +2223,9 @@ async function deleteUserFirestoreData(userId, role) {
   const userRef = db.collection("users").doc(userId);
 
   try {
-    await deleteCollection(userRef.collection("saved_places"));
+    await deleteAllSubcollections(userRef);
   } catch (error) {
-    functions.logger.warn("deleteUserFirestoreData saved_places skipped", {
+    functions.logger.warn("deleteUserFirestoreData subcollections skipped", {
       userId,
       message: error.message,
     });
@@ -2141,6 +2236,32 @@ async function deleteUserFirestoreData(userId, role) {
     if (driverDoc.exists) {
       await deleteDriverFirestoreData(userId);
     }
+  }
+
+  const relatedRecords = [
+    ["driverRideRejections", "driverId"],
+    ["rewardProgress", "driverId"],
+    ["complaints", "userId"],
+  ];
+  for (const [collectionName, field] of relatedRecords) {
+    try {
+      await deleteWhere(collectionName, field, userId);
+    } catch (error) {
+      functions.logger.warn("deleteUserFirestoreData related records skipped", {
+        userId,
+        collectionName,
+        message: error.message,
+      });
+    }
+  }
+
+  try {
+    await closeWithdrawalsForDeletedDriver(userId);
+  } catch (error) {
+    functions.logger.warn("deleteUserFirestoreData withdrawals skipped", {
+      userId,
+      message: error.message,
+    });
   }
 
   try {
@@ -2178,7 +2299,6 @@ async function markReleasedPhone(phone, userId) {
 
   await admin.firestore().collection("released_phones").doc(phoneKey).set({
     phone,
-    previousUid: userId,
     releasedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
 }
@@ -2310,7 +2430,6 @@ exports.submitDriverRegistration = functions.https.onCall(async (data, context) 
       vehiclePlate,
       vehicleColor,
       licenseNumber,
-      idPhotoUrl,
       profilePhotoUrl,
       requestedDistrictId,
       requestedSubDistrictId,
@@ -2398,20 +2517,16 @@ exports.syncDriverDocumentsFromStorage = authAdminCallable(async (data, context)
     throw new functions.https.HttpsError("invalid-argument", "Driver id required.");
   }
 
+  // ID photos are served to admins only through getDriverPhotoForAdmin; a
+  // tokenised URL on the driver doc would be readable by every signed-in user.
   const bucket = admin.storage().bucket();
-  const idPhotoUrl = await resolveStoragePhotoUrl(
-    bucket,
-    `driver_applications/${driverId}/id_photo.jpg`,
-  );
+  const idPhotoUrl = "";
   const profilePhotoUrl = await resolveStoragePhotoUrl(
     bucket,
     `driver_applications/${driverId}/profile_photo.jpg`,
   );
 
   const updates = {};
-  if (idPhotoUrl) {
-    updates.idPhotoUrl = idPhotoUrl;
-  }
   if (profilePhotoUrl) {
     updates.profilePhotoUrl = profilePhotoUrl;
   }
@@ -3757,6 +3872,7 @@ exports.cancelWalletWithdrawalRequest = functions.https.onCall(async (data, cont
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
   });
+  await deleteWithdrawalSecret(requestId);
   return { ok: true };
 });
 
@@ -3826,6 +3942,10 @@ exports.reviewWalletWithdrawalRequest = functions.https.onCall(async (data, cont
       referenceId: String(req.referenceId || ""),
     };
   });
+
+  if (!result.approved) {
+    await deleteWithdrawalSecret(requestId);
+  }
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,
@@ -3984,6 +4104,7 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     completedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+  await deleteWithdrawalSecret(requestId);
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,

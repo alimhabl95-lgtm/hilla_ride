@@ -595,11 +595,18 @@ function createResetPasswordByPhoneVerified(normalizePhone) {
   return functions.https.onCall(async (data) => runResetPasswordByPhone(normalizePhone, data));
 }
 
-async function runResetPasswordByPhone(normalizePhone, data) {
+async function runResetPasswordByPhone(normalizePhone, data, { requireVerification = false } = {}) {
   const payload = parseCallablePayload(data);
   const phone = normalizePhone(String(payload.phone || "").trim());
   const newPassword = String(payload.newPassword || "");
   const verificationToken = String(payload.verificationToken || "").trim();
+
+  if (requireVerification && !verificationToken) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Phone verification is required to reset the password.",
+    );
+  }
 
   if (!phone || !newPassword) {
     throw new functions.https.HttpsError(
