@@ -30,8 +30,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deleteAccount => 'حذف الحساب';
 
   @override
-  String get deleteAccountMessage =>
-      'سيؤدي هذا إلى حذف حسابك وملفك الشخصي وسجل رحلاتك نهائياً. يمكنك التسجيل مرة أخرى لاحقاً بنفس رقم الهاتف.';
+  String get deleteAccountMessage => 'سيؤدي هذا إلى حذف حسابك وملفك الشخصي وسجل رحلاتك نهائياً. يمكنك التسجيل مرة أخرى لاحقاً بنفس رقم الهاتف.';
+
+  @override
+  String get deleteAccountMessageIos => 'سيؤدي هذا إلى حذف حسابك وملفك الشخصي وسجل رحلاتك ورسائلك نهائياً. تُحفظ سجلات محفظة السائق والمدفوعات فقط للمدة التي يفرضها القانون. راجع سياسة الخصوصية للتفاصيل. يمكنك التسجيل مرة أخرى لاحقاً بنفس رقم الهاتف.';
 
   @override
   String get deleteAccountConfirm => 'حذف نهائي';
@@ -121,15 +123,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get searchAction => 'بحث';
 
   @override
-  String get searchPlacesHint =>
-      'اكتب بالعربية ثم اضغط بحث. على المحاكي: Win+Space لاختيار لوحة العربية';
+  String get searchPlacesHint => 'اكتب بالعربية ثم اضغط بحث. على المحاكي: Win+Space لاختيار لوحة العربية';
 
   @override
   String get searchFieldHint => 'ابحث أو اكتب بالإنجليزية (hospital, market)';
 
   @override
-  String get searchTapPlaceHint =>
-      'اضغط على مكان من القائمة، أو اختر تصنيفاً أدناه';
+  String get searchTapPlaceHint => 'اضغط على مكان من القائمة، أو اختر تصنيفاً أدناه';
 
   @override
   String placesInHillaCount(int count) {
@@ -173,8 +173,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pendingApprovalTitle => 'بانتظار موافقة المدير';
 
   @override
-  String get pendingApprovalBody =>
-      'سيتم تفعيل حسابك بعد مراجعة المدير لمعلوماتك.';
+  String get pendingApprovalBody => 'سيتم تفعيل حسابك بعد مراجعة المدير لمعلوماتك.';
 
   @override
   String get rejectedTitle => 'تم رفض التسجيل';
@@ -195,8 +194,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rejectRide => 'رفض الرحلة';
 
   @override
-  String get activeRideExists =>
-      'لديك رحلة نشطة بالفعل. أنهِها أو ألغِها قبل حجز رحلة أخرى.';
+  String get activeRideExists => 'لديك رحلة نشطة بالفعل. أنهِها أو ألغِها قبل حجز رحلة أخرى.';
 
   @override
   String get managerTitle => 'موافقات السائقين';
@@ -223,8 +221,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rejectDriverConfirmBody => 'سيظهر للسائق رسالة رفض في التطبيق.';
 
   @override
-  String get rejectedDriverHint =>
-      'إذا كان هذا خطأ، اطلب من المدير الموافقة على حسابك مرة أخرى من لوحة الإدارة.';
+  String get rejectedDriverHint => 'إذا كان هذا خطأ، اطلب من المدير الموافقة على حسابك مرة أخرى من لوحة الإدارة.';
 
   @override
   String get noPendingDrivers => 'لا توجد طلبات سائقين معلقة';
@@ -233,12 +230,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get noDriversYet => 'لا يوجد سائقون مسجلون بعد.';
 
   @override
-  String get pendingDriversLoadError =>
-      'تعذّر تحميل السائقين. انشر قواعد Firestore من firestore.rules في Firebase Console → Firestore → Rules ثم Publish. تأكد أيضاً أنك مسجل دخول كمدير.';
+  String get pendingDriversLoadError => 'تعذّر تحميل السائقين. انشر قواعد Firestore من firestore.rules في Firebase Console → Firestore → Rules ثم Publish. تأكد أيضاً أنك مسجل دخول كمدير.';
 
   @override
-  String get checkAllDriversTab =>
-      'نصيحة: افتح تبويب كل السائقين لرؤية جميع السائقين المسجلين.';
+  String get checkAllDriversTab => 'نصيحة: افتح تبويب كل السائقين لرؤية جميع السائقين المسجلين.';
 
   @override
   String get unnamedDriver => 'سائق (الاسم غير محفوظ)';
@@ -250,8 +245,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get routeToDestination => 'من الانطلاق إلى الوجهة';
 
   @override
-  String get firebaseSetupRequired =>
-      'Firebase غير مهيأ. نفّذ: flutterfire configure';
+  String get firebaseSetupRequired => 'Firebase غير مهيأ. نفّذ: flutterfire configure';
 
   @override
   String get currentLocation => 'موقعي الحالي';
@@ -388,12 +382,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driveAndEarnDesc => 'أنشئ حساب السائق وابدأ بقبول الرحلات';
 
   @override
-  String get accountAlreadyOpenElsewhere =>
-      'هذا الحساب مفتوح على هاتف آخر. سجّل الخروج منه أولاً ثم حاول مرة أخرى.';
+  String get accountAlreadyOpenElsewhere => 'هذا الحساب مفتوح على هاتف آخر. سجّل الخروج منه أولاً ثم حاول مرة أخرى.';
 
   @override
-  String get accountLoggedInElsewhere =>
-      'تم تسجيل خروجك لأن الحساب فُتح على هاتف آخر.';
+  String get accountLoggedInElsewhere => 'تم تسجيل خروجك لأن الحساب فُتح على هاتف آخر.';
 
   @override
   String get switchMode => 'تغيير الوضع';
@@ -405,19 +397,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get managerAccessDenied => 'لوحة الإدارة مخصصة لحسابات المدير فقط.';
 
   @override
-  String get phoneNumberInvalid =>
-      'أدخل رقم هاتف عراقي صحيح (9 أرقام بعد +964).';
+  String get phoneNumberInvalid => 'أدخل رقم هاتف عراقي صحيح (9 أرقام بعد +964).';
 
   @override
   String get phoneHintExample => '7901234567';
 
   @override
-  String get phoneVerificationFailed =>
-      'فشل التحقق من الهاتف. تحقق من إعداد Firebase وحاول مرة أخرى.';
+  String get phoneVerificationFailed => 'فشل التحقق من الهاتف. تحقق من إعداد Firebase وحاول مرة أخرى.';
 
   @override
-  String get webPhoneLoginHint =>
-      'على الويب، يحتاج تسجيل الدخول إلى Firebase وreCAPTCHA. للاختبار استخدم هاتف Android أو محاكي.';
+  String get webPhoneLoginHint => 'على الويب، يحتاج تسجيل الدخول إلى Firebase وreCAPTCHA. للاختبار استخدم هاتف Android أو محاكي.';
 
   @override
   String get loginTitle => 'تسجيل الدخول';
@@ -447,19 +436,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get signupSuccessTitle => 'تم إنشاء الحساب بنجاح';
 
   @override
-  String get signupSuccessMessage =>
-      'حسابك جاهز. سجّل الدخول برقم هاتفك وكلمة المرور.';
+  String get signupSuccessMessage => 'حسابك جاهز. سجّل الدخول برقم هاتفك وكلمة المرور.';
 
   @override
   String get driverSignupSuccessTitle => 'شكراً لك!';
 
   @override
-  String get driverSignupSuccessMessage =>
-      'تم إكمال التسجيل بنجاح. يرجى انتظار موافقة المدير قبل البدء بالعمل.';
+  String get driverSignupSuccessMessage => 'تم إكمال التسجيل بنجاح. يرجى انتظار موافقة المدير قبل البدء بالعمل.';
 
   @override
-  String get passwordResetFailed =>
-      'تعذر إعادة تعيين كلمة المرور. حاول مرة أخرى.';
+  String get passwordResetFailed => 'تعذر إعادة تعيين كلمة المرور. حاول مرة أخرى.';
 
   @override
   String get vehicleColor => 'لون التكتك';
@@ -498,8 +484,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get resetFailed => 'تعذّر إرسال رابط إعادة التعيين.';
 
   @override
-  String get forgotPasswordHint =>
-      'أدخل رقم هاتفك أو بريدك لإعادة تعيين كلمة المرور.';
+  String get forgotPasswordHint => 'أدخل رقم هاتفك أو بريدك لإعادة تعيين كلمة المرور.';
 
   @override
   String get sendResetLink => 'إرسال رابط إعادة التعيين';
@@ -514,8 +499,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get bookNowButton => 'احجز الآن';
 
   @override
-  String get bookRideFailed =>
-      'تعذّر إكمال الحجز. تحقق من الاتصال وحاول مرة أخرى.';
+  String get bookRideFailed => 'تعذّر إكمال الحجز. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
   String get currentRideTitle => 'الرحلة الحالية';
@@ -524,8 +508,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickupDestinationRequired => 'اختر نقطة الانطلاق والوجهة أولاً.';
 
   @override
-  String get pickupDestinationMustDiffer =>
-      'يجب أن تكون نقطة الانطلاق مختلفة عن الوجهة (100 متر على الأقل).';
+  String get pickupDestinationMustDiffer => 'يجب أن تكون نقطة الانطلاق مختلفة عن الوجهة (100 متر على الأقل).';
 
   @override
   String get governorateLabel => 'المحافظة';
@@ -555,8 +538,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get findingDriverTitle => 'البحث عن سائق';
 
   @override
-  String get findingDriverSubtitle =>
-      'إشعار السائقين المتصلين في مدينتك. أول من يقبل يحصل على الرحلة.';
+  String get findingDriverSubtitle => 'إشعار السائقين المتصلين في مدينتك. أول من يقبل يحصل على الرحلة.';
 
   @override
   String get driverAssignedTitle => 'تم تعيين السائق';
@@ -590,46 +572,37 @@ class AppLocalizationsAr extends AppLocalizations {
   String get searchOutsideRegion => 'هذا الموقع خارج المنطقة المحددة.';
 
   @override
-  String get googleMapsKeyRequired =>
-      'أضف مفتاح Google Maps لتفعيل البحث عبر الإنترنت.';
+  String get googleMapsKeyRequired => 'أضف مفتاح Google Maps لتفعيل البحث عبر الإنترنت.';
 
   @override
-  String get placesApiDenied =>
-      'البحث عبر الإنترنت محدود. النتائج أدناه من OpenStreetMap في هذه المنطقة.';
+  String get placesApiDenied => 'البحث عبر الإنترنت محدود. النتائج أدناه من OpenStreetMap في هذه المنطقة.';
 
   @override
   String get locatingCurrentPosition => 'جاري تحديد موقعك…';
 
   @override
-  String get searchUsingOpenStreetMap =>
-      'عرض الأماكن من OpenStreetMap في هذه المنطقة.';
+  String get searchUsingOpenStreetMap => 'عرض الأماكن من OpenStreetMap في هذه المنطقة.';
 
   @override
-  String get locationServiceDisabled =>
-      'فعّل خدمة الموقع (GPS) من إعدادات الهاتف.';
+  String get locationServiceDisabled => 'فعّل خدمة الموقع (GPS) من إعدادات الهاتف.';
 
   @override
-  String get locationPermissionDenied =>
-      'التطبيق يحتاج إذن الموقع. اسمح به من إعدادات التطبيق.';
+  String get locationPermissionDenied => 'التطبيق يحتاج إذن الموقع. اسمح به من إعدادات التطبيق.';
 
   @override
-  String get locationFetchFailed =>
-      'تعذّر تحديد موقع GPS. اضغط أيقونة الموقع للمحاولة مرة أخرى.';
+  String get locationFetchFailed => 'تعذّر تحديد موقع GPS. اضغط أيقونة الموقع للمحاولة مرة أخرى.';
 
   @override
-  String get authEmailPasswordDisabled =>
-      'Enable Email/Password in Firebase Console: Authentication → Sign-in method → Email/Password → Enable.';
+  String get authEmailPasswordDisabled => 'Enable Email/Password in Firebase Console: Authentication → Sign-in method → Email/Password → Enable.';
 
   @override
-  String get authEmailAlreadyInUse =>
-      'رقم الهاتف مسجل مسبقاً. جرّب تسجيل الدخول.';
+  String get authEmailAlreadyInUse => 'رقم الهاتف مسجل مسبقاً. جرّب تسجيل الدخول.';
 
   @override
   String get restoreProfileTitle => 'استعادة الحساب';
 
   @override
-  String get restoreProfileMessage =>
-      'تسجيل الدخول لا يزال نشطاً لكن بيانات ملفك حُذفت من الخادم. أدخل اسمك أدناه لاستعادة الوصول.';
+  String get restoreProfileMessage => 'تسجيل الدخول لا يزال نشطاً لكن بيانات ملفك حُذفت من الخادم. أدخل اسمك أدناه لاستعادة الوصول.';
 
   @override
   String restoreProfileRoleHint(String role) {
@@ -643,24 +616,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get useDifferentAccount => 'استخدام حساب آخر';
 
   @override
-  String get assistantProfileMissingHint =>
-      'يجب على المدير إعادة إنشاء حسابات المساعدين من لوحة الإدارة.';
+  String get assistantProfileMissingHint => 'يجب على المدير إعادة إنشاء حسابات المساعدين من لوحة الإدارة.';
 
   @override
-  String get authTooManyRequests =>
-      'محاولات كثيرة. انتظر دقائق ثم حاول مرة أخرى.';
+  String get authTooManyRequests => 'محاولات كثيرة. انتظر دقائق ثم حاول مرة أخرى.';
 
   @override
-  String get authNetworkError =>
-      'خطأ في الشبكة. تحقق من الإنترنت وحاول مرة أخرى.';
+  String get authNetworkError => 'خطأ في الشبكة. تحقق من الإنترنت وحاول مرة أخرى.';
 
   @override
-  String get dragMapToSelectPin =>
-      'حرّك الخريطة لوضع الدبوس على الموقع المطلوب.';
+  String get dragMapToSelectPin => 'حرّك الخريطة لوضع الدبوس على الموقع المطلوب.';
 
   @override
-  String get pinStreetNameRequired =>
-      'تعذر قراءة اسم الشارع. حرّك الدبوس قليلاً ثم حاول مرة أخرى.';
+  String get pinStreetNameRequired => 'تعذر قراءة اسم الشارع. حرّك الدبوس قليلاً ثم حاول مرة أخرى.';
 
   @override
   String get outOfServiceZone => 'خارج نطاق الخدمة';
@@ -669,8 +637,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get calculatingFare => 'جاري حساب الأجرة…';
 
   @override
-  String get fareCalculationFailed =>
-      'تعذّر حساب الأجرة. تحقق من الاتصال وحاول مرة أخرى.';
+  String get fareCalculationFailed => 'تعذّر حساب الأجرة. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
   String get retry => 'إعادة المحاولة';
@@ -690,8 +657,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pricingRulesTitle => 'قواعد التسعير';
 
   @override
-  String get pricingRulesHint =>
-      'يتم حساب الأجرة حسب مسافة القيادة من Google Maps. الرحلات التي تتجاوز الحد الأقصى للمسافة مرفوضة.';
+  String get pricingRulesHint => 'يتم حساب الأجرة حسب مسافة القيادة من Google Maps. الرحلات التي تتجاوز الحد الأقصى للمسافة مرفوضة.';
 
   @override
   String get maxDistanceKmLabel => 'أقصى مسافة';
@@ -715,20 +681,16 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pricingSaved => 'تم حفظ قواعد التسعير.';
 
   @override
-  String get pricingSaveFailed =>
-      'تعذّر حفظ قواعد التسعير. تحقق من القيم وحاول مرة أخرى.';
+  String get pricingSaveFailed => 'تعذّر حفظ قواعد التسعير. تحقق من القيم وحاول مرة أخرى.';
 
   @override
-  String get pricingSavePermissionDenied =>
-      'Firebase منع الحفظ. انشر firestore.rules وCloud Functions (savePricingConfig)، وتأكد أن role حسابك في مجموعة users هو manager أو assistant مع صلاحية pricing.';
+  String get pricingSavePermissionDenied => 'Firebase منع الحفظ. انشر firestore.rules وCloud Functions (savePricingConfig)، وتأكد أن role حسابك في مجموعة users هو manager أو assistant مع صلاحية pricing.';
 
   @override
-  String get pricingInvalidValues =>
-      'تحقق من أن جميع حقول المسافة والسعر تحتوي أرقاماً صحيحة.';
+  String get pricingInvalidValues => 'تحقق من أن جميع حقول المسافة والسعر تحتوي أرقاماً صحيحة.';
 
   @override
-  String get estimatedDistanceNote =>
-      'مسافة تقريبية — تعذّر تحميل مسار القيادة الدقيق.';
+  String get estimatedDistanceNote => 'مسافة تقريبية — تعذّر تحميل مسار القيادة الدقيق.';
 
   @override
   String get noRideHistory => 'لا يوجد سجل رحلات بعد.';
@@ -764,37 +726,31 @@ class AppLocalizationsAr extends AppLocalizations {
   String get voiceMessageLabel => 'رسالة صوتية';
 
   @override
-  String get microphonePermissionRequired =>
-      'يلزم إذن الميكروفون لإرسال الرسائل الصوتية.';
+  String get microphonePermissionRequired => 'يلزم إذن الميكروفون لإرسال الرسائل الصوتية.';
 
   @override
-  String get voiceMessageSendFailed =>
-      'تعذر إرسال الرسالة الصوتية. حاول مرة أخرى.';
+  String get voiceMessageSendFailed => 'تعذر إرسال الرسالة الصوتية. حاول مرة أخرى.';
 
   @override
   String get voiceMessagePlaybackFailed => 'تعذر تشغيل الرسالة الصوتية.';
 
   @override
-  String get messageSendFailed =>
-      'تعذر إرسال الرسالة. تحقق من الاتصال وحاول مرة أخرى.';
+  String get messageSendFailed => 'تعذر إرسال الرسالة. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
   String get chatLoadFailed => 'تعذر تحميل رسائل المحادثة.';
 
   @override
-  String get microphonePermissionWebHint =>
-      'اسمح للمتصفح باستخدام الميكروفون ثم حاول مرة أخرى.';
+  String get microphonePermissionWebHint => 'اسمح للمتصفح باستخدام الميكروفون ثم حاول مرة أخرى.';
 
   @override
   String get driverWorkDistrictLabel => 'مدينة العمل';
 
   @override
-  String get driverWorkDistrictHint =>
-      'عيّن مدينة عمل للسائق. يستلم طلبات الرحلات في هذه المدينة فقط. أول سائق يقبل يأخذ الرحلة.';
+  String get driverWorkDistrictHint => 'عيّن مدينة عمل للسائق. يستلم طلبات الرحلات في هذه المدينة فقط. أول سائق يقبل يأخذ الرحلة.';
 
   @override
-  String get driverWorkDistrictRequired =>
-      'يجب على المدير تعيين مدينة عمل قبل أن يستلم السائق الطلبات.';
+  String get driverWorkDistrictRequired => 'يجب على المدير تعيين مدينة عمل قبل أن يستلم السائق الطلبات.';
 
   @override
   String get driverWorkDistrictSaved => 'تم تحديث مدينة عمل السائق.';
@@ -803,8 +759,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get saveDriverWorkDistrict => 'حفظ مدينة العمل';
 
   @override
-  String get noDriversInDistrict =>
-      'لا يوجد سائقون متصلون في هذه المنطقة حالياً. سنواصل البحث.';
+  String get noDriversInDistrict => 'لا يوجد سائقون متصلون في هذه المنطقة حالياً. سنواصل البحث.';
 
   @override
   String get openChat => 'محادثة';
@@ -867,8 +822,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionSettingsTitle => 'عمولة المنصة';
 
   @override
-  String get commissionSettingsHint =>
-      'حدد النسبة التي تحتفظ بها المنصة من أجرة كل رحلة مكتملة. تنطبق على جميع السائقين.';
+  String get commissionSettingsHint => 'حدد النسبة التي تحتفظ بها المنصة من أجرة كل رحلة مكتملة. تنطبق على جميع السائقين.';
 
   @override
   String get platformPercentLabel => 'نسبة العمولة';
@@ -880,8 +834,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get commissionSaved => 'تم حفظ إعدادات العمولة.';
 
   @override
-  String get commissionSaveFailed =>
-      'تعذّر حفظ العمولة. أدخل قيمة بين 0 و 100.';
+  String get commissionSaveFailed => 'تعذّر حفظ العمولة. أدخل قيمة بين 0 و 100.';
 
   @override
   String get totalPlatformProfit => 'إجمالي أرباح المنصة';
@@ -928,15 +881,13 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get receivedProfitsSuccess =>
-      'تم استلام الأرباح وتصفير الرصيد المستحق.';
+  String get receivedProfitsSuccess => 'تم استلام الأرباح وتصفير الرصيد المستحق.';
 
   @override
   String get driverBonusesTab => 'المكافآت';
 
   @override
-  String get driverBonusesHint =>
-      'منح مكافآت للسائقين وتعليمها كمدفوعة عند الصرف.';
+  String get driverBonusesHint => 'منح مكافآت للسائقين وتعليمها كمدفوعة عند الصرف.';
 
   @override
   String get grantBonusQuickTitle => 'منح مكافأة لسائق';
@@ -1014,8 +965,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driverTermsTitle => 'شروط العمل مع Hello Tuk-Tuk';
 
   @override
-  String get driverTermsBody =>
-      'توافق على الالتزام بقواعد التطبيق، وتقديم رحلات آمنة، وتحصيل الأجرة نقداً بأمانة، وقبول مراجعة الإدارة لوثائقك وحظر حسابك عند الإلغاءات المتكررة أو المخالفات.';
+  String get driverTermsBody => 'توافق على الالتزام بقواعد التطبيق، وتقديم رحلات آمنة، وتحصيل الأجرة نقداً بأمانة، وقبول مراجعة الإدارة لوثائقك وحظر حسابك عند الإلغاءات المتكررة أو المخالفات.';
 
   @override
   String get acceptDriverTerms => 'أوافق على الشروط للعمل مع هذا التطبيق';
@@ -1030,24 +980,19 @@ class AppLocalizationsAr extends AppLocalizations {
   String get licenseNumberOptional => 'رقم الرخصة (اختياري)';
 
   @override
-  String get registrationPhotosRequired =>
-      'يرجى رفع صورة الهوية وصورتك الشخصية.';
+  String get registrationPhotosRequired => 'يرجى رفع صورة الهوية وصورتك الشخصية.';
 
   @override
-  String get registrationTermsRequired =>
-      'يجب الموافقة على الشروط قبل الإرسال.';
+  String get registrationTermsRequired => 'يجب الموافقة على الشروط قبل الإرسال.';
 
   @override
-  String get registrationSubmitFailed =>
-      'تعذّر إرسال التسجيل. تحقق من الاتصال وحاول مرة أخرى.';
+  String get registrationSubmitFailed => 'تعذّر إرسال التسجيل. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
-  String get photoPickFailed =>
-      'تعذّر تحميل الصورة. اسمح بالكاميرا أو المعرض وحاول مرة أخرى.';
+  String get photoPickFailed => 'تعذّر تحميل الصورة. اسمح بالكاميرا أو المعرض وحاول مرة أخرى.';
 
   @override
-  String get registrationStorageRulesHint =>
-      'Firebase منع رفع الصور. افتح Firebase Console → Storage → Rules، الصق storage.rules من المشروع، ثم Publish.';
+  String get registrationStorageRulesHint => 'Firebase منع رفع الصور. افتح Firebase Console → Storage → Rules، الصق storage.rules من المشروع، ثم Publish.';
 
   @override
   String get customersTab => 'الزبائن';
@@ -1068,8 +1013,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get removeDriverConfirmTitle => 'حذف حساب هذا السائق؟';
 
   @override
-  String get removeDriverConfirmMessage =>
-      'سيتم حذف بيانات تسجيل الدخول والملف نهائياً. يمكنهم التسجيل مجدداً بنفس رقم الهاتف كحساب جديد.';
+  String get removeDriverConfirmMessage => 'سيتم حذف بيانات تسجيل الدخول والملف نهائياً. يمكنهم التسجيل مجدداً بنفس رقم الهاتف كحساب جديد.';
 
   @override
   String get driverRemoved => 'تم حذف حساب السائق بنجاح.';
@@ -1084,8 +1028,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get removeCustomerConfirmTitle => 'حذف حساب هذا الزبون؟';
 
   @override
-  String get removeCustomerConfirmMessage =>
-      'سيتم حذف بيانات تسجيل الدخول والملف نهائياً. يمكنهم التسجيل مجدداً بنفس رقم الهاتف كحساب جديد.';
+  String get removeCustomerConfirmMessage => 'سيتم حذف بيانات تسجيل الدخول والملف نهائياً. يمكنهم التسجيل مجدداً بنفس رقم الهاتف كحساب جديد.';
 
   @override
   String get customerRemoved => 'تم حذف حساب الزبون.';
@@ -1094,8 +1037,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get removeCustomerFailed => 'تعذر حذف حساب الزبون. حاول مرة أخرى.';
 
   @override
-  String get accountReleasedSignupHint =>
-      'تمت إعادة تعيين هذا الرقم من قبل المدير. استخدم نسيت كلمة المرور لتعيين كلمة جديدة، ثم سجّل الدخول لإنشاء ملفك من جديد.';
+  String get accountReleasedSignupHint => 'تمت إعادة تعيين هذا الرقم من قبل المدير. استخدم نسيت كلمة المرور لتعيين كلمة جديدة، ثم سجّل الدخول لإنشاء ملفك من جديد.';
 
   @override
   String get blockedLabel => 'محظور';
@@ -1104,12 +1046,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get accountBlockedTitle => 'الحساب محظور';
 
   @override
-  String get driverBlockedBody =>
-      'تم حظر حسابك كسائق من قبل الإدارة. تواصل مع الدعم إذا كان ذلك خطأ.';
+  String get driverBlockedBody => 'تم حظر حسابك كسائق من قبل الإدارة. تواصل مع الدعم إذا كان ذلك خطأ.';
 
   @override
-  String get customerBlockedBody =>
-      'تم حظر حسابك بسبب إلغاء رحلات متكررة أو مخالفات أخرى. تواصل مع الدعم للمساعدة.';
+  String get customerBlockedBody => 'تم حظر حسابك بسبب إلغاء رحلات متكررة أو مخالفات أخرى. تواصل مع الدعم للمساعدة.';
 
   @override
   String get cancelledRidesCount => 'الرحلات الملغاة';
@@ -1262,8 +1202,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get assistantPermissionsTitle => 'الصلاحيات المسموحة';
 
   @override
-  String get assistantFormInvalid =>
-      'أدخل الاسم وبريدًا إلكترونيًا صحيحًا وكلمة مرور (6 أحرف على الأقل).';
+  String get assistantFormInvalid => 'أدخل الاسم وبريدًا إلكترونيًا صحيحًا وكلمة مرور (6 أحرف على الأقل).';
 
   @override
   String get assistantCreated => 'تم إنشاء حساب المساعد.';
@@ -1281,12 +1220,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get editAssistantPermissions => 'تعديل الصلاحيات';
 
   @override
-  String get assistantLoginHint =>
-      'استخدم البريد الإلكتروني وكلمة المرور التي أعطاك إياها الإدارة.';
+  String get assistantLoginHint => 'استخدم البريد الإلكتروني وكلمة المرور التي أعطاك إياها الإدارة.';
 
   @override
-  String get assistantNoPermissions =>
-      'حسابك لا يملك صلاحيات. تواصل مع المدير.';
+  String get assistantNoPermissions => 'حسابك لا يملك صلاحيات. تواصل مع المدير.';
 
   @override
   String get emailLabel => 'البريد الإلكتروني';
@@ -1310,12 +1247,10 @@ class AppLocalizationsAr extends AppLocalizations {
   String get assistantRegisterButton => 'التسجيل كمساعد';
 
   @override
-  String get assistantRegisterHint =>
-      'أنشئ حساب المساعد باسمك وبريدك الإلكتروني وكلمة المرور. سيقوم المدير بمراجعته والموافقة عليه قبل أن تتمكن من تسجيل الدخول.';
+  String get assistantRegisterHint => 'أنشئ حساب المساعد باسمك وبريدك الإلكتروني وكلمة المرور. سيقوم المدير بمراجعته والموافقة عليه قبل أن تتمكن من تسجيل الدخول.';
 
   @override
-  String get assistantPendingApprovalMessage =>
-      'حسابك بانتظار موافقة المدير. ستتمكن من تسجيل الدخول بمجرد موافقة المدير عليه.';
+  String get assistantPendingApprovalMessage => 'حسابك بانتظار موافقة المدير. ستتمكن من تسجيل الدخول بمجرد موافقة المدير عليه.';
 
   @override
   String get pendingAssistantsTitle => 'طلبات بانتظار الموافقة';
@@ -1410,8 +1345,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get supportContactSaved => 'تم حفظ رقم الدعم.';
 
   @override
-  String get pricingUsingDefaultsHint =>
-      'يتم عرض الأسعار الافتراضية لهذه المدينة. عدّل القيم أدناه ثم اضغط حفظ لتخزينها في Firebase.';
+  String get pricingUsingDefaultsHint => 'يتم عرض الأسعار الافتراضية لهذه المدينة. عدّل القيم أدناه ثم اضغط حفظ لتخزينها في Firebase.';
 
   @override
   String pricingForCity(String city) {
@@ -1427,15 +1361,13 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get pricingSubDistrictFallbackHint =>
-      'إذا لم تُحفظ أسعار الناحية، تُستخدم أسعار القضاء الافتراضية للرحلات.';
+  String get pricingSubDistrictFallbackHint => 'إذا لم تُحفظ أسعار الناحية، تُستخدم أسعار القضاء الافتراضية للرحلات.';
 
   @override
   String get promoCodesTab => 'أكواد الخصم';
 
   @override
-  String get promoCodesHint =>
-      'يحصل الزبائن الجدد تلقائياً على كود FREE3 عند تفعيل الإسناد التلقائي.';
+  String get promoCodesHint => 'يحصل الزبائن الجدد تلقائياً على كود FREE3 عند تفعيل الإسناد التلقائي.';
 
   @override
   String get promoCodeLabel => 'كود الخصم';
@@ -1509,8 +1441,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get resetMonthlyCounter => 'إعادة ضبط العداد الشهري';
 
   @override
-  String get resetMonthlyConfirm =>
-      'إعادة ضبط عدد رحلات كل السائقين للشهر الجديد؟ سيتم مسح الفائز الحالي.';
+  String get resetMonthlyConfirm => 'إعادة ضبط عدد رحلات كل السائقين للشهر الجديد؟ سيتم مسح الفائز الحالي.';
 
   @override
   String get leaderboardWinnerMarked => 'تم تحديد الفائز.';
@@ -1588,8 +1519,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get rideDriverCompensationHint =>
-      'الزبون دفع أقل بسبب الخصم. ادفع للسائق هذا المبلغ حتى لا يتضرر.';
+  String get rideDriverCompensationHint => 'الزبون دفع أقل بسبب الخصم. ادفع للسائق هذا المبلغ حتى لا يتضرر.';
 
   @override
   String ridePromoUsedCompact(String code, String amount) {
@@ -1605,15 +1535,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get fakeDriversTitle => 'سائقون تجريبيون';
 
   @override
-  String get fakeDriversHint =>
-      'أنشئ سائقاً وهمياً للاختبار. عند تفعيله يظهر متصلاً في الحلة ويقبل الرحلات تلقائياً.';
+  String get fakeDriversHint => 'أنشئ سائقاً وهمياً للاختبار. عند تفعيله يظهر متصلاً في الحلة ويقبل الرحلات تلقائياً.';
 
   @override
   String get createFakeDriver => 'إنشاء سائق تجريبي';
 
   @override
-  String get fakeDriverCreated =>
-      'تم إنشاء السائق التجريبي. اضغط تفعيل للاتصال.';
+  String get fakeDriverCreated => 'تم إنشاء السائق التجريبي. اضغط تفعيل للاتصال.';
 
   @override
   String get fakeDriverBadge => 'تجريبي';
@@ -1625,8 +1553,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get deactivateFakeDriver => 'إيقاف';
 
   @override
-  String get fakeDriverActivated =>
-      'السائق التجريبي متصل وسيقبل الرحلات تلقائياً.';
+  String get fakeDriverActivated => 'السائق التجريبي متصل وسيقبل الرحلات تلقائياً.';
 
   @override
   String get fakeDriverDeactivated => 'السائق التجريبي غير متصل.';
@@ -1659,8 +1586,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get savedPlaceShort => 'محفوظ';
 
   @override
-  String get savePlaceHint =>
-      'اضغط حفظ بجانب أي نتيجة لإضافتها إلى أماكنك المحفوظة.';
+  String get savePlaceHint => 'اضغط حفظ بجانب أي نتيجة لإضافتها إلى أماكنك المحفوظة.';
 
   @override
   String get broadcastToDrivers => 'رسالة لجميع السائقين';
@@ -1700,8 +1626,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get broadcastSendFailed =>
-      'تعذر إرسال الإعلان. تحقق من الاتصال وحاول مرة أخرى.';
+  String get broadcastSendFailed => 'تعذر إرسال الإعلان. تحقق من الاتصال وحاول مرة أخرى.';
 
   @override
   String get editProfileTitle => 'تعديل الملف الشخصي';
@@ -1743,16 +1668,13 @@ class AppLocalizationsAr extends AppLocalizations {
   String get fullNameRequired => 'الاسم مطلوب.';
 
   @override
-  String get phoneChangeHint =>
-      'لتغيير رقم الهاتف، أدخل الرقم الجديد وكلمة المرور الحالية أدناه.';
+  String get phoneChangeHint => 'لتغيير رقم الهاتف، أدخل الرقم الجديد وكلمة المرور الحالية أدناه.';
 
   @override
-  String get currentPasswordForPhoneChange =>
-      'كلمة المرور الحالية (مطلوبة لتغيير الهاتف)';
+  String get currentPasswordForPhoneChange => 'كلمة المرور الحالية (مطلوبة لتغيير الهاتف)';
 
   @override
-  String get phoneChangePasswordRequired =>
-      'أدخل كلمة المرور الحالية لتغيير رقم الهاتف.';
+  String get phoneChangePasswordRequired => 'أدخل كلمة المرور الحالية لتغيير رقم الهاتف.';
 
   @override
   String get recoveryEmailLabel => 'البريد الاختياري للاستعادة';
@@ -1767,8 +1689,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get whatsappOtpTitle => 'التحقق عبر الرسائل النصية';
 
   @override
-  String get whatsappOtpInstructions =>
-      'أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه برسالة نصية.';
+  String get whatsappOtpInstructions => 'أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه برسالة نصية.';
 
   @override
   String whatsappOtpSent(String phone) {
@@ -1784,33 +1705,28 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get whatsappOtpSendFailed =>
-      'تعذّر إرسال رمز التحقق عبر الرسائل النصية. حاول مرة أخرى.';
+  String get whatsappOtpSendFailed => 'تعذّر إرسال رمز التحقق عبر الرسائل النصية. حاول مرة أخرى.';
 
   @override
   String get whatsappOtpIncorrect => 'رمز التحقق غير صحيح.';
 
   @override
-  String get whatsappOtpExpired =>
-      'انتهت صلاحية رمز التحقق. اضغط إعادة إرسال الرمز وحاول مرة أخرى.';
+  String get whatsappOtpExpired => 'انتهت صلاحية رمز التحقق. اضغط إعادة إرسال الرمز وحاول مرة أخرى.';
 
   @override
   String get whatsappOtpTooManyAttempts => 'محاولات كثيرة. اطلب رمزاً جديداً.';
 
   @override
-  String get whatsappOtpSignupHint =>
-      'سنرسل رمز تحقق عبر رسالة نصية قبل إنشاء حسابك.';
+  String get whatsappOtpSignupHint => 'سنرسل رمز تحقق عبر رسالة نصية قبل إنشاء حسابك.';
 
   @override
   String get openPasswordResetPage => 'فتح صفحة إعادة التعيين';
 
   @override
-  String get resetLinkOpened =>
-      'تم فتح صفحة إعادة تعيين كلمة المرور. عيّن كلمة مرورك الجديدة هناك.';
+  String get resetLinkOpened => 'تم فتح صفحة إعادة تعيين كلمة المرور. عيّن كلمة مرورك الجديدة هناك.';
 
   @override
-  String get resetWhileLoggedInHint =>
-      'إذا كنت مسجلاً الدخول، افتح الملف الشخصي → تعديل الملف → تغيير كلمة المرور.';
+  String get resetWhileLoggedInHint => 'إذا كنت مسجلاً الدخول، افتح الملف الشخصي → تعديل الملف → تغيير كلمة المرور.';
 
   @override
   String get announcementsTitle => 'الإعلانات';
@@ -1822,8 +1738,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get rewardsOffersHeading => 'المكافآت والعروض';
 
   @override
-  String get rewardsEmptyHint =>
-      'لا توجد مكافآت نشطة حالياً. راقب الإعلانات للعروض الجديدة.';
+  String get rewardsEmptyHint => 'لا توجد مكافآت نشطة حالياً. راقب الإعلانات للعروض الجديدة.';
 
   @override
   String rewardsPromoUsed(String code) {
@@ -1831,8 +1746,7 @@ class AppLocalizationsAr extends AppLocalizations {
   }
 
   @override
-  String get rewardsFooterHint =>
-      'احفظ الأماكن المفضلة واطلب رحلات أكثر لفتح عروض مستقبلية.';
+  String get rewardsFooterHint => 'احفظ الأماكن المفضلة واطلب رحلات أكثر لفتح عروض مستقبلية.';
 
   @override
   String get settingsTitle => 'الإعدادات';

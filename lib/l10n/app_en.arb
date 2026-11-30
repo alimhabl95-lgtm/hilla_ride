@@ -8,6 +8,7 @@
   "logout": "Log out",
   "deleteAccount": "Delete account",
   "deleteAccountMessage": "This permanently deletes your account, profile, and ride history. You can register again later with the same phone number.",
+  "deleteAccountMessageIos": "This permanently deletes your account, profile, ride history, and messages. Driver wallet and payment records are kept only as long as the law requires. See the Privacy Policy for details. You can register again later with the same phone number.",
   "deleteAccountConfirm": "Delete permanently",
   "deleteAccountSuccess": "Your account was deleted.",
   "deleteAccountFailed": "Could not delete account. Try again.",

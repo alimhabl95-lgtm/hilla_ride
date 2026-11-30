@@ -10,13 +10,15 @@ class LegalConfig {
   static bool get usesCompanyDocuments =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
+  static String _lang(String languageCode) => languageCode == 'ar' ? 'ar' : 'en';
+
   static String privacyPolicyUrl({String languageCode = 'en'}) =>
       usesCompanyDocuments
-          ? '$_host/legal/hellox-privacy.html'
-          : '$_host/legal/privacy.html?lang=${languageCode == 'ar' ? 'ar' : 'en'}';
+          ? '$_host/legal/hellox-privacy.html?lang=${_lang(languageCode)}'
+          : '$_host/legal/privacy.html?lang=${_lang(languageCode)}';
 
   static String termsOfServiceUrl({String languageCode = 'en'}) =>
       usesCompanyDocuments
-          ? '$_host/legal/hellox-terms.html'
-          : '$_host/legal/terms.html?lang=${languageCode == 'ar' ? 'ar' : 'en'}';
+          ? '$_host/legal/hellox-terms.html?lang=${_lang(languageCode)}'
+          : '$_host/legal/terms.html?lang=${_lang(languageCode)}';
 }

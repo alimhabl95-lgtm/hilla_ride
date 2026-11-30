@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
@@ -240,7 +241,11 @@ class _ProfileBody extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l10n.deleteAccount),
-        content: Text(l10n.deleteAccountMessage),
+        content: Text(
+          !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+              ? l10n.deleteAccountMessageIos
+              : l10n.deleteAccountMessage,
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
