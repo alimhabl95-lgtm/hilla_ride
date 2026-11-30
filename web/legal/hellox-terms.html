@@ -11,23 +11,28 @@
 <body>
   <header>
     <h1>Hello Tuk-Tuk</h1>
-    <p>Terms and Conditions</p>
+    <p id="header-subtitle-en">Terms and Conditions</p>
+    <p id="header-subtitle-ar" hidden>الشروط والأحكام</p>
+    <div class="lang-bar">
+      <a class="lang-link" data-lang-btn="en" href="?lang=en">English</a>
+      <a class="lang-link" data-lang-btn="ar" href="?lang=ar">العربية</a>
+    </div>
   </header>
 
   <main>
-    <article class="card">
+    <article class="card lang-panel" data-lang="en">
       <div class="meta">
         <div><strong>Effective date:</strong> 1 December 2026</div>
         <div><strong>Operator:</strong> HELLOX TECHNOLOGIES LTD</div>
         <div><strong>Company number:</strong> SC895882 (registered in Scotland)</div>
         <div><strong>Registered office:</strong> 9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ</div>
         <div><strong>Contact:</strong> <a href="mailto:info@helloxtechnologies.com">info@helloxtechnologies.com</a></div>
-        <div><strong>Privacy Policy:</strong> <a href="hellox-privacy.html">hellox-privacy.html</a></div>
+        <div><strong>Privacy Policy:</strong> <a href="hellox-privacy.html?lang=en">hellox-privacy.html</a></div>
       </div>
 
       <section>
         <h2>1. About these terms</h2>
-        <p>These Terms and Conditions govern your use of the Hello Tuk-Tuk app and service. Hello Tuk-Tuk is a service of <strong>HELLOX TECHNOLOGIES LTD</strong> (“HELLOX”, “we”, “us”), which operates the app. By creating an account or using the app, you agree to these terms. Our <a href="hellox-privacy.html">Privacy Policy</a> explains how we handle your personal data.</p>
+        <p>These Terms and Conditions govern your use of the Hello Tuk-Tuk app and service. Hello Tuk-Tuk is a service of <strong>HELLOX TECHNOLOGIES LTD</strong> (“HELLOX”, “we”, “us”), which operates the app. By creating an account or using the app, you agree to these terms. Our <a href="hellox-privacy.html?lang=en">Privacy Policy</a> explains how we handle your personal data.</p>
       </section>
 
       <section>
@@ -132,6 +137,125 @@
         <p>HELLOX TECHNOLOGIES LTD (company number SC895882)<br>Registered office: 9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ<br>Email: <a href="mailto:info@helloxtechnologies.com">info@helloxtechnologies.com</a></p>
       </section>
     </article>
+
+    <article class="card lang-panel" data-lang="ar" dir="rtl" lang="ar" hidden>
+      <div class="meta">
+        <div><strong>تاريخ السريان:</strong> 1 ديسمبر 2026</div>
+        <div><strong>المشغّل:</strong> <bdi>HELLOX TECHNOLOGIES LTD</bdi></div>
+        <div><strong>رقم الشركة:</strong> <bdi>SC895882</bdi> (مسجّلة في اسكتلندا)</div>
+        <div><strong>المكتب المسجّل:</strong> <bdi dir="ltr">9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ</bdi></div>
+        <div><strong>التواصل:</strong> <a href="mailto:info@helloxtechnologies.com">info@helloxtechnologies.com</a></div>
+        <div><strong>سياسة الخصوصية:</strong> <a href="hellox-privacy.html?lang=ar">hellox-privacy.html</a></div>
+      </div>
+
+      <section>
+        <h2>1. حول هذه الشروط</h2>
+        <p>تحكم هذه الشروط والأحكام استخدامك لتطبيق Hello Tuk-Tuk وخدمته. Hello Tuk-Tuk خدمة تابعة لشركة <strong><bdi>HELLOX TECHNOLOGIES LTD</bdi></strong> («HELLOX» أو «نحن»)، التي تشغّل التطبيق. بإنشائك حساباً أو استخدامك التطبيق، فإنك توافق على هذه الشروط. وتوضح <a href="hellox-privacy.html?lang=ar">سياسة الخصوصية</a> الخاصة بنا كيفية تعاملنا مع بياناتك الشخصية.</p>
+      </section>
+
+      <section>
+        <h2>2. ما الذي يقدّمه Hello Tuk-Tuk</h2>
+        <p>Hello Tuk-Tuk منصة تقنية تربط العملاء الذين يطلبون رحلات بالتوك توك بالسائقين الذين يقدّمون تلك الرحلات في مناطق الخدمة المعروضة في التطبيق. توفّر HELLOX التطبيق وخدمة الحجز. ويقدّم السائقون خدمة النقل للعملاء بشكل مستقل، وهم ليسوا موظفين لدى HELLOX.</p>
+      </section>
+
+      <section>
+        <h2>3. الحسابات</h2>
+        <ul>
+          <li>يجب ألا يقل عمرك عن 18 عاماً لاستخدام التطبيق.</li>
+          <li>يجب التسجيل برقم هاتف محمول صالح وتقديم معلومات دقيقة.</li>
+          <li>يمكن تسجيل الدخول إلى حسابك على هاتف واحد في كل مرة. حافظ على سرية كلمة مرورك، وأبلغنا فوراً إذا اعتقدت أن شخصاً آخر قد استخدم حسابك.</li>
+          <li>يمكنك حذف حسابك في أي وقت من التطبيق، كما هو موضح في سياسة الخصوصية.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. طلبات الرحلات</h2>
+        <ul>
+          <li>يختار العملاء نقطة الانطلاق والوجهة، ويعرض التطبيق أجرة تقديرية قبل إرسال الطلب.</li>
+          <li>تُعرض الطلبات على السائقين المتاحين والمعتمدين المخصصين لمنطقة الخدمة التي تقع فيها نقطة الانطلاق.</li>
+          <li>يمكن للسائق قبول العرض أو رفضه. والسائق الذي يرفض رحلة لن تُعرض عليه الرحلة نفسها مرة أخرى.</li>
+          <li>بعد قبول السائق للرحلة، يمكن للعميل رؤية بيانات السائق وموقعه المباشر، ويمكن للطرفين التحادث داخل التطبيق.</li>
+          <li>لا نضمن توفر سائق لكل طلب.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>5. الإلغاء</h2>
+        <ul>
+          <li>يمكن للعملاء إلغاء الرحلة من التطبيق قبل اكتمالها، حيثما يسمح التطبيق بذلك.</li>
+          <li>لا نفرض حالياً أي رسوم إلغاء. وإذا فرضنا أي رسوم مستقبلاً، فستُعرض في التطبيق قبل أن تنطبق عليك.</li>
+          <li>قد يُعدّ تكرار الإلغاء أو عدم الحضور إساءةً للاستخدام بموجب البند 12.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>6. الأجرة والدفع</h2>
+        <ul>
+          <li>تُحسب الأجرة وفق التسعير الذي تحدده HELLOX لكل منطقة خدمة، وتُعرض قبل الحجز. وتُعرض الأجرة النهائية في نهاية الرحلة.</li>
+          <li>يدفع العملاء الأجرة للسائق <strong>نقداً</strong>. ولا يقبل التطبيق مدفوعات العملاء بالبطاقات.</li>
+          <li>تنطبق الخصومات والعروض الترويجية والمكافآت وفق الشروط المعروضة في التطبيق فقط.</li>
+          <li>إذا كنت تعتقد أن الأجرة غير صحيحة، فقدّم شكوى في التطبيق أو راسلنا عبر البريد الإلكتروني. وسنراجعها مع السائق ونبلغك بالنتيجة.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. شروط السائقين</h2>
+        <ul>
+          <li>يجب ألا يقل عمر السائقين عن 18 عاماً، وأن يقدّموا معلومات تسجيل دقيقة (بما في ذلك بيانات الهوية والرخصة والمركبة)، وأن توافق عليهم HELLOX قبل تلقي الرحلات.</li>
+          <li>السائقون مسؤولون عن حيازة جميع التراخيص والتصاريح والتأمين التي يقتضيها القانون، والحفاظ على مركباتهم آمنة وصالحة للسير، والالتزام بقوانين المرور.</li>
+          <li>يتلقى السائقون الرحلات في منطقة الخدمة التي تخصصها لهم HELLOX فقط.</li>
+          <li>تتقاضى HELLOX عمولة على كل رحلة مكتملة بالنسبة التي تحددها HELLOX. وتُخصم عمولة كل رحلة من محفظة السائق داخل التطبيق وتظهر في سجل المحفظة.</li>
+          <li>يجب على السائقين الحفاظ على الحد الأدنى لرصيد المحفظة الذي تحدده HELLOX لتلقي عروض الرحلات، ويُظهر التطبيق متى يكون الرصيد منخفضاً جداً. ويشحن السائقون المحفظة بتقديم طلب شحن مع إثبات الدفع، وتراجعه HELLOX قبل إضافة الرصيد.</li>
+          <li>يمكن للسائقين طلب سحب رصيد محفظتهم إلى بطاقة دفع. وتراجع HELLOX كل طلب، ويجوز لها رفضه مع بيان السبب. ويُبلَّغ السائق في كل مرحلة.</li>
+          <li>يجوز لـ HELLOX إيقاف أو إزالة السائقين الذين يخالفون هذه الشروط، أو يتلقّون شكاوى جدية، أو يقدّمون معلومات كاذبة.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>8. مسؤوليات العميل</h2>
+        <ul>
+          <li>تحديد نقطة انطلاق دقيقة والاستعداد في موقع الانطلاق.</li>
+          <li>معاملة السائقين باحترام ودفع الأجرة المعروضة.</li>
+          <li>عدم إتلاف المركبة أو حمل أغراض غير قانونية أو خطرة.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>9. الاستخدام المقبول</h2>
+        <p>يجب ألا تسيء استخدام التطبيق، أو تنتحل شخصية الآخرين، أو تضايق المستخدمين الآخرين، أو ترسل محتوى غير قانوني أو مسيئاً في المحادثة، أو تحاول الوصول إلى حسابات أخرى، أو تعرقل عمل الخدمة.</p>
+      </section>
+
+      <section>
+        <h2>10. الشكاوى والدعم</h2>
+        <p>يمكنك التواصل مع الدعم وتقديم الشكاوى من التطبيق، أو مراسلتنا على <a href="mailto:info@helloxtechnologies.com">info@helloxtechnologies.com</a>. ونراجع كل شكوى ونرد عليها عبر التطبيق أو البريد الإلكتروني.</p>
+      </section>
+
+      <section>
+        <h2>11. المسؤولية</h2>
+        <p>لا يوجد في هذه الشروط ما يستثني أو يحدّ من المسؤولية عن الوفاة أو الإصابة الشخصية الناجمة عن الإهمال، أو عن الاحتيال، أو عن أي أمر آخر لا يجوز استثناؤه أو تحديده بموجب القانون، ولا يوجد فيها ما يمس حقوقك القانونية بصفتك مستهلكاً. ومع مراعاة ذلك، لا تتحمل HELLOX المسؤولية عن الخسائر التي لم يكن من الممكن توقعها بشكل معقول، أو عن أفعال السائقين أو العملاء أو تقصيرهم.</p>
+      </section>
+
+      <section>
+        <h2>12. الإيقاف والإنهاء</h2>
+        <p>يجوز لنا إيقاف أو إغلاق الحسابات التي تخالف هذه الشروط أو تعرّض المستخدمين الآخرين للخطر. ويمكنك التوقف عن استخدام الخدمة وحذف حسابك في أي وقت.</p>
+      </section>
+
+      <section>
+        <h2>13. التغييرات</h2>
+        <p>يجوز لنا تحديث هذه الشروط. وسننشر النسخة الجديدة هنا، ونغيّر تاريخ السريان، ونبلغك داخل التطبيق بالتغييرات الجوهرية.</p>
+      </section>
+
+      <section>
+        <h2>14. القانون الحاكم</h2>
+        <p>تخضع هذه الشروط لقانون اسكتلندا، وتختص المحاكم الاسكتلندية بالنظر في أي نزاع بشأنها. وإذا كنت تستخدم التطبيق بصفتك مستهلكاً، فإنك تحتفظ أيضاً بالحماية التي توفرها القوانين الإلزامية في البلد الذي تقيم فيه، ويجوز لك رفع الدعاوى هناك.</p>
+      </section>
+
+      <section>
+        <h2>15. التواصل</h2>
+        <p><bdi>HELLOX TECHNOLOGIES LTD</bdi> (رقم الشركة <bdi>SC895882</bdi>)<br>المكتب المسجّل: <bdi dir="ltr">9/3 2 Taylor Place, Glasgow, Scotland, G4 0NZ</bdi><br>البريد الإلكتروني: <a href="mailto:info@helloxtechnologies.com">info@helloxtechnologies.com</a></p>
+      </section>
+    </article>
   </main>
+  <script src="hellox-lang.js"></script>
 </body>
 </html>
