@@ -110,7 +110,12 @@ class _AdminControlCenterPanelState extends State<AdminControlCenterPanel> {
             () => go(AdminHubId.operations, permission: AdminPermissions.liveMap)),
       if (AdminPromotionsHubPanel.canOpen(widget.adminUser))
         _Shortcut(
-          isAr ? 'عروض ومكافآت الزبائن' : 'Customer offers & rewards',
+          isAr ? 'إنشاء عرض سريع' : 'Create quick offer',
+          () => go(AdminHubId.finance, pageId: 'quick_offer'),
+        ),
+      if (AdminPromotionsHubPanel.canOpen(widget.adminUser))
+        _Shortcut(
+          isAr ? 'من يستحق المكافآت؟' : 'Who earns rewards?',
           () => go(AdminHubId.finance, pageId: 'promotions'),
         ),
       if (_can(AdminPermissions.notifications))

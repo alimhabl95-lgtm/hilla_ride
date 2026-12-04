@@ -232,6 +232,86 @@ class AdminService {
     await _firestore.collection('announcements').doc(id).delete();
   }
 
+  Stream<List<Announcement>> watchCustomerHomeAnnouncementsAdmin() {
+    return _firestore.collection('announcements').limit(100).snapshots().map(
+      (snapshot) {
+        final items = snapshot.docs
+            .map((doc) => Announcement.fromMap(doc.id, doc.data()))
+            .where(
+              (item) =>
+                  !item.showOnDriverDashboard &&
+                  (item.audience == 'customers' ||
+                      item.audience == 'allCustomers' ||
+                      item.audience == 'customer'),
+            )
+            .toList();
+        items.sort((a, b) {
+          final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bTime.compareTo(aTime);
+        });
+        return items;
+      },
+    );
+  }
+
+  Future<String> createCustomerHomeAnnouncement({
+    required String title,
+    required String body,
+    required bool isActive,
+    DateTime? startsAt,
+    DateTime? expiresAt,
+  }) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) throw StateError('Sign in required.');
+    final doc = await _firestore.collection('announcements').add({
+      'audience': 'customers',
+      'title': title.trim(),
+      'body': body.trim(),
+      'showAsBanner': true,
+      'isActive': isActive,
+      'createdBy': uid,
+      'createdAt': FieldValue.serverTimestamp(),
+      if (startsAt != null) 'startsAt': Timestamp.fromDate(startsAt),
+      if (expiresAt != null) 'expiresAt': Timestamp.fromDate(expiresAt),
+    });
+    return doc.id;
+  }
+
+  Future<void> updateCustomerHomeAnnouncement({
+    required String id,
+    required String title,
+    required String body,
+    required bool isActive,
+    DateTime? startsAt,
+    DateTime? expiresAt,
+    bool clearStartsAt = false,
+    bool clearExpiresAt = false,
+  }) async {
+    final payload = <String, dynamic>{
+      'title': title.trim(),
+      'body': body.trim(),
+      'isActive': isActive,
+      'audience': 'customers',
+      'showAsBanner': true,
+    };
+    if (clearStartsAt) {
+      payload['startsAt'] = FieldValue.delete();
+    } else if (startsAt != null) {
+      payload['startsAt'] = Timestamp.fromDate(startsAt);
+    }
+    if (clearExpiresAt) {
+      payload['expiresAt'] = FieldValue.delete();
+    } else if (expiresAt != null) {
+      payload['expiresAt'] = Timestamp.fromDate(expiresAt);
+    }
+    await _firestore.collection('announcements').doc(id).update(payload);
+  }
+
+  Future<void> deleteCustomerHomeAnnouncement(String id) async {
+    await _firestore.collection('announcements').doc(id).delete();
+  }
+
   Stream<List<Ride>> watchRidesByStatus(
     RideStatus status, {
     int limit = 40,

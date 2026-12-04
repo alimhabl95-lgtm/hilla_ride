@@ -15,6 +15,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_leaderboard_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_control_center_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_promotions_hub_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_quick_offer_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_ratings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_complaints_panel.dart';
@@ -155,6 +156,13 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       AdminHubSection(
         id: AdminHubId.finance,
         pages: [
+          AdminHubPage(
+            permission: AdminPermissions.rewards,
+            pageId: 'quick_offer',
+            label: isAr ? 'إنشاء عرض سريع' : 'Quick offer',
+            canOpen: AdminPromotionsHubPanel.canOpen,
+            build: (user, nav) => AdminQuickOfferPanel(adminUser: user, onNavigate: nav),
+          ),
           AdminHubPage(
             permission: AdminPermissions.earnings,
             pageId: 'earnings',

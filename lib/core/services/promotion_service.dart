@@ -121,6 +121,9 @@ class PromotionService {
   Future<Map<String, dynamic>> previewAudience(String id) =>
       _call('previewPromotionAudience', {'id': id});
 
+  Future<Map<String, dynamic>> listStandings(String id, {int limit = 50}) =>
+      _call('listPromotionStandings', {'id': id, 'limit': limit});
+
   Future<void> updatePayout(String grantId, String status, {String note = ''}) =>
       _call('updatePromotionPayout', {'grantId': grantId, 'status': status, 'note': note});
 

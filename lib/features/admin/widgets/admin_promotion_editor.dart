@@ -94,7 +94,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     _targetMode = p?.targetMode ?? 'all_eligible';
     _autoApplyNew = p?.autoApplyNew ?? false;
     _notify = p?.notify ?? true;
-    _homeAdEnabled = ad?.enabled ?? (type.audience == PromotionAudience.customer);
+    _homeAdEnabled = ad?.enabled ?? true;
     _districts = {...?p?.eligibility.districtIds};
     _startAt = p?.startAt;
     _endAt = p?.endAt;
@@ -206,14 +206,13 @@ class _PromotionEditorState extends State<_PromotionEditor> {
       'maxBeneficiaries': _t('maxBeneficiaries').isEmpty ? null : _intOf('maxBeneficiaries'),
       'maxRewardsPerUser': _intOf('maxRewardsPerUser') ?? 1,
       'notify': _notify,
-      if (!isDriver)
-        'homeAd': {
-          'enabled': _homeAdEnabled,
-          'titleAr': _t('adTitleAr'),
-          'titleEn': _t('adTitleEn'),
-          'bodyAr': _t('adBodyAr'),
-          'bodyEn': _t('adBodyEn'),
-        },
+      'homeAd': {
+        'enabled': _homeAdEnabled,
+        'titleAr': _t('adTitleAr'),
+        'titleEn': _t('adTitleEn'),
+        'bodyAr': _t('adBodyAr'),
+        'bodyEn': _t('adBodyEn'),
+      },
       'applyNow': status == 'active',
     };
     setState(() {
@@ -315,7 +314,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
                       onChanged: (v) => setState(() => _notify = v),
                       title: Text(isAr ? 'إرسال إشعار عند منح المكافأة' : 'Send a notification when rewarded'),
                     ),
-                    if (!isDriver) ..._homeAdFields(),
+                    ..._homeAdFields(),
                     const Divider(),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -510,12 +509,16 @@ class _PromotionEditorState extends State<_PromotionEditor> {
         contentPadding: EdgeInsets.zero,
         value: _homeAdEnabled,
         onChanged: (v) => setState(() => _homeAdEnabled = v),
-        title: Text(isAr
-            ? 'إظهار العرض في "تنبيهات الإدارة" عند فتح التطبيق'
-            : 'Show this offer in "Management updates" when customers open the app'),
+        title: Text(isDriver
+            ? (isAr
+                ? 'إظهار العرض على الشاشة الرئيسية للسائق'
+                : 'Show on the driver home screen')
+            : (isAr
+                ? 'إظهار العرض في "تنبيهات الإدارة" للزبون'
+                : 'Show in customer "Management updates"')),
         subtitle: Text(isAr
-            ? 'يعمل فوراً مع التطبيق الحالي — بدون تحديث. يختفي تلقائياً عند إيقاف أو انتهاء العرض.'
-            : 'Works with the current app — no update needed. Hides automatically when the promotion is paused or ended.'),
+            ? 'يظهر فوراً في التطبيق الحالي — بدون تحديث.'
+            : 'Appears immediately in the current app — no update needed.'),
       ),
       if (_homeAdEnabled) ...[
         _hint(isAr

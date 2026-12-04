@@ -9,7 +9,6 @@ import 'package:hilla_ride/core/services/admin_service.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_fake_driver_controls.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_detail_screen.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_customers_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_district_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/driver_approval_actions.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -185,8 +184,6 @@ class AdminDriverCard extends StatelessWidget {
                     ],
                     const SizedBox(height: 12),
                     AdminDriverDistrictPanel(driver: liveDriver),
-                    const SizedBox(height: 12),
-                    DriverDocumentPhotos(driver: liveDriver),
                     const SizedBox(height: 16),
                     Wrap(
                       spacing: 12,

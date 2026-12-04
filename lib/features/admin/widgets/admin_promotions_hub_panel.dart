@@ -578,12 +578,17 @@ class _PromotionCard extends StatelessWidget {
                     Text('${p.type.label(isAr)} — ${p.summary(isAr, (v) => _iqd(v, isAr))}'),
                     if (dates.isNotEmpty)
                       Text(dates, style: Theme.of(context).textTheme.bodySmall),
-                    if (p.audience == PromotionAudience.customer)
+                    if (p.audience == PromotionAudience.customer ||
+                        p.audience == PromotionAudience.driver)
                       Text(
                         p.homeAd.enabled
-                            ? (isAr
-                                ? 'يظهر في تنبيهات الإدارة على الشاشة الرئيسية'
-                                : 'Shown in Management updates on the home screen')
+                            ? (p.audience == PromotionAudience.driver
+                                ? (isAr
+                                    ? 'يظهر على الشاشة الرئيسية للسائق'
+                                    : 'Shown on driver home screen')
+                                : (isAr
+                                    ? 'يظهر في تنبيهات الإدارة للزبون'
+                                    : 'Shown in customer Management updates'))
                             : (isAr
                                 ? 'بدون إعلان على الشاشة الرئيسية'
                                 : 'No home-screen ad'),
@@ -747,40 +752,88 @@ class _PromotionDetailsDialog extends StatelessWidget {
                 trailing: IconButton(icon: const Icon(Icons.close), onPressed: () => Navigator.pop(context)),
               ),
               TabBar(tabs: [
-                if (showProgress) Tab(text: isAr ? 'التقدم' : 'Progress'),
+                if (showProgress) Tab(text: isAr ? 'من يستحق المكافأة' : 'Who earns next'),
                 Tab(text: isAr ? 'المكافآت الممنوحة' : 'Rewards granted'),
               ]),
               Expanded(
                 child: TabBarView(children: [
                   if (showProgress)
-                    StreamBuilder<List<PromotionProgress>>(
-                      stream: service.watchProgress(promotion.id),
+                    FutureBuilder<Map<String, dynamic>>(
+                      future: service.listStandings(promotion.id, limit: 60),
                       builder: (context, snap) {
-                        if (snap.hasError) return Center(child: Text(_errorText(snap.error!)));
-                        final items = snap.data ?? const [];
-                        if (items.isEmpty) {
-                          return Center(child: Text(isAr ? 'لا يوجد مشاركون بعد' : 'No participants yet'));
+                        if (snap.connectionState == ConnectionState.waiting) {
+                          return const Center(child: CircularProgressIndicator());
+                        }
+                        if (snap.hasError) {
+                          return Center(child: Text(_errorText(snap.error!)));
+                        }
+                        final rows = (snap.data?['rows'] as List<dynamic>? ?? const [])
+                            .map((e) => Map<String, dynamic>.from(e as Map))
+                            .toList();
+                        if (rows.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                isAr
+                                    ? 'لا يوجد مشاركون بعد. يظهر الزبون/السائق هنا بعد أول مشوار مؤهل ضمن هذا العرض.'
+                                    : 'No participants yet. Someone appears here after their first qualifying ride in this offer.',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          );
                         }
                         return ListView.separated(
-                          itemCount: items.length,
+                          itemCount: rows.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, i) {
-                            final g = items[i];
-                            final target = g.target <= 0 ? 1 : g.target;
-                            final current = promotion.config['window'] == 'month'
-                                ? g.windowRides.clamp(0, target)
-                                : g.windowRides % target;
+                            final g = rows[i];
+                            final name = '${g['userName'] ?? ''}'.trim();
+                            final phone = '${g['userPhone'] ?? ''}'.trim();
+                            final toward = (g['toward'] as num?)?.toInt() ?? 0;
+                            final target = (g['target'] as num?)?.toInt() ?? 1;
+                            final remaining = (g['remaining'] as num?)?.toInt() ?? 0;
+                            final ready = g['ready'] == true;
+                            final ridesTotal = (g['ridesTotal'] as num?)?.toInt() ?? 0;
+                            final rewardsCount = (g['rewardsCount'] as num?)?.toInt() ?? 0;
                             return ListTile(
-                              title: Text(g.userName.isEmpty ? g.userId : g.userName),
+                              title: Text(
+                                name.isEmpty ? '${g['userId']}' : name,
+                                style: TextStyle(
+                                  fontWeight: ready ? FontWeight.w800 : FontWeight.w600,
+                                ),
+                              ),
                               subtitle: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text('${g.userPhone}  •  ${isAr ? 'مشاوير' : 'Rides'}: ${g.rides}  •  ${isAr ? 'مكافآت' : 'Rewards'}: ${g.rewardsCount}'),
+                                  Text(
+                                    [
+                                      if (phone.isNotEmpty) phone,
+                                      '${isAr ? 'مشاوير في العرض' : 'Rides in offer'}: $ridesTotal',
+                                      '${isAr ? 'مكافآت سابقة' : 'Past rewards'}: $rewardsCount',
+                                    ].join(' · '),
+                                  ),
                                   const SizedBox(height: 4),
-                                  LinearProgressIndicator(value: (current / target).clamp(0.0, 1.0)),
+                                  LinearProgressIndicator(
+                                    value: (toward / target).clamp(0.0, 1.0),
+                                  ),
+                                  if (ready)
+                                    Text(
+                                      isAr ? 'جاهز للمكافأة — تُمنح تلقائياً عند المشوار التالي' : 'Ready for reward — granted on the next qualifying ride',
+                                      style: const TextStyle(
+                                        color: AdminChrome.success,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                    )
+                                  else if (remaining > 0)
+                                    Text(
+                                      isAr ? 'باقي $remaining مشوار' : '$remaining rides to go',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
                                 ],
                               ),
-                              trailing: Text('$current / $target'),
+                              trailing: Text('$toward / $target'),
                             );
                           },
                         );

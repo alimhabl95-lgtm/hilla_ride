@@ -185,20 +185,16 @@ function sanitizePromotion(data = {}) {
     ? "selected"
     : "all_eligible";
 
-  /** Optional ad shown in the customer app "Management updates" strip. */
+  /** Optional ad on the customer or driver home screen (Management updates / driver card). */
   let homeAd = null;
-  if (audience === "customer") {
+  if (audience === "customer" || audience === "driver") {
     const ad = data.homeAd && typeof data.homeAd === "object" ? data.homeAd : {};
-    const adTitleEn = String(ad.titleEn || "").trim();
-    const adTitleAr = String(ad.titleAr || "").trim();
-    const adBodyEn = String(ad.bodyEn || "").trim();
-    const adBodyAr = String(ad.bodyAr || "").trim();
     homeAd = {
       enabled: ad.enabled === true,
-      titleEn: adTitleEn,
-      titleAr: adTitleAr,
-      bodyEn: adBodyEn,
-      bodyAr: adBodyAr,
+      titleEn: String(ad.titleEn || "").trim(),
+      titleAr: String(ad.titleAr || "").trim(),
+      bodyEn: String(ad.bodyEn || "").trim(),
+      bodyAr: String(ad.bodyAr || "").trim(),
     };
   }
 
@@ -484,7 +480,10 @@ function createPromotionsModule({
    * Uses the existing announcements collection the published apps already watch.
    */
   async function syncHomeAd(promo) {
-    if (!promo?.id || promo.audience !== "customer") return;
+    if (!promo?.id) return;
+    const isCustomer = promo.audience === "customer";
+    const isDriver = promo.audience === "driver";
+    if (!isCustomer && !isDriver) return;
     const ref = col("announcements").doc(`promo_${promo.id}`);
     const ad = promo.homeAd || {};
     const live =
@@ -518,7 +517,7 @@ function createPromotionsModule({
     const existing = await ref.get();
     await ref.set(
       {
-        audience: "customers",
+        audience: isCustomer ? "customers" : "drivers",
         title,
         body,
         titleAr,
@@ -526,7 +525,8 @@ function createPromotionsModule({
         bodyAr,
         bodyEn,
         isActive: true,
-        showAsBanner: true,
+        showAsBanner: isCustomer,
+        showOnDriverDashboard: isDriver,
         managedByPromotion: true,
         promotionId: promo.id,
         promotionType: promo.type,
@@ -1402,6 +1402,55 @@ function createPromotionsModule({
       return countEligible({ id, ...snap.data() });
     });
 
+  /** Who is closest to earning a ride-based reward (for admin). */
+  const listPromotionStandings = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, ANY_PERMS);
+    const id = String(data?.id || "").trim();
+    const snap = id ? await col("promotions").doc(id).get() : null;
+    if (!snap?.exists) throw httpsError("not-found", "Promotion not found.");
+    const promo = { id, ...snap.data() };
+    await assertAdminPermissionAny(context, permsFor(promo.audience));
+    if (!RIDE_TYPES.has(promo.type)) {
+      return { rows: [], target: 0, promotionTitle: promo.titleEn || promo.titleAr || "" };
+    }
+    const target = Math.max(1, toInt(promo.config?.ridesRequired, 1));
+    const maxPerUser = Math.max(1, toInt(promo.maxRewardsPerUser, 1));
+    const progressSnap = await col("promotionProgress").where("promotionId", "==", id).limit(500).get();
+    const rows = progressSnap.docs.map((doc) => {
+      const x = doc.data();
+      const windowRides = toInt(x.windowRides, 0);
+      const rewardsCount = toInt(x.rewardsCount, 0);
+      let toward = windowRides % target;
+      if (toward === 0 && windowRides > 0) toward = target;
+      const remaining = Math.max(0, target - toward);
+      const percent = Math.min(100, Math.round((toward / target) * 100));
+      const ready = toward >= target && rewardsCount < maxPerUser;
+      return {
+        userId: String(x.userId || ""),
+        userName: String(x.userName || ""),
+        userPhone: String(x.userPhone || ""),
+        ridesTotal: toInt(x.rides, 0),
+        toward,
+        target,
+        remaining,
+        percent,
+        rewardsCount,
+        ready,
+      };
+    });
+    rows.sort((a, b) => {
+      if (a.ready !== b.ready) return a.ready ? -1 : 1;
+      if (a.remaining !== b.remaining) return a.remaining - b.remaining;
+      return b.percent - a.percent;
+    });
+    const limit = Math.min(80, Math.max(1, toInt(data?.limit, 50)));
+    return {
+      rows: rows.slice(0, limit),
+      target,
+      promotionTitle: promo.titleEn || promo.titleAr || "",
+    };
+  });
+
   const updatePromotionPayout = functions.https.onCall(async (data, context) => {
     await assertAdminPermissionAny(context, CUSTOMER_PERMS);
     const grantId = String(data?.grantId || "").trim();
@@ -1542,6 +1591,7 @@ function createPromotionsModule({
     setPromotionStatus,
     applyPromotionNow,
     previewPromotionAudience,
+    listPromotionStandings,
     updatePromotionPayout,
     savePromotionRules,
     saveWelcomeCredit,

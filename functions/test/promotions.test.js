@@ -159,7 +159,7 @@ test("customer homeAd is kept and driver promotions have none", () => {
     config: { ridesRequired: 5, amountIqd: 1000 },
     homeAd: { enabled: true, titleEn: "x" },
   });
-  assert.strictEqual(driver.homeAd, null);
+  assert.strictEqual(driver.homeAd.enabled, true);
 });
 
 test("promotionIsLive respects status and dates", () => {

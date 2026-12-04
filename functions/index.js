@@ -4560,6 +4560,7 @@ exports.savePromotion = promotionsRuntime.mod.savePromotion;
 exports.setPromotionStatus = promotionsRuntime.mod.setPromotionStatus;
 exports.applyPromotionNow = promotionsRuntime.mod.applyPromotionNow;
 exports.previewPromotionAudience = promotionsRuntime.mod.previewPromotionAudience;
+exports.listPromotionStandings = promotionsRuntime.mod.listPromotionStandings;
 exports.updatePromotionPayout = promotionsRuntime.mod.updatePromotionPayout;
 exports.savePromotionRules = promotionsRuntime.mod.savePromotionRules;
 exports.saveWelcomeCredit = promotionsRuntime.mod.saveWelcomeCredit;

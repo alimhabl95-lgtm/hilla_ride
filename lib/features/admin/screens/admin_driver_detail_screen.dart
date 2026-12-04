@@ -158,8 +158,6 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                   ),
                                   const SizedBox(height: 12),
                                   AdminDriverDistrictPanel(driver: driver),
-                                  const SizedBox(height: 12),
-                                  DriverDocumentPhotos(driver: driver),
                                 ],
                               ),
                             ),
