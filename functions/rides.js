@@ -1,4 +1,5 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
+const { promoConfigFromDoc, promoDiscountFor } = require("./promo_math");
 
 /**
  * Server-authoritative ride lifecycle mutations.
@@ -141,6 +142,21 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     return { ok: false, reason: "no_bracket" };
   }
 
+  async function expectedPromoDiscountIqd({ customerId, promoCode, districtId, baseFareIqd }) {
+    const code = String(promoCode || "").trim();
+    if (!customerId || !code) return 0;
+    const userSnap = await db().collection("users").doc(customerId).get();
+    const user = userSnap.data() || {};
+    if (String(user.promoCode || "") !== code) return 0;
+    const configSnap = await db().collection("config").doc(`promo_${code}`).get();
+    return promoDiscountFor({
+      user,
+      config: promoConfigFromDoc(configSnap.exists ? configSnap.data() : null),
+      baseFareIqd,
+      districtId: String(districtId || ""),
+    });
+  }
+
   async function assertFareMatchesQuote({
     districtId,
     subDistrictId,
@@ -153,8 +169,25 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     originalFareIqd,
     promoDiscountIqd,
     loyaltyFreeRide,
+    customerId = "",
+    promoCode = "",
   }) {
-    if (loyaltyFreeRide) return;
+    if (loyaltyFreeRide) {
+      await assertFareMatchesQuote({
+        districtId,
+        subDistrictId,
+        pickupLat,
+        pickupLng,
+        destinationLat,
+        destinationLng,
+        distanceKm,
+        fareAmountIqd: originalFareIqd,
+        originalFareIqd: 0,
+        promoDiscountIqd: 0,
+        loyaltyFreeRide: false,
+      });
+      return;
+    }
 
     const straightKm = haversineKm(pickupLat, pickupLng, destinationLat, destinationLng);
     const estimatedRoadKm = straightKm * 1.3;
@@ -181,6 +214,15 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
       const expectedNet = Math.max(0, base - discount);
       if (Math.trunc(Number(fareAmountIqd) || 0) !== expectedNet) {
         throw new functions.https.HttpsError("invalid-argument", "invalid_fare");
+      }
+      const allowedDiscount = await expectedPromoDiscountIqd({
+        customerId,
+        promoCode,
+        districtId,
+        baseFareIqd: base,
+      });
+      if (discount !== allowedDiscount) {
+        throw new functions.https.HttpsError("failed-precondition", "promo_invalid");
       }
       return;
     }
@@ -556,6 +598,8 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
       originalFareIqd,
       promoDiscountIqd,
       loyaltyFreeRide,
+      customerId,
+      promoCode,
     });
 
     const matchedSubDistrictId = await resolvePickupSubDistrictId(

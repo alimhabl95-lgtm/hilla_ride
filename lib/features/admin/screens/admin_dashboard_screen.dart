@@ -13,7 +13,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_bonuses_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_earnings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_leaderboard_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_promo_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_promotions_hub_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_ratings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_complaints_panel.dart';
@@ -23,7 +23,6 @@ import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_audit_log_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_app_settings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_wallet_panel.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_rewards_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_business_partners_panel.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_broadcast_actions.dart';
@@ -61,9 +60,11 @@ class _AdminTabDefinition {
     required this.selectedIcon,
     required this.label,
     required this.builder,
+    this.canOpen,
   });
 
   final String permission;
+  final bool Function(AppUser user)? canOpen;
   final AdminNavGroup group;
   final IconData icon;
   final IconData selectedIcon;
@@ -220,11 +221,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       ),
       _AdminTabDefinition(
         permission: AdminPermissions.rewards,
+        canOpen: AdminPromotionsHubPanel.canOpen,
         group: AdminNavGroup.rewards,
-        icon: Icons.emoji_events_outlined,
-        selectedIcon: Icons.emoji_events,
-        label: isAr ? 'المكافآت' : 'Rewards',
-        builder: const AdminRewardsPanel(),
+        icon: Icons.redeem_outlined,
+        selectedIcon: Icons.redeem,
+        label: isAr ? 'المكافآت والعروض' : 'Rewards & Promotions',
+        builder: AdminPromotionsHubPanel(adminUser: widget.adminUser),
       ),
       _AdminTabDefinition(
         permission: AdminPermissions.monthlyLeaderboard,
@@ -233,14 +235,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         selectedIcon: Icons.leaderboard,
         label: l10n.monthlyLeaderboardTab,
         builder: const AdminLeaderboardPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.promoCodes,
-        group: AdminNavGroup.rewards,
-        icon: Icons.local_offer_outlined,
-        selectedIcon: Icons.local_offer,
-        label: l10n.promoCodesTab,
-        builder: const AdminPromoPanel(),
       ),
       _AdminTabDefinition(
         permission: AdminPermissions.reports,
@@ -309,7 +303,9 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     ];
 
     return allTabs
-        .where((tab) => widget.adminUser.hasAdminPermission(tab.permission))
+        .where((tab) =>
+            tab.canOpen?.call(widget.adminUser) ??
+            widget.adminUser.hasAdminPermission(tab.permission))
         .toList();
   }
 

@@ -10,6 +10,7 @@ if (!admin.apps.length) {
 
 /** Late-bound rewards module (created after applyWalletDelta). */
 const rewardsRuntime = { mod: null };
+const promotionsRuntime = { mod: null };
 
 const AUTH_ADMIN_SERVICE_ACCOUNT =
   "firebase-adminsdk-fbsvc@hello-tiktok-57dc5.iam.gserviceaccount.com";
@@ -761,6 +762,7 @@ exports.onRideUpdated = functions.firestore
       const isLoyaltyFree =
         after.loyaltyFreeRide === true ||
         String(after.promoCode || "").toUpperCase() === "LOYALTY";
+      let loyaltyCompIqd = null;
       if (
         isLoyaltyFree &&
         after.loyaltyCompApplied !== true &&
@@ -785,7 +787,9 @@ exports.onRideUpdated = functions.firestore
               note: `Loyalty free ride compensation for ride ${rideId}`,
               rideId,
               referenceId: `LOYALTY-COMP-${rideId}`,
+              idempotencyKey: `LOYALTY-COMP-${rideId}`,
             });
+            loyaltyCompIqd = creditIqd;
             await change.after.ref.set(
               {
                 loyaltyCompApplied: true,
@@ -838,6 +842,25 @@ exports.onRideUpdated = functions.firestore
         }
       }
 
+      let tripQualifies = true;
+      if (promotionsRuntime.mod) {
+        try {
+          const verdict = await promotionsRuntime.mod.onRideCompleted(rideId, after, {
+            commissionDiscountIqd: rewardMeta.activeRewardId
+              ? Math.max(0, baseCommission - commission)
+              : 0,
+            commissionPromotionId: rewardMeta.promotionId || null,
+            loyaltyCompIqd,
+          });
+          tripQualifies = verdict.qualified !== false;
+        } catch (error) {
+          functions.logger.error("promotions after trip failed", {
+            rideId,
+            message: error.message,
+          });
+        }
+      }
+
       // Evaluate reward campaigns after a completed (earnings-applied) trip.
       if (rewardsRuntime.mod) {
         const tripEarnings = Math.trunc(
@@ -849,7 +872,7 @@ exports.onRideUpdated = functions.firestore
           await rewardsRuntime.mod.evaluateDriverCampaigns(
             String(after.driverId),
             {
-              tripIncrement: true,
+              tripIncrement: tripQualifies,
               tripEarningsIqd: tripEarnings,
               trigger: "trip_completed",
             },
@@ -1951,7 +1974,13 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
           createdBy: context.auth.uid,
           note: "Registration bonus",
           referenceId: `REG-BONUS-${driverId}`,
+          idempotencyKey: `REG-BONUS-${driverId}`,
         });
+        if (promotionsRuntime.mod) {
+          await promotionsRuntime.mod
+            .recordExpense("welcomeCreditIqd", registrationBonusIqd)
+            .catch(() => {});
+        }
         await driverRef.set(
           {
             registrationBonusGrantedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -3319,10 +3348,14 @@ async function applyWalletDelta({
   rewardGrantId = "",
   referenceId = "",
   status = "posted",
+  idempotencyKey = "",
 }) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
-  const ledgerRef = db.collection("walletLedger").doc();
+  const idemId = String(idempotencyKey || "").replace(/[^A-Za-z0-9_-]/g, "_");
+  const ledgerRef = idemId
+    ? db.collection("walletLedger").doc(`idem_${idemId}`)
+    : db.collection("walletLedger").doc();
   const config = await getWalletConfig();
   const resolvedReferenceId =
     referenceId ||
@@ -3333,6 +3366,19 @@ async function applyWalletDelta({
     ledgerRef.id;
 
   return db.runTransaction(async (tx) => {
+    if (idemId) {
+      const existing = await tx.get(ledgerRef);
+      if (existing.exists) {
+        const prev = existing.data() || {};
+        return {
+          balanceAfterIqd: prev.balanceAfterIqd,
+          walletStatus: null,
+          ledgerEntryId: ledgerRef.id,
+          referenceId: prev.referenceId,
+          duplicate: true,
+        };
+      }
+    }
     const driverSnap = await tx.get(driverRef);
     if (!driverSnap.exists) {
       throw new functions.https.HttpsError("not-found", "Driver not found.");
@@ -4489,11 +4535,36 @@ rewardsRuntime.mod = createRewardsModule({
   sendToToken,
   assertAdminPermissionAny,
   writeAdminAuditLog,
+  onExpense: (field, amountIqd) =>
+    promotionsRuntime.mod
+      ? promotionsRuntime.mod.recordExpense(field, amountIqd).catch(() => {})
+      : null,
 });
 exports.saveRewardCampaign = rewardsRuntime.mod.saveRewardCampaign;
 exports.setRewardCampaignStatus = rewardsRuntime.mod.setRewardCampaignStatus;
 exports.deleteRewardCampaign = rewardsRuntime.mod.deleteRewardCampaign;
 exports.evaluateDriverRewards = rewardsRuntime.mod.evaluateDriverRewards;
+
+// --- Rewards & Promotions (customer + driver) ---
+const { createPromotionsModule } = require("./promotions");
+promotionsRuntime.mod = createPromotionsModule({
+  admin,
+  functions,
+  applyWalletDelta,
+  sendToToken,
+  assertAdminPermissionAny,
+  writeAdminAuditLog,
+  normalizePhone,
+});
+exports.savePromotion = promotionsRuntime.mod.savePromotion;
+exports.setPromotionStatus = promotionsRuntime.mod.setPromotionStatus;
+exports.applyPromotionNow = promotionsRuntime.mod.applyPromotionNow;
+exports.previewPromotionAudience = promotionsRuntime.mod.previewPromotionAudience;
+exports.updatePromotionPayout = promotionsRuntime.mod.updatePromotionPayout;
+exports.savePromotionRules = promotionsRuntime.mod.savePromotionRules;
+exports.saveWelcomeCredit = promotionsRuntime.mod.saveWelcomeCredit;
+exports.promotionsMaintenance = promotionsRuntime.mod.promotionsMaintenance;
+exports.onUserCreatedForPromotions = promotionsRuntime.mod.onUserCreatedForPromotions;
 
 exports.onDriverUpdatedForRewards = functions.firestore
   .document("drivers/{driverId}")

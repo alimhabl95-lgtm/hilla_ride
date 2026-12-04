@@ -149,6 +149,11 @@ function sanitizeCampaignPayload(data, { isCreate }) {
       ? null
       : Math.max(1, Math.trunc(toNumber(maxTotalGrantsRaw, 1)));
   const cooldownHours = Math.max(0, Math.trunc(toNumber(data.cooldownHours, 0)));
+  const budgetRaw = data.budgetIqd;
+  const budgetIqd =
+    budgetRaw === null || budgetRaw === undefined || String(budgetRaw).trim() === ""
+      ? null
+      : Math.max(0, Math.trunc(toNumber(budgetRaw, 0)));
 
   let startAt = null;
   let endAt = null;
@@ -173,6 +178,7 @@ function sanitizeCampaignPayload(data, { isCreate }) {
     maxGrantsPerDriver,
     maxTotalGrants,
     cooldownHours,
+    budgetIqd,
     startAt,
     endAt,
     priority: Math.trunc(toNumber(data.priority, 0)),
@@ -248,6 +254,33 @@ function metricForCondition(condition, { driver, progress }) {
   }
 }
 
+/**
+ * Campaign-scoped counters since the last grant, so a repeatable campaign
+ * needs the full target again before the next grant. Progress documents
+ * granted before baselines existed start from their current counts.
+ */
+function progressSinceLastGrant(progress = {}) {
+  const grants = toNumber(progress.grantsCount, 0);
+  const baseline =
+    progress.baseline ||
+    (grants > 0
+      ? {
+          completedTrips: progress.completedTrips,
+          totalEarningsIqd: progress.totalEarningsIqd,
+          onlineSeconds: progress.onlineSeconds,
+        }
+      : {});
+  return {
+    ...progress,
+    completedTrips:
+      toNumber(progress.completedTrips, 0) - toNumber(baseline.completedTrips, 0),
+    totalEarningsIqd:
+      toNumber(progress.totalEarningsIqd, 0) - toNumber(baseline.totalEarningsIqd, 0),
+    onlineSeconds:
+      toNumber(progress.onlineSeconds, 0) - toNumber(baseline.onlineSeconds, 0),
+  };
+}
+
 function conditionsMet(campaign, ctx) {
   const conditions = Array.isArray(campaign.conditions) ? campaign.conditions : [];
   if (conditions.length === 0) return false;
@@ -268,6 +301,7 @@ function createRewardsModule({
   sendToToken,
   assertAdminPermissionAny,
   writeAdminAuditLog,
+  onExpense,
 }) {
   const db = () => admin.firestore();
 
@@ -387,102 +421,166 @@ function createRewardsModule({
     }
   }
 
-  async function grantReward({
-    campaign,
-    driverId,
-    progressRef,
-    progressData,
-    actorUid = "system",
-    trigger = "auto",
-  }) {
-    const reward = campaign.reward || {};
-    const grantsCount = toNumber(progressData.grantsCount, 0);
-    const maxPerDriver = Math.max(1, toNumber(campaign.maxGrantsPerDriver, 1));
-    if (grantsCount >= maxPerDriver) {
-      return { granted: false, reason: "max_per_driver" };
-    }
-    if (campaign.maxTotalGrants != null) {
-      const campaignRef = db().collection("rewardCampaigns").doc(campaign.id);
-      const campaignSnap = await campaignRef.get();
-      const totalGranted = toNumber(campaignSnap.data()?.totalGrantedCount, 0);
-      if (totalGranted >= campaign.maxTotalGrants) {
+  /**
+   * Reserves a grant atomically: limits, cooldown, budget and conditions are
+   * re-checked against fresh documents, and the grant id is deterministic so
+   * concurrent trips cannot produce two grants for the same step.
+   */
+  async function reserveGrant({ campaignId, driverId, progressRef, driver }) {
+    const campaignRef = db().collection("rewardCampaigns").doc(campaignId);
+    return db().runTransaction(async (tx) => {
+      const [campaignSnap, progressSnap] = await Promise.all([
+        tx.get(campaignRef),
+        tx.get(progressRef),
+      ]);
+      const campaign = { id: campaignId, ...(campaignSnap.data() || {}) };
+      if (!campaignSnap.exists || !campaignIsLive(campaign)) {
+        return { granted: false, reason: "inactive" };
+      }
+      const progress = progressSnap.data() || {};
+      const grantsCount = toNumber(progress.grantsCount, 0);
+      const maxPerDriver = Math.max(1, toNumber(campaign.maxGrantsPerDriver, 1));
+      if (grantsCount >= maxPerDriver) {
+        return { granted: false, reason: "max_per_driver" };
+      }
+      if (
+        campaign.maxTotalGrants != null &&
+        toNumber(campaign.totalGrantedCount, 0) >= campaign.maxTotalGrants
+      ) {
         return { granted: false, reason: "max_total" };
       }
-    }
-    const cooldownHours = Math.max(0, toNumber(campaign.cooldownHours, 0));
-    if (cooldownHours > 0 && progressData.lastGrantAt) {
-      const last =
-        typeof progressData.lastGrantAt.toDate === "function"
-          ? progressData.lastGrantAt.toDate()
-          : new Date(progressData.lastGrantAt);
-      const elapsedH = (Date.now() - last.getTime()) / (1000 * 60 * 60);
-      if (elapsedH < cooldownHours) {
-        return { granted: false, reason: "cooldown" };
+      const cooldownHours = Math.max(0, toNumber(campaign.cooldownHours, 0));
+      if (cooldownHours > 0 && progress.lastGrantAt) {
+        const last =
+          typeof progress.lastGrantAt.toDate === "function"
+            ? progress.lastGrantAt.toDate()
+            : new Date(progress.lastGrantAt);
+        const elapsedH = (Date.now() - last.getTime()) / (1000 * 60 * 60);
+        if (elapsedH < cooldownHours) {
+          return { granted: false, reason: "cooldown" };
+        }
       }
-    }
+      const reward = campaign.reward || {};
+      const isWallet = reward.type === "wallet_credit" || reward.type === "bonus";
+      const amountIqd = isWallet ? Math.trunc(toNumber(reward.amountIqd, 0)) : 0;
+      if (
+        campaign.budgetIqd != null &&
+        toNumber(campaign.totalSpentIqd, 0) + amountIqd > campaign.budgetIqd
+      ) {
+        return { granted: false, reason: "budget" };
+      }
+      if (!conditionsMet(campaign, { driver, progress: progressSinceLastGrant(progress) })) {
+        return { granted: false, reason: "conditions" };
+      }
 
-    const grantRef = db().collection("rewardGrants").doc();
-    const grantId = grantRef.id;
-    const titleEn = campaign.titleEn || "Reward";
-    const titleAr = campaign.titleAr || titleEn;
-    let walletResult = null;
-    const amountIqd = Math.trunc(toNumber(reward.amountIqd, 0));
-    const isWallet =
-      reward.type === "wallet_credit" || reward.type === "bonus";
-
-    if (isWallet && amountIqd > 0) {
-      walletResult = await applyWalletDelta({
+      const grantId = `${campaignId}_${driverId}_${grantsCount + 1}`;
+      const grantRef = db().collection("rewardGrants").doc(grantId);
+      const existingGrant = await tx.get(grantRef);
+      if (existingGrant.exists) {
+        return { granted: false, reason: "duplicate" };
+      }
+      const titleEn = campaign.titleEn || "Reward";
+      tx.set(grantRef, {
+        campaignId,
+        campaignTitleEn: titleEn,
+        campaignTitleAr: campaign.titleAr || titleEn,
         driverId,
+        rewardType: reward.type,
         amountIqd,
-        type: "reward",
-        createdBy: actorUid,
-        note: `Reward: ${titleEn} (${campaign.id})`,
-        description: `Reward: ${titleEn}`,
-        rewardCampaignId: campaign.id,
-        rewardGrantId: grantId,
-        referenceId: grantId,
-        status: "posted",
+        commissionDiscountPercent: toNumber(reward.commissionDiscountPercent, 0),
+        freeTripsCount: toNumber(reward.freeTripsCount, 0),
+        customPayload: reward.customPayload || {},
+        status: "processing",
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
-    } else {
-      await applyNonWalletReward({ driverId, campaign, grantId });
-    }
-
-    await grantRef.set({
-      campaignId: campaign.id,
-      campaignTitleEn: titleEn,
-      campaignTitleAr: titleAr,
-      driverId,
-      rewardType: reward.type,
-      amountIqd: isWallet ? amountIqd : 0,
-      commissionDiscountPercent: toNumber(reward.commissionDiscountPercent, 0),
-      freeTripsCount: toNumber(reward.freeTripsCount, 0),
-      customPayload: reward.customPayload || {},
-      walletBalanceAfterIqd: walletResult?.balanceAfterIqd ?? null,
-      trigger,
-      createdBy: actorUid,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
-
-    await progressRef.set(
-      {
-        grantsCount: grantsCount + 1,
-        lastGrantAt: admin.firestore.FieldValue.serverTimestamp(),
-        lastGrantId: grantId,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    await db()
-      .collection("rewardCampaigns")
-      .doc(campaign.id)
-      .set(
+      tx.set(
+        progressRef,
         {
-          totalGrantedCount: admin.firestore.FieldValue.increment(1),
+          grantsCount: grantsCount + 1,
+          lastGrantAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastGrantId: grantId,
+          baseline: {
+            completedTrips: toNumber(progress.completedTrips, 0),
+            totalEarningsIqd: toNumber(progress.totalEarningsIqd, 0),
+            onlineSeconds: toNumber(progress.onlineSeconds, 0),
+          },
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         },
         { merge: true },
       );
+      tx.set(
+        campaignRef,
+        {
+          totalGrantedCount: admin.firestore.FieldValue.increment(1),
+          totalSpentIqd: admin.firestore.FieldValue.increment(amountIqd),
+          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return { granted: true, grantId, campaign, amountIqd, isWallet };
+    });
+  }
+
+  async function grantReward({
+    campaign: campaignHint,
+    driverId,
+    progressRef,
+    driver = {},
+    actorUid = "system",
+    trigger = "auto",
+  }) {
+    const reservation = await reserveGrant({
+      campaignId: campaignHint.id,
+      driverId,
+      progressRef,
+      driver,
+    });
+    if (!reservation.granted) return reservation;
+    const { grantId, campaign, amountIqd, isWallet } = reservation;
+    const reward = campaign.reward || {};
+    const grantRef = db().collection("rewardGrants").doc(grantId);
+    const titleEn = campaign.titleEn || "Reward";
+    const titleAr = campaign.titleAr || titleEn;
+    let walletResult = null;
+
+    try {
+      if (isWallet && amountIqd > 0) {
+        walletResult = await applyWalletDelta({
+          driverId,
+          amountIqd,
+          type: "reward",
+          createdBy: actorUid,
+          note: `Reward: ${titleEn} (${campaign.id})`,
+          description: `Reward: ${titleEn}`,
+          rewardCampaignId: campaign.id,
+          rewardGrantId: grantId,
+          referenceId: grantId,
+          status: "posted",
+          idempotencyKey: `REWARD-${grantId}`,
+        });
+        if (typeof onExpense === "function") {
+          await onExpense("driverBonusIqd", amountIqd);
+        }
+      } else {
+        await applyNonWalletReward({ driverId, campaign, grantId });
+      }
+    } catch (error) {
+      await grantRef.set(
+        { status: "failed", error: String(error.message || "") },
+        { merge: true },
+      );
+      throw error;
+    }
+
+    await grantRef.set(
+      {
+        status: "posted",
+        walletBalanceAfterIqd: walletResult?.balanceAfterIqd ?? null,
+        trigger,
+        createdBy: actorUid,
+      },
+      { merge: true },
+    );
 
     await writeAudit({
       action: "reward_granted",
@@ -585,23 +683,38 @@ function createRewardsModule({
         if (!snap.exists) {
           next.createdAt = admin.firestore.FieldValue.serverTimestamp();
         }
+        if (!data.baseline && toNumber(data.grantsCount, 0) > 0) {
+          next.baseline = {
+            completedTrips: toNumber(data.completedTrips, 0),
+            totalEarningsIqd: toNumber(data.totalEarningsIqd, 0),
+            onlineSeconds: toNumber(data.onlineSeconds, 0),
+          };
+        }
         tx.set(progressRef, next, { merge: true });
       });
 
       const progressSnap = await progressRef.get();
       const progress = progressSnap.data() || {};
-      if (!conditionsMet(campaign, { driver, progress })) {
+      if (!conditionsMet(campaign, { driver, progress: progressSinceLastGrant(progress) })) {
         continue;
       }
-      const result = await grantReward({
-        campaign,
-        driverId,
-        progressRef,
-        progressData: progress,
-        actorUid,
-        trigger,
-      });
-      if (result.granted) granted += 1;
+      try {
+        const result = await grantReward({
+          campaign,
+          driverId,
+          progressRef,
+          driver,
+          actorUid,
+          trigger,
+        });
+        if (result.granted) granted += 1;
+      } catch (error) {
+        functions.logger.error("reward grant failed", {
+          driverId,
+          campaignId: campaign.id,
+          message: error.message,
+        });
+      }
     }
     return { evaluated: campaigns.length, granted };
   }
@@ -666,6 +779,7 @@ function createRewardsModule({
         freeTripUsed: true,
         discountPercent: 100,
         activeRewardId: bestFree.id,
+        promotionId: bestFree.data.promotionId || null,
       };
     }
 
@@ -680,6 +794,7 @@ function createRewardsModule({
         freeTripUsed: false,
         discountPercent: pct,
         activeRewardId: bestDiscount.id,
+        promotionId: bestDiscount.data.promotionId || null,
       };
     }
 

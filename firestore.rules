@@ -88,6 +88,13 @@ service cloud.firestore {
 
       allow create: if isSelf(userId)
 
+        && !request.resource.data.keys().hasAny([
+          'loyaltyFreeRidesRemaining', 'loyaltyFreeRidesEarned', 'loyaltyFreeRidesRedeemed',
+          'completedRidesCount', 'promoAssignedAt', 'promoPromotionId'
+        ])
+
+        && request.resource.data.get('promoRidesUsed', 0) == 0
+
         && (
 
           request.resource.data.role in ['customer', 'driver']
@@ -120,7 +127,10 @@ service cloud.firestore {
 
           && !request.resource.data.diff(resource.data).affectedKeys()
 
-            .hasAny(['isBlocked', 'cancelledRidesCount', 'blockedAt', 'role', 'permissions', 'createdBy'])
+            .hasAny(['isBlocked', 'cancelledRidesCount', 'blockedAt', 'role', 'permissions', 'createdBy',
+              'promoCode', 'promoRidesUsed', 'promoRidesLimit', 'promoAssignedAt', 'promoPromotionId',
+              'loyaltyFreeRidesRemaining', 'loyaltyFreeRidesEarned', 'loyaltyFreeRidesRedeemed',
+              'completedRidesCount'])
 
         )
 
@@ -163,6 +173,8 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
 
             .hasOnly(['promoRidesUsed'])
+
+          && request.resource.data.promoRidesUsed > resource.data.get('promoRidesUsed', 0)
 
         );
 
@@ -435,6 +447,52 @@ service cloud.firestore {
     }
 
     match /rewardAuditLogs/{logId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    // Rewards & Promotions — written by Cloud Functions only.
+    match /promotions/{promotionId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    match /promotionProgress/{progressId} {
+      allow read: if signedIn()
+        && (isAdminUser() || resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /promotionGrants/{grantId} {
+      allow read: if signedIn()
+        && (isAdminUser() || resource.data.userId == request.auth.uid);
+      allow write: if false;
+    }
+
+    match /promotionRides/{rideId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    match /promotionStats/{statId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    match /promotionAuditLogs/{logId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    match /promotionDaily/{dayId} {
+      allow read, write: if false;
+    }
+
+    match /promotionFreeRideQueue/{userId} {
+      allow read, write: if false;
+    }
+
+    match /config/promotion_rules {
       allow read: if isAdminUser();
       allow write: if false;
     }

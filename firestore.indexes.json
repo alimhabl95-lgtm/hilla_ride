@@ -1,6 +1,38 @@
 {
   "indexes": [
     {
+      "collectionGroup": "promotionRides",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "qualified", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "promotionGrants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "rewardKind", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "promotionGrants",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "promotionId", "order": "ASCENDING" },
+        { "fieldPath": "createdAt", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "promotionProgress",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "promotionId", "order": "ASCENDING" },
+        { "fieldPath": "updatedAt", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "driverRideRejections",
       "queryScope": "COLLECTION",
       "fields": [

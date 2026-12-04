@@ -1,0 +1,1423 @@
+/**
+ * Rewards & Promotions engine, configured from the admin dashboard.
+ *
+ * Compatible with the published apps: customer rewards reuse
+ * users.loyaltyFreeRidesRemaining (free rides) and users.promoCode +
+ * config/promo_{CODE} (discounts); driver rewards use the wallet ledger and
+ * drivers/{id}/activeRewards. Every grant has a deterministic document id and
+ * every ride is processed at most once per promotion.
+ */
+
+const { promoConfigFromDoc } = require("./promo_math");
+
+const CUSTOMER_TYPES = new Set(["free_ride_every_n", "ride_count_cash", "discount"]);
+const DRIVER_TYPES = new Set(["ride_bonus", "promo_credit", "commission_discount"]);
+const RIDE_TYPES = new Set(["free_ride_every_n", "ride_count_cash", "ride_bonus"]);
+const APPLY_TYPES = new Set(["discount", "promo_credit", "commission_discount"]);
+const STATUSES = new Set(["draft", "active", "paused", "ended", "deleted"]);
+const RESERVED_CODES = new Set(["FREE3", "LOYALTY"]);
+
+const DEFAULT_RULES = {
+  enabled: true,
+  minDistanceKm: 0.3,
+  minDurationMinutes: 2,
+  maxQualifyingRidesPerCustomerPerDay: 10,
+  maxQualifyingRidesPerDriverPerDay: 40,
+  maxRidesSamePairPerDay: 3,
+  blockSamePhone: true,
+};
+
+const IRAQ_OFFSET_MS = 3 * 60 * 60 * 1000;
+
+function toInt(value, fallback = 0) {
+  const n = Math.trunc(Number(value));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function optionalInt(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const n = Math.trunc(Number(value));
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+function optionalNumber(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toDate(value) {
+  if (!value) return null;
+  if (typeof value.toDate === "function") return value.toDate();
+  if (typeof value._seconds === "number") return new Date(value._seconds * 1000);
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function cleanCode(value) {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, "");
+}
+
+function dayKey(date = new Date()) {
+  return new Date(date.getTime() + IRAQ_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function monthKey(date = new Date()) {
+  return new Date(date.getTime() + IRAQ_OFFSET_MS).toISOString().slice(0, 7);
+}
+
+function stringList(value) {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((v) => String(v || "").trim()).filter(Boolean))];
+}
+
+function sanitizeRules(data = {}) {
+  const num = (v, fb, min = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(min, n) : fb;
+  };
+  return {
+    enabled: data.enabled !== false,
+    minDistanceKm: num(data.minDistanceKm, DEFAULT_RULES.minDistanceKm),
+    minDurationMinutes: num(data.minDurationMinutes, DEFAULT_RULES.minDurationMinutes),
+    maxQualifyingRidesPerCustomerPerDay: Math.trunc(
+      num(data.maxQualifyingRidesPerCustomerPerDay, DEFAULT_RULES.maxQualifyingRidesPerCustomerPerDay, 1),
+    ),
+    maxQualifyingRidesPerDriverPerDay: Math.trunc(
+      num(data.maxQualifyingRidesPerDriverPerDay, DEFAULT_RULES.maxQualifyingRidesPerDriverPerDay, 1),
+    ),
+    maxRidesSamePairPerDay: Math.trunc(
+      num(data.maxRidesSamePairPerDay, DEFAULT_RULES.maxRidesSamePairPerDay, 1),
+    ),
+    blockSamePhone: data.blockSamePhone !== false,
+  };
+}
+
+function sanitizePromotion(data = {}) {
+  const audience = data.audience === "driver" ? "driver" : "customer";
+  const type = String(data.type || "").trim();
+  const allowed = audience === "driver" ? DRIVER_TYPES : CUSTOMER_TYPES;
+  if (!allowed.has(type)) throw new Error("Invalid promotion type for this audience.");
+
+  const titleEn = String(data.titleEn || "").trim();
+  const titleAr = String(data.titleAr || "").trim();
+  if (!titleEn && !titleAr) throw new Error("A promotion name is required.");
+
+  const status = String(data.status || "draft").trim();
+  if (!STATUSES.has(status) || status === "deleted") throw new Error("Invalid status.");
+
+  const startAt = toDate(data.startAt);
+  const endAt = toDate(data.endAt);
+  if (startAt && endAt && endAt <= startAt) throw new Error("End date must be after the start date.");
+
+  const raw = data.config || {};
+  const config = {};
+  const positive = (value, label) => {
+    const n = toInt(value, 0);
+    if (n <= 0) throw new Error(`${label} must be greater than 0.`);
+    return n;
+  };
+  switch (type) {
+    case "free_ride_every_n":
+      config.ridesRequired = positive(raw.ridesRequired, "Rides required");
+      config.freeRides = Math.max(1, toInt(raw.freeRides, 1));
+      break;
+    case "ride_count_cash":
+    case "ride_bonus":
+      config.ridesRequired = positive(raw.ridesRequired, "Rides required");
+      config.amountIqd = positive(raw.amountIqd, "Reward amount");
+      config.window = raw.window === "month" ? "month" : "promotion";
+      break;
+    case "discount": {
+      config.discountKind = raw.discountKind === "fixed" ? "fixed" : "percent";
+      if (config.discountKind === "percent") {
+        const pct = toInt(raw.discountPercent, 0);
+        if (pct <= 0 || pct > 100) throw new Error("Discount percent must be between 1 and 100.");
+        config.discountPercent = pct;
+        config.maxDiscountIqd = positive(raw.maxDiscountIqd, "Maximum discount");
+      } else {
+        config.discountPercent = 100;
+        config.maxDiscountIqd = positive(raw.amountIqd ?? raw.maxDiscountIqd, "Discount amount");
+      }
+      config.ridesPerCustomer = positive(raw.ridesPerCustomer, "Rides per customer");
+      const code = cleanCode(raw.code);
+      if (code && RESERVED_CODES.has(code)) throw new Error(`The code ${code} is reserved.`);
+      if (code && code.length < 3) throw new Error("Promo code must be at least 3 characters.");
+      config.code = code;
+      config.fundedBy = raw.fundedBy === "hellox" ? "hellox" : "driver";
+      config.replaceActivePromo = raw.replaceActivePromo === true;
+      break;
+    }
+    case "promo_credit":
+      config.amountIqd = positive(raw.amountIqd, "Credit amount");
+      break;
+    case "commission_discount": {
+      config.mode = raw.mode === "trips" ? "trips" : "days";
+      if (config.mode === "trips") {
+        config.discountPercent = 100;
+        config.trips = positive(raw.trips, "Number of trips");
+        config.durationDays = Math.max(0, toInt(raw.durationDays, 0));
+      } else {
+        const pct = toInt(raw.discountPercent, 0);
+        if (pct <= 0 || pct > 100) throw new Error("Commission discount must be between 1 and 100%.");
+        config.discountPercent = pct;
+        config.durationDays = positive(raw.durationDays, "Duration (days)");
+      }
+      break;
+    }
+    default:
+      break;
+  }
+
+  const e = data.eligibility || {};
+  const eligibility = {
+    districtIds: stringList(e.districtIds),
+    minCompletedRides: Math.max(0, toInt(e.minCompletedRides, 0)),
+    maxCompletedRides: optionalInt(e.maxCompletedRides),
+    joinedAfter: toDate(e.joinedAfter),
+    minRating: audience === "driver" ? optionalNumber(e.minRating) : null,
+  };
+
+  const targetMode = APPLY_TYPES.has(type) && data.targetMode === "selected"
+    ? "selected"
+    : "all_eligible";
+
+  return {
+    audience,
+    type,
+    titleEn: titleEn || titleAr,
+    titleAr: titleAr || titleEn,
+    descriptionEn: String(data.descriptionEn || "").trim(),
+    descriptionAr: String(data.descriptionAr || "").trim(),
+    status,
+    startAt,
+    endAt,
+    config,
+    eligibility,
+    targetMode,
+    targetEntries: targetMode === "selected" ? stringList(data.targetEntries) : [],
+    autoApplyNew: APPLY_TYPES.has(type) && targetMode === "all_eligible" && data.autoApplyNew === true,
+    budgetIqd: optionalInt(data.budgetIqd),
+    maxBeneficiaries: optionalInt(data.maxBeneficiaries),
+    maxRewardsPerUser: RIDE_TYPES.has(type) ? Math.max(1, toInt(data.maxRewardsPerUser, 1)) : 1,
+    notify: data.notify !== false,
+  };
+}
+
+function promotionIsLive(promo, now = new Date()) {
+  if (!promo || promo.status !== "active") return false;
+  const start = toDate(promo.startAt);
+  const end = toDate(promo.endAt);
+  if (start && now < start) return false;
+  if (end && now > end) return false;
+  return true;
+}
+
+function budgetRemaining(promo) {
+  if (promo.budgetIqd == null) return Infinity;
+  return promo.budgetIqd - toInt(promo.stats?.spentIqd, 0);
+}
+
+/** Eligibility from a user (customers) or driver profile. */
+function profileEligible(eligibility = {}, profile = {}, { audience, districtId = "", priorRides = null } = {}) {
+  const rides = priorRides ?? toInt(profile.completedRidesCount, 0);
+  if (rides < toInt(eligibility.minCompletedRides, 0)) return "min_rides";
+  if (eligibility.maxCompletedRides != null && rides > eligibility.maxCompletedRides) return "max_rides";
+  const joinedAfter = toDate(eligibility.joinedAfter);
+  if (joinedAfter) {
+    const created = toDate(profile.createdAt);
+    if (!created || created < joinedAfter) return "joined_before";
+  }
+  const districts = eligibility.districtIds || [];
+  if (districts.length > 0) {
+    const d = districtId || (audience === "driver" ? String(profile.assignedDistrictId || "") : "");
+    if (!d || !districts.includes(d)) return "district";
+  }
+  if (audience === "driver") {
+    if (profile.isFakeDriver === true) return "test_account";
+    if (eligibility.minRating != null && Number(profile.rating ?? 5) < eligibility.minRating) {
+      return "rating";
+    }
+  } else if (profile.isBlocked === true) {
+    return "blocked";
+  }
+  return null;
+}
+
+/** Fraud checks for a completed ride. Daily counters are read before this ride is counted. */
+function evaluateTrip({ ride, rules, customerDay = {}, driverDay = {}, customerPhone = "", driverPhone = "" }) {
+  const reasons = [];
+  const customerId = String(ride.customerId || "");
+  const driverId = String(ride.driverId || "");
+  if (customerId && customerId === driverId) reasons.push("self_ride");
+  if (rules.blockSamePhone && customerPhone && customerPhone === driverPhone) {
+    reasons.push("same_phone");
+  }
+  if (!rules.enabled) return { qualified: reasons.length === 0, reasons };
+
+  const km = Number(ride.distanceKm) || 0;
+  if (rules.minDistanceKm > 0 && km < rules.minDistanceKm) reasons.push("short_distance");
+
+  const started = toDate(ride.startedAt);
+  const ended = toDate(ride.endedAt) || toDate(ride.completedAt);
+  if (rules.minDurationMinutes > 0 && started && ended) {
+    const minutes = (ended.getTime() - started.getTime()) / 60000;
+    if (minutes < rules.minDurationMinutes) reasons.push("short_duration");
+  }
+  if (toInt(customerDay.count, 0) >= rules.maxQualifyingRidesPerCustomerPerDay) {
+    reasons.push("customer_daily_limit");
+  }
+  if (toInt(driverDay.count, 0) >= rules.maxQualifyingRidesPerDriverPerDay) {
+    reasons.push("driver_daily_limit");
+  }
+  if (toInt(customerDay.pairs?.[driverId], 0) >= rules.maxRidesSamePairPerDay) {
+    reasons.push("same_pair_limit");
+  }
+  return { qualified: reasons.length === 0, reasons };
+}
+
+/** Whether this ride completes a reward, given counts that already include it. */
+function rideRewardReached({ type, config, windowRides, rewardsInWindow }) {
+  const required = Math.max(1, toInt(config.ridesRequired, 1));
+  if (type !== "free_ride_every_n" && config.window === "month") {
+    return rewardsInWindow === 0 && windowRides >= required;
+  }
+  return windowRides > 0 && windowRides % required === 0;
+}
+
+function createPromotionsModule({
+  admin,
+  functions,
+  applyWalletDelta,
+  sendToToken,
+  assertAdminPermissionAny,
+  writeAdminAuditLog,
+  normalizePhone,
+}) {
+  const db = () => admin.firestore();
+  const col = (name) => db().collection(name);
+  const FieldValue = admin.firestore.FieldValue;
+  const ts = (date) => (date ? admin.firestore.Timestamp.fromDate(date) : null);
+
+  const CUSTOMER_PERMS = ["rewards", "promoCodes"];
+  const DRIVER_PERMS = ["rewards", "wallet", "earnings"];
+  const ANY_PERMS = ["rewards", "promoCodes", "wallet", "earnings"];
+
+  function permsFor(audience) {
+    return audience === "driver" ? DRIVER_PERMS : CUSTOMER_PERMS;
+  }
+
+  function httpsError(code, message) {
+    return new functions.https.HttpsError(code, message);
+  }
+
+  async function loadRules() {
+    const snap = await col("config").doc("promotion_rules").get();
+    return sanitizeRules(snap.exists ? snap.data() : {});
+  }
+
+  /** Adds to promotionStats/totals and promotionStats/{YYYY-MM}. */
+  function addExpense(writer, field, amountIqd, count = 1) {
+    const amount = Math.trunc(Number(amountIqd) || 0);
+    if (amount === 0 && count === 0) return;
+    const patch = {
+      [field]: FieldValue.increment(amount),
+      [`${field}Count`]: FieldValue.increment(count),
+      updatedAt: FieldValue.serverTimestamp(),
+    };
+    writer.set(col("promotionStats").doc("totals"), patch, { merge: true });
+    writer.set(col("promotionStats").doc(monthKey()), { ...patch, month: monthKey() }, { merge: true });
+  }
+
+  async function recordExpense(field, amountIqd, count = 1) {
+    const batch = db().batch();
+    addExpense(batch, field, amountIqd, count);
+    await batch.commit();
+  }
+
+  async function writeAudit(action, actorUid, promotionId, details = {}) {
+    await col("promotionAuditLogs").add({
+      action,
+      actorUid: actorUid || "system",
+      promotionId: promotionId || null,
+      details,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    if (typeof writeAdminAuditLog === "function" && actorUid && actorUid !== "system") {
+      await writeAdminAuditLog({
+        adminId: actorUid,
+        action: `promotion.${action}`,
+        entityType: "promotion",
+        entityId: promotionId || "",
+        details,
+      }).catch(() => {});
+    }
+  }
+
+  async function tokenFor(userId) {
+    const [userSnap, driverSnap] = await Promise.all([
+      col("users").doc(userId).get(),
+      col("drivers").doc(userId).get(),
+    ]);
+    return userSnap.data()?.fcmToken || driverSnap.data()?.fcmToken || null;
+  }
+
+  async function notify(userId, { title, body, titleAr, bodyAr, data = {} }) {
+    try {
+      const token = await tokenFor(userId);
+      await sendToToken(token, title, body, { ...data, titleAr, bodyAr }, "default");
+    } catch (error) {
+      functions.logger.warn("promotion notify failed", { userId, message: error.message });
+    }
+  }
+
+  // --- Discount promotions <-> config/promo_{CODE} (read by the apps) ---
+
+  function discountCode(promo) {
+    return promo.config?.code || `P${String(promo.id).slice(0, 8).toUpperCase()}`;
+  }
+
+  async function syncDiscountConfig(promo) {
+    if (promo.type !== "discount") return;
+    const code = discountCode(promo);
+    const ref = col("config").doc(`promo_${code}`);
+    const live = promotionIsLive(promo) && promo.budgetExhausted !== true;
+    await ref.set(
+      {
+        code,
+        enabled: live,
+        autoAssignOnSignup: false,
+        discountPercent: promo.config.discountPercent,
+        maxDiscountIqd: promo.config.maxDiscountIqd,
+        maxRides: promo.config.ridesPerCustomer,
+        kind: "ride",
+        districtIds: promo.eligibility?.districtIds || [],
+        minCompletedRidesForEligibility: toInt(promo.eligibility?.minCompletedRides, 0),
+        maxTotalRedemptions: null,
+        expiresAt: promo.endAt || null,
+        description: promo.titleEn || "",
+        promotionId: promo.id,
+        managedByPromotion: true,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  }
+
+  // --- Ride processing ---
+
+  async function qualifyRide(rideId, ride, { commissionDiscountIqd = 0, commissionPromotionId = null } = {}) {
+    const markerRef = col("promotionRides").doc(rideId);
+    const existing = await markerRef.get();
+    if (existing.exists && typeof existing.data().qualified === "boolean") {
+      return existing.data();
+    }
+    const rules = await loadRules();
+    const customerId = String(ride.customerId || "");
+    const driverId = String(ride.driverId || "");
+    const [customerSnap, driverUserSnap] = await Promise.all([
+      customerId ? col("users").doc(customerId).get() : null,
+      driverId ? col("users").doc(driverId).get() : null,
+    ]);
+    const phoneOf = (snap) => String(snap?.data()?.phone || "").replace(/\D/g, "");
+    const day = dayKey(toDate(ride.completedAt) || new Date());
+    const cDayRef = customerId ? col("promotionDaily").doc(`${day}_${customerId}`) : null;
+    const dDayRef = driverId ? col("promotionDaily").doc(`${day}_${driverId}`) : null;
+
+    return db().runTransaction(async (tx) => {
+      const marker = await tx.get(markerRef);
+      if (marker.exists && typeof marker.data().qualified === "boolean") return marker.data();
+      const [cDay, dDay] = await Promise.all([
+        cDayRef ? tx.get(cDayRef) : null,
+        dDayRef ? tx.get(dDayRef) : null,
+      ]);
+      const { qualified, reasons } = evaluateTrip({
+        ride,
+        rules,
+        customerDay: cDay?.data() || {},
+        driverDay: dDay?.data() || {},
+        customerPhone: phoneOf(customerSnap),
+        driverPhone: phoneOf(driverUserSnap),
+      });
+      const result = {
+        rideId,
+        rideNumber: ride.rideNumber ?? null,
+        customerId,
+        driverId,
+        qualified,
+        reasons,
+        distanceKm: Number(ride.distanceKm) || 0,
+        fareAmountIqd: toInt(ride.fareAmountIqd, 0),
+        districtId: String(ride.districtId || ""),
+        createdAt: FieldValue.serverTimestamp(),
+      };
+      tx.set(markerRef, result, { merge: true });
+      if (cDayRef) {
+        tx.set(cDayRef, {
+          count: FieldValue.increment(qualified ? 1 : 0),
+          pairs: driverId ? { [driverId]: FieldValue.increment(1) } : {},
+          day,
+        }, { merge: true });
+      }
+      if (dDayRef) {
+        tx.set(dDayRef, { count: FieldValue.increment(qualified ? 1 : 0), day }, { merge: true });
+      }
+      const discount = Math.trunc(Number(commissionDiscountIqd) || 0);
+      if (discount > 0) {
+        addExpense(tx, "driverCommissionDiscountIqd", discount);
+        if (commissionPromotionId) {
+          tx.set(col("promotions").doc(commissionPromotionId), {
+            stats: { spentIqd: FieldValue.increment(discount), redemptions: FieldValue.increment(1) },
+          }, { merge: true });
+        }
+      }
+      return result;
+    });
+  }
+
+  /** Records discount spend once per ride; HELLOX-funded discounts credit the driver. */
+  async function recordDiscountRide(rideId, ride) {
+    const promoCode = String(ride.promoCode || "").trim();
+    const discount = Math.trunc(Number(ride.promoDiscountIqd) || 0);
+    const isLoyalty = ride.loyaltyFreeRide === true || promoCode.toUpperCase() === "LOYALTY";
+    if (!promoCode || discount <= 0 || isLoyalty) return;
+    const markerRef = col("promotionRides").doc(rideId);
+    const configRef = col("config").doc(`promo_${promoCode}`);
+
+    const outcome = await db().runTransaction(async (tx) => {
+      const [marker, configSnap] = await Promise.all([tx.get(markerRef), tx.get(configRef)]);
+      if (marker.data()?.discountRecorded === true) return null;
+      const config = configSnap.data() || {};
+      const promotionId = String(config.promotionId || "");
+      let promo = null;
+      let promoRef = null;
+      if (promotionId) {
+        promoRef = col("promotions").doc(promotionId);
+        const promoSnap = await tx.get(promoRef);
+        promo = promoSnap.exists ? { id: promoSnap.id, ...promoSnap.data() } : null;
+      }
+      const fundedBy = promo?.config?.fundedBy === "hellox" ? "hellox" : "driver";
+      tx.set(markerRef, { discountRecorded: true, discountIqd: discount, promoCode, fundedBy }, { merge: true });
+      if (configSnap.exists) {
+        tx.set(configRef, { currentRedemptions: FieldValue.increment(1) }, { merge: true });
+      }
+      addExpense(tx, fundedBy === "hellox" ? "customerDiscountHelloxIqd" : "customerDiscountDriverIqd", discount);
+      let exhausted = false;
+      if (promo && promoRef) {
+        const spent = toInt(promo.stats?.spentIqd, 0) + discount;
+        exhausted = promo.budgetIqd != null && spent >= promo.budgetIqd;
+        tx.set(promoRef, {
+          stats: { spentIqd: FieldValue.increment(discount), redemptions: FieldValue.increment(1) },
+          ...(exhausted ? { budgetExhausted: true, budgetExhaustedAt: FieldValue.serverTimestamp() } : {}),
+        }, { merge: true });
+        if (exhausted) tx.set(configRef, { enabled: false }, { merge: true });
+      }
+      return { fundedBy, promotionId, exhausted };
+    });
+
+    if (outcome?.fundedBy === "hellox" && ride.driverId) {
+      try {
+        await applyWalletDelta({
+          driverId: String(ride.driverId),
+          amountIqd: discount,
+          type: "bonus",
+          createdBy: "system",
+          note: `Promotion discount paid by HELLOX for ride ${rideId}`,
+          description: "Promotion discount compensation",
+          rideId,
+          referenceId: `PROMO-COMP-${rideId}`,
+          idempotencyKey: `PROMO-COMP-${rideId}`,
+        });
+      } catch (error) {
+        functions.logger.error("promotion discount compensation failed", { rideId, message: error.message });
+      }
+    }
+    if (outcome?.exhausted) {
+      await writeAudit("budget_exhausted", "system", outcome.promotionId, { rideId });
+    }
+  }
+
+  /** Attributes a redeemed free ride to the promotion that granted it (oldest first). */
+  async function recordFreeRideRedemption(rideId, ride, valueIqd) {
+    const customerId = String(ride.customerId || "");
+    if (!customerId) return;
+    const markerRef = col("promotionRides").doc(rideId);
+    const queueRef = col("promotionFreeRideQueue").doc(customerId);
+    const value = Math.max(0, Math.trunc(Number(valueIqd) || 0));
+    await db().runTransaction(async (tx) => {
+      const [marker, queue] = await Promise.all([tx.get(markerRef), tx.get(queueRef)]);
+      if (marker.data()?.freeRideRecorded === true) return;
+      const items = Array.isArray(queue.data()?.items) ? queue.data().items : [];
+      tx.set(markerRef, { freeRideRecorded: true, freeRideValueIqd: value }, { merge: true });
+      if (items.length === 0) {
+        addExpense(tx, "legacyLoyaltyIqd", value);
+        return;
+      }
+      const [first, ...rest] = items;
+      tx.set(queueRef, { items: rest, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      tx.set(col("promotionGrants").doc(first.grantId), {
+        status: "redeemed",
+        redeemedRideId: rideId,
+        valueIqd: FieldValue.increment(value),
+        redeemedAt: FieldValue.serverTimestamp(),
+      }, { merge: true });
+      tx.set(col("promotions").doc(first.promotionId), {
+        stats: { spentIqd: FieldValue.increment(value), redemptions: FieldValue.increment(1) },
+      }, { merge: true });
+      addExpense(tx, "customerFreeRidesIqd", value);
+    });
+  }
+
+  async function loadLiveRidePromotions(audience) {
+    const snap = await col("promotions").where("status", "==", "active").limit(100).get();
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .filter((p) => p.audience === audience && RIDE_TYPES.has(p.type) && promotionIsLive(p));
+  }
+
+  async function processRidePromotion(promoId, userId, rideId, ride, profile) {
+    const markerRef = col("promotionRides").doc(rideId);
+    const promoRef = col("promotions").doc(promoId);
+    const progressRef = col("promotionProgress").doc(`${promoId}_${userId}`);
+    const rideDate = toDate(ride.completedAt) || new Date();
+
+    const grant = await db().runTransaction(async (tx) => {
+      const [marker, promoSnap, progressSnap] = await Promise.all([
+        tx.get(markerRef),
+        tx.get(promoRef),
+        tx.get(progressRef),
+      ]);
+      const processedKey = `${promoId}_${userId}`;
+      if (marker.data()?.processed?.[processedKey]) return null;
+      const markProcessed = () =>
+        tx.set(markerRef, { processed: { [processedKey]: true } }, { merge: true });
+      const promo = promoSnap.exists ? { id: promoId, ...promoSnap.data() } : null;
+      if (!promo || !promotionIsLive(promo, rideDate)) {
+        markProcessed();
+        return null;
+      }
+      const progress = progressSnap.data() || {};
+      if (!progressSnap.exists) {
+        const reason = profileEligible(promo.eligibility, profile, {
+          audience: promo.audience,
+          districtId: String(ride.districtId || ""),
+          priorRides: Math.max(0, toInt(profile.completedRidesCount, 0) - 1),
+        });
+        if (reason) {
+          markProcessed();
+          return null;
+        }
+      } else if (progress.eligible === false) {
+        markProcessed();
+        return null;
+      }
+      const districts = promo.eligibility?.districtIds || [];
+      if (districts.length > 0 && !districts.includes(String(ride.districtId || ""))) {
+        markProcessed();
+        return null;
+      }
+
+      const windowKey = promo.config?.window === "month" ? monthKey(rideDate) : "all";
+      const sameWindow = progress.windowKey === windowKey;
+      const windowRides = (sameWindow ? toInt(progress.windowRides, 0) : 0) + 1;
+      const rewardsInWindow = sameWindow ? toInt(progress.rewardsInWindow, 0) : 0;
+      const rewardsCount = toInt(progress.rewardsCount, 0);
+      const stats = promo.stats || {};
+
+      let granted = null;
+      const promoStats = progressSnap.exists ? {} : { participants: FieldValue.increment(1) };
+      const promoPatch = {};
+      const reached = rideRewardReached({
+        type: promo.type,
+        config: promo.config || {},
+        windowRides,
+        rewardsInWindow,
+      });
+      if (reached && rewardsCount < Math.max(1, toInt(promo.maxRewardsPerUser, 1))) {
+        const firstReward = rewardsCount === 0;
+        const beneficiariesFull =
+          firstReward &&
+          promo.maxBeneficiaries != null &&
+          toInt(stats.beneficiaries, 0) >= promo.maxBeneficiaries;
+        const amount = promo.type === "free_ride_every_n" ? 0 : toInt(promo.config.amountIqd, 0);
+        const remaining = budgetRemaining(promo);
+        const budgetBlocked = promo.type === "free_ride_every_n" ? remaining <= 0 : amount > remaining;
+        if (!beneficiariesFull && !budgetBlocked) {
+          const grantId = `${promoId}_${userId}_${rewardsCount + 1}`;
+          const kind = promo.type === "free_ride_every_n"
+            ? "free_ride"
+            : promo.type === "ride_count_cash"
+              ? "cash_payout"
+              : "wallet_credit";
+          granted = {
+            grantId,
+            kind,
+            amountIqd: amount,
+            freeRides: promo.type === "free_ride_every_n" ? Math.max(1, toInt(promo.config.freeRides, 1)) : 0,
+            promo,
+          };
+          tx.set(col("promotionGrants").doc(grantId), {
+            promotionId: promoId,
+            promotionType: promo.type,
+            promotionTitleEn: promo.titleEn || "",
+            promotionTitleAr: promo.titleAr || "",
+            audience: promo.audience,
+            userId,
+            userName: String(profile.name || ""),
+            userPhone: String(profile.phone || ""),
+            rewardKind: kind,
+            amountIqd: amount,
+            freeRides: granted.freeRides,
+            valueIqd: 0,
+            status: kind === "free_ride" ? "available" : kind === "cash_payout" ? "pending" : "processing",
+            rideId,
+            windowKey,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+          promoStats.rewardsCount = FieldValue.increment(1);
+          if (firstReward) promoStats.beneficiaries = FieldValue.increment(1);
+          if (amount > 0) promoStats.spentIqd = FieldValue.increment(amount);
+          if (promo.budgetIqd != null && amount > 0 && amount >= remaining) {
+            promoPatch.budgetExhausted = true;
+            promoPatch.budgetExhaustedAt = FieldValue.serverTimestamp();
+          }
+          if (kind === "free_ride") {
+            tx.set(col("users").doc(userId), {
+              loyaltyFreeRidesRemaining: FieldValue.increment(granted.freeRides),
+              loyaltyFreeRidesEarned: FieldValue.increment(granted.freeRides),
+            }, { merge: true });
+            const items = Array.from({ length: granted.freeRides }, (_, i) => ({
+              promotionId: promoId,
+              grantId,
+              n: i + 1,
+            }));
+            tx.set(col("promotionFreeRideQueue").doc(userId), {
+              items: FieldValue.arrayUnion(...items),
+              updatedAt: FieldValue.serverTimestamp(),
+            }, { merge: true });
+          } else if (kind === "cash_payout") {
+            addExpense(tx, "customerCashIqd", amount);
+          } else {
+            addExpense(tx, "driverBonusIqd", amount);
+          }
+        }
+      }
+
+      tx.set(progressRef, {
+        promotionId: promoId,
+        audience: promo.audience,
+        userId,
+        userName: String(profile.name || ""),
+        userPhone: String(profile.phone || ""),
+        eligible: true,
+        rides: toInt(progress.rides, 0) + 1,
+        windowKey,
+        windowRides,
+        rewardsInWindow: rewardsInWindow + (granted ? 1 : 0),
+        rewardsCount: rewardsCount + (granted ? 1 : 0),
+        target: toInt(promo.config?.ridesRequired, 0),
+        lastRideId: rideId,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(progressSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+      }, { merge: true });
+      if (Object.keys(promoStats).length > 0 || Object.keys(promoPatch).length > 0) {
+        tx.set(promoRef, { ...promoPatch, stats: promoStats }, { merge: true });
+      }
+      markProcessed();
+      return granted;
+    });
+
+    if (!grant) return null;
+    await deliverRideGrant(userId, grant);
+    return grant;
+  }
+
+  async function deliverRideGrant(userId, grant) {
+    const { promo, grantId, kind, amountIqd, freeRides } = grant;
+    if (kind === "wallet_credit") {
+      try {
+        await applyWalletDelta({
+          driverId: userId,
+          amountIqd,
+          type: "reward",
+          createdBy: "system",
+          note: `Promotion: ${promo.titleEn} (${promo.id})`,
+          description: `Promotion: ${promo.titleEn}`,
+          rewardCampaignId: promo.id,
+          rewardGrantId: grantId,
+          referenceId: grantId,
+          idempotencyKey: `PROMO-${grantId}`,
+        });
+        await col("promotionGrants").doc(grantId).set({ status: "posted" }, { merge: true });
+      } catch (error) {
+        functions.logger.error("promotion wallet credit failed", { grantId, message: error.message });
+        await col("promotionGrants").doc(grantId).set(
+          { status: "failed", error: String(error.message || "") },
+          { merge: true },
+        );
+      }
+    }
+    if (promo.notify === false) return;
+    if (kind === "free_ride") {
+      await notify(userId, {
+        title: "You earned a free ride",
+        body: freeRides > 1 ? `Your next ${freeRides} rides are free.` : "Your next ride is free.",
+        titleAr: "حصلت على مشوار مجاني",
+        bodyAr: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني.",
+        data: { type: "promotion_free_ride", promotionId: promo.id, grantId },
+      });
+    } else if (kind === "cash_payout") {
+      await notify(userId, {
+        title: "Cash reward earned",
+        body: `You earned ${amountIqd} IQD: ${promo.titleEn}. Our team will contact you.`,
+        titleAr: "ربحت مكافأة نقدية",
+        bodyAr: `ربحت ${amountIqd} د.ع: ${promo.titleAr}. سيتواصل معك فريقنا.`,
+        data: { type: "promotion_cash_reward", promotionId: promo.id, grantId, amountIqd: String(amountIqd) },
+      });
+    } else {
+      await notify(userId, {
+        title: "Reward unlocked",
+        body: `You earned ${amountIqd} IQD: ${promo.titleEn}`,
+        titleAr: "مكافأة جديدة",
+        bodyAr: `حصلت على ${amountIqd} د.ع: ${promo.titleAr}`,
+        data: { type: "driver_reward_credited", campaignId: promo.id, grantId, amountIqd: String(amountIqd) },
+      });
+    }
+  }
+
+  /**
+   * Called from onRideUpdated once earnings are applied.
+   * Returns the fraud verdict so driver campaigns only count qualifying trips.
+   */
+  async function onRideCompleted(rideId, ride, extras = {}) {
+    const verdict = await qualifyRide(rideId, ride, extras);
+    await recordDiscountRide(rideId, ride).catch((error) =>
+      functions.logger.warn("promotion discount record failed", { rideId, message: error.message }),
+    );
+    if (extras.loyaltyCompIqd != null) {
+      await recordFreeRideRedemption(rideId, ride, extras.loyaltyCompIqd).catch((error) =>
+        functions.logger.warn("promotion free ride record failed", { rideId, message: error.message }),
+      );
+    }
+    if (!verdict.qualified) return verdict;
+
+    const customerId = String(ride.customerId || "");
+    const driverId = String(ride.driverId || "");
+    const paid = toInt(ride.fareAmountIqd, 0) > 0 && ride.loyaltyFreeRide !== true;
+    const [customerPromos, driverPromos] = await Promise.all([
+      customerId && paid ? loadLiveRidePromotions("customer") : [],
+      driverId ? loadLiveRidePromotions("driver") : [],
+    ]);
+    if (customerPromos.length > 0) {
+      const profile = (await col("users").doc(customerId).get()).data() || {};
+      for (const promo of customerPromos) {
+        await processRidePromotion(promo.id, customerId, rideId, ride, profile).catch((error) =>
+          functions.logger.error("customer promotion failed", { rideId, promotionId: promo.id, message: error.message }),
+        );
+      }
+    }
+    if (driverPromos.length > 0) {
+      const [driverSnap, userSnap] = await Promise.all([
+        col("drivers").doc(driverId).get(),
+        col("users").doc(driverId).get(),
+      ]);
+      const profile = { ...(userSnap.data() || {}), ...(driverSnap.data() || {}) };
+      for (const promo of driverPromos) {
+        await processRidePromotion(promo.id, driverId, rideId, ride, profile).catch((error) =>
+          functions.logger.error("driver promotion failed", { rideId, promotionId: promo.id, message: error.message }),
+        );
+      }
+    }
+    return verdict;
+  }
+
+  // --- Apply-type promotions (discount assignment, driver credit, commission discount) ---
+
+  async function resolveTargets(entries) {
+    const ids = new Set();
+    const unresolved = [];
+    for (const entry of entries) {
+      const value = String(entry || "").trim();
+      if (!value) continue;
+      const digits = value.replace(/\D/g, "");
+      if (digits.length >= 7 && /^[+\d\s-]+$/.test(value)) {
+        let phone = value;
+        try {
+          phone = normalizePhone ? normalizePhone(value) : value;
+        } catch (_) {}
+        const snap = await col("users").where("phone", "==", phone).limit(1).get();
+        if (!snap.empty) ids.add(snap.docs[0].id);
+        else unresolved.push(value);
+      } else {
+        const snap = await col("users").doc(value).get();
+        if (snap.exists) ids.add(value);
+        else unresolved.push(value);
+      }
+    }
+    return { ids: [...ids], unresolved };
+  }
+
+  async function* candidateProfiles(promo) {
+    const isDriver = promo.audience === "driver";
+    if (promo.targetMode === "selected") {
+      const ids = promo.targetIds || [];
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        const userRefs = chunk.map((id) => col("users").doc(id));
+        const users = await db().getAll(...userRefs);
+        const drivers = isDriver
+          ? await db().getAll(...chunk.map((id) => col("drivers").doc(id)))
+          : [];
+        for (let j = 0; j < chunk.length; j += 1) {
+          const user = users[j].data();
+          if (!user) continue;
+          if (isDriver) {
+            const driver = drivers[j].data();
+            if (!driver || driver.approvalStatus !== "approved") continue;
+            yield { id: chunk[j], profile: { ...user, ...driver } };
+          } else if (user.role === "customer") {
+            yield { id: chunk[j], profile: user };
+          }
+        }
+      }
+      return;
+    }
+    const base = isDriver
+      ? col("drivers").where("approvalStatus", "==", "approved")
+      : col("users").where("role", "==", "customer");
+    let last = null;
+    for (;;) {
+      let query = base.orderBy(admin.firestore.FieldPath.documentId()).limit(300);
+      if (last) query = query.startAfter(last);
+      const snap = await query.get();
+      for (const doc of snap.docs) yield { id: doc.id, profile: doc.data() || {} };
+      if (snap.size < 300) return;
+      last = snap.docs[snap.docs.length - 1];
+    }
+  }
+
+  function hasActivePromo(user) {
+    const code = String(user.promoCode || "");
+    return code !== "" && toInt(user.promoRidesUsed, 0) < toInt(user.promoRidesLimit, 0);
+  }
+
+  /** Grants one apply-type promotion to one user. Idempotent by grant id. */
+  async function applyToUser(promoId, userId) {
+    const promoRef = col("promotions").doc(promoId);
+    const grantRef = col("promotionGrants").doc(`${promoId}_${userId}`);
+    const userRef = col("users").doc(userId);
+
+    const outcome = await db().runTransaction(async (tx) => {
+      const [promoSnap, grantSnap, userSnap] = await Promise.all([
+        tx.get(promoRef),
+        tx.get(grantRef),
+        tx.get(userRef),
+      ]);
+      if (grantSnap.exists) return { status: "already" };
+      const promo = promoSnap.exists ? { id: promoId, ...promoSnap.data() } : null;
+      if (!promo || !promotionIsLive(promo)) return { status: "inactive" };
+      if (promo.budgetExhausted === true) return { status: "budget" };
+      const stats = promo.stats || {};
+      if (promo.maxBeneficiaries != null && toInt(stats.beneficiaries, 0) >= promo.maxBeneficiaries) {
+        return { status: "full" };
+      }
+      const user = userSnap.data() || {};
+      const amount = promo.type === "promo_credit" ? toInt(promo.config.amountIqd, 0) : 0;
+      if (amount > budgetRemaining(promo)) return { status: "budget" };
+
+      const base = {
+        promotionId: promoId,
+        promotionType: promo.type,
+        promotionTitleEn: promo.titleEn || "",
+        promotionTitleAr: promo.titleAr || "",
+        audience: promo.audience,
+        userId,
+        userName: String(user.name || ""),
+        userPhone: String(user.phone || ""),
+        amountIqd: amount,
+        valueIqd: 0,
+        createdAt: FieldValue.serverTimestamp(),
+      };
+
+      if (promo.type === "discount") {
+        const code = discountCode(promo);
+        if (String(user.promoCode || "") === code) return { status: "already" };
+        if (hasActivePromo(user) && promo.config.replaceActivePromo !== true) {
+          return { status: "has_active_promo" };
+        }
+        tx.set(userRef, {
+          promoCode: code,
+          promoRidesUsed: 0,
+          promoRidesLimit: toInt(promo.config.ridesPerCustomer, 1),
+          promoAssignedAt: FieldValue.serverTimestamp(),
+          promoPromotionId: promoId,
+        }, { merge: true });
+        tx.set(grantRef, { ...base, rewardKind: "discount_assignment", status: "assigned", promoCode: code });
+      } else if (promo.type === "promo_credit") {
+        tx.set(grantRef, { ...base, rewardKind: "wallet_credit", status: "processing" });
+      } else if (promo.type === "commission_discount") {
+        const days = toInt(promo.config.durationDays, 0);
+        const expiresAt = days > 0
+          ? admin.firestore.Timestamp.fromMillis(Date.now() + days * 86400000)
+          : null;
+        const activeRef = col("drivers").doc(userId).collection("activeRewards").doc(grantRef.id);
+        if (promo.config.mode === "trips") {
+          tx.set(activeRef, {
+            campaignId: promoId,
+            promotionId: promoId,
+            grantId: grantRef.id,
+            type: "free_trips",
+            freeTripsRemaining: toInt(promo.config.trips, 1),
+            expiresAt,
+            status: "active",
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        } else {
+          tx.set(activeRef, {
+            campaignId: promoId,
+            promotionId: promoId,
+            grantId: grantRef.id,
+            type: "commission_discount",
+            commissionDiscountPercent: toInt(promo.config.discountPercent, 0),
+            remainingUses: null,
+            expiresAt,
+            status: "active",
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
+        tx.set(grantRef, { ...base, rewardKind: "commission_discount", status: "active" });
+      }
+
+      tx.set(promoRef, {
+        stats: {
+          beneficiaries: FieldValue.increment(1),
+          rewardsCount: FieldValue.increment(1),
+          spentIqd: FieldValue.increment(amount),
+        },
+        ...(promo.budgetIqd != null && amount > 0 && amount >= budgetRemaining(promo)
+          ? { budgetExhausted: true, budgetExhaustedAt: FieldValue.serverTimestamp() }
+          : {}),
+      }, { merge: true });
+      if (amount > 0) addExpense(tx, "driverCreditIqd", amount);
+      return { status: "granted", promo, amount };
+    });
+
+    if (outcome.status !== "granted") return outcome.status;
+    const { promo, amount } = outcome;
+    if (promo.type === "promo_credit") {
+      try {
+        await applyWalletDelta({
+          driverId: userId,
+          amountIqd: amount,
+          type: "reward",
+          createdBy: "system",
+          note: `Promotional credit: ${promo.titleEn} (${promoId})`,
+          description: `Promotional credit: ${promo.titleEn}`,
+          rewardCampaignId: promoId,
+          rewardGrantId: grantRef.id,
+          referenceId: grantRef.id,
+          idempotencyKey: `PROMO-${grantRef.id}`,
+        });
+        await grantRef.set({ status: "posted" }, { merge: true });
+      } catch (error) {
+        functions.logger.error("promotional credit failed", { grantId: grantRef.id, message: error.message });
+        await grantRef.set({ status: "failed", error: String(error.message || "") }, { merge: true });
+      }
+    }
+    if (promo.notify !== false) {
+      if (promo.type === "discount") {
+        const c = promo.config;
+        const en = c.discountKind === "fixed"
+          ? `${c.maxDiscountIqd} IQD off`
+          : `${c.discountPercent}% off (up to ${c.maxDiscountIqd} IQD)`;
+        const ar = c.discountKind === "fixed"
+          ? `خصم ${c.maxDiscountIqd} د.ع`
+          : `خصم ${c.discountPercent}% (حتى ${c.maxDiscountIqd} د.ع)`;
+        await notify(userId, {
+          title: "New discount for you",
+          body: `${en} on your next ${c.ridesPerCustomer} ride(s).`,
+          titleAr: "خصم جديد لك",
+          bodyAr: `${ar} على مشاويرك الـ ${c.ridesPerCustomer} القادمة.`,
+          data: { type: "promotion_discount", promotionId: promoId },
+        });
+      } else if (promo.type === "promo_credit") {
+        await notify(userId, {
+          title: "Promotional credit",
+          body: `You received ${amount} IQD: ${promo.titleEn}`,
+          titleAr: "رصيد ترويجي",
+          bodyAr: `حصلت على ${amount} د.ع: ${promo.titleAr}`,
+          data: { type: "driver_reward_credited", campaignId: promoId, grantId: grantRef.id, amountIqd: String(amount) },
+        });
+      } else {
+        const c = promo.config;
+        await notify(userId, {
+          title: "Commission offer",
+          body: c.mode === "trips"
+            ? `No commission on your next ${c.trips} trips.`
+            : `${c.discountPercent}% off commission for ${c.durationDays} days.`,
+          titleAr: "عرض العمولة",
+          bodyAr: c.mode === "trips"
+            ? `بدون عمولة على مشاويرك الـ ${c.trips} القادمة.`
+            : `خصم ${c.discountPercent}% على العمولة لمدة ${c.durationDays} يوم.`,
+          data: { type: "driver_commission_offer", promotionId: promoId, grantId: grantRef.id },
+        });
+      }
+    }
+    return "granted";
+  }
+
+  /** Applies an apply-type promotion to every eligible target; safe to re-run. */
+  async function applyPromotion(promoId, { timeBudgetMs = 300000 } = {}) {
+    const started = Date.now();
+    const snap = await col("promotions").doc(promoId).get();
+    if (!snap.exists) throw httpsError("not-found", "Promotion not found.");
+    const promo = { id: promoId, ...snap.data() };
+    if (!APPLY_TYPES.has(promo.type)) return { granted: 0, skipped: {}, complete: true };
+    if (!promotionIsLive(promo)) return { granted: 0, skipped: { inactive: 1 }, complete: true };
+
+    let granted = 0;
+    const skipped = {};
+    const bump = (k) => { skipped[k] = (skipped[k] || 0) + 1; };
+    let complete = true;
+    for await (const { id, profile } of candidateProfiles(promo)) {
+      if (Date.now() - started > timeBudgetMs) {
+        complete = false;
+        break;
+      }
+      const reason = profileEligible(promo.eligibility, profile, { audience: promo.audience });
+      if (reason) {
+        bump(reason);
+        continue;
+      }
+      if (promo.type === "discount" && hasActivePromo(profile) && promo.config.replaceActivePromo !== true) {
+        if (String(profile.promoCode || "") !== discountCode(promo)) bump("has_active_promo");
+        continue;
+      }
+      const result = await applyToUser(promoId, id);
+      if (result === "granted") granted += 1;
+      else bump(result);
+      if (result === "full" || result === "budget" || result === "inactive") break;
+    }
+    await col("promotions").doc(promoId).set({
+      lastAppliedAt: FieldValue.serverTimestamp(),
+      lastApplyResult: { granted, skipped, complete },
+    }, { merge: true });
+    return { granted, skipped, complete };
+  }
+
+  async function countEligible(promo, { limitMs = 60000 } = {}) {
+    const started = Date.now();
+    let eligible = 0;
+    let scanned = 0;
+    for await (const { profile } of candidateProfiles(promo)) {
+      if (Date.now() - started > limitMs) return { eligible, scanned, complete: false };
+      scanned += 1;
+      if (profileEligible(promo.eligibility, profile, { audience: promo.audience })) continue;
+      if (promo.type === "discount" && hasActivePromo(profile) && promo.config?.replaceActivePromo !== true) continue;
+      eligible += 1;
+    }
+    return { eligible, scanned, complete: true };
+  }
+
+  // --- Callables ---
+
+  const savePromotion = functions
+    .runWith({ timeoutSeconds: 120 })
+    .https.onCall(async (data, context) => {
+      const audience = data?.audience === "driver" ? "driver" : "customer";
+      await assertAdminPermissionAny(context, permsFor(audience));
+      let payload;
+      try {
+        payload = sanitizePromotion(data || {});
+      } catch (error) {
+        throw httpsError("invalid-argument", error.message);
+      }
+      const idRaw = String(data.id || "").trim();
+      const isCreate = !idRaw;
+      const ref = isCreate ? col("promotions").doc() : col("promotions").doc(idRaw);
+      let existing = null;
+      if (!isCreate) {
+        const snap = await ref.get();
+        if (!snap.exists || snap.data().status === "deleted") throw httpsError("not-found", "Promotion not found.");
+        existing = snap.data();
+        if (existing.type !== payload.type || existing.audience !== payload.audience) {
+          throw httpsError("invalid-argument", "Promotion type cannot be changed. Create a new promotion instead.");
+        }
+      }
+
+      if (payload.type === "discount") {
+        const code = payload.config.code || existing?.config?.code || `P${ref.id.slice(0, 8).toUpperCase()}`;
+        payload.config.code = code;
+        const codeSnap = await col("config").doc(`promo_${code}`).get();
+        if (codeSnap.exists && String(codeSnap.data().promotionId || "") !== ref.id) {
+          throw httpsError("already-exists", `The promo code ${code} is already used. Choose another code.`);
+        }
+        if (existing?.config?.code && existing.config.code !== code) {
+          throw httpsError("invalid-argument", "The promo code cannot be changed after creation.");
+        }
+      }
+
+      let targetIds = [];
+      let unresolved = [];
+      if (payload.targetMode === "selected") {
+        ({ ids: targetIds, unresolved } = await resolveTargets(payload.targetEntries));
+        if (targetIds.length === 0) {
+          throw httpsError("invalid-argument", "None of the selected phone numbers or IDs were found.");
+        }
+      }
+
+      const write = {
+        ...payload,
+        startAt: ts(payload.startAt),
+        endAt: ts(payload.endAt),
+        eligibility: { ...payload.eligibility, joinedAfter: ts(payload.eligibility.joinedAfter) },
+        targetIds,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: context.auth.uid,
+      };
+      if (isCreate) {
+        write.createdAt = FieldValue.serverTimestamp();
+        write.createdBy = context.auth.uid;
+        write.stats = { participants: 0, beneficiaries: 0, rewardsCount: 0, redemptions: 0, spentIqd: 0 };
+      } else if (
+        payload.budgetIqd == null ||
+        payload.budgetIqd > toInt(existing.stats?.spentIqd, 0)
+      ) {
+        write.budgetExhausted = false;
+      }
+      await ref.set(write, { merge: true });
+      const saved = { id: ref.id, ...(existing || {}), ...write, startAt: payload.startAt, endAt: payload.endAt };
+      if (write.budgetExhausted === false) saved.budgetExhausted = false;
+      await syncDiscountConfig(saved);
+      await writeAudit(isCreate ? "created" : "updated", context.auth.uid, ref.id, {
+        type: payload.type,
+        status: payload.status,
+        titleEn: payload.titleEn,
+      });
+
+      let applyResult = null;
+      if (APPLY_TYPES.has(payload.type) && payload.status === "active" && data.applyNow === true) {
+        applyResult = await applyPromotion(ref.id, { timeBudgetMs: 90000 });
+      }
+      return { ok: true, id: ref.id, unresolved, applyResult };
+    });
+
+  const setPromotionStatus = functions
+    .runWith({ timeoutSeconds: 540 })
+    .https.onCall(async (data, context) => {
+      await assertAdminPermissionAny(context, ANY_PERMS);
+      const id = String(data?.id || "").trim();
+      const status = String(data?.status || "").trim();
+      if (!id || !STATUSES.has(status) || status === "draft") {
+        throw httpsError("invalid-argument", "id and a valid status are required.");
+      }
+      const ref = col("promotions").doc(id);
+      const snap = await ref.get();
+      if (!snap.exists) throw httpsError("not-found", "Promotion not found.");
+      const promo = { id, ...snap.data() };
+      if (promo.status === "deleted" && status !== "deleted") {
+        throw httpsError("failed-precondition", "Deleted promotions cannot be reactivated.");
+      }
+      await assertAdminPermissionAny(context, permsFor(promo.audience));
+      await ref.set({
+        status,
+        updatedAt: FieldValue.serverTimestamp(),
+        updatedBy: context.auth.uid,
+        ...(status === "deleted" ? { deletedAt: FieldValue.serverTimestamp() } : {}),
+      }, { merge: true });
+      await syncDiscountConfig({ ...promo, status });
+      await writeAudit("status_changed", context.auth.uid, id, { status, previous: promo.status });
+      let applyResult = null;
+      if (status === "active" && APPLY_TYPES.has(promo.type)) {
+        applyResult = await applyPromotion(id, { timeBudgetMs: 480000 });
+      }
+      return { ok: true, applyResult };
+    });
+
+  const applyPromotionNow = functions
+    .runWith({ timeoutSeconds: 540 })
+    .https.onCall(async (data, context) => {
+      await assertAdminPermissionAny(context, ANY_PERMS);
+      const id = String(data?.id || "").trim();
+      const snap = id ? await col("promotions").doc(id).get() : null;
+      if (!snap?.exists) throw httpsError("not-found", "Promotion not found.");
+      await assertAdminPermissionAny(context, permsFor(snap.data().audience));
+      const result = await applyPromotion(id, { timeBudgetMs: 480000 });
+      await writeAudit("applied", context.auth.uid, id, result);
+      return { ok: true, ...result };
+    });
+
+  const previewPromotionAudience = functions
+    .runWith({ timeoutSeconds: 120 })
+    .https.onCall(async (data, context) => {
+      await assertAdminPermissionAny(context, ANY_PERMS);
+      const id = String(data?.id || "").trim();
+      const snap = id ? await col("promotions").doc(id).get() : null;
+      if (!snap?.exists) throw httpsError("not-found", "Promotion not found.");
+      await assertAdminPermissionAny(context, permsFor(snap.data().audience));
+      return countEligible({ id, ...snap.data() });
+    });
+
+  const updatePromotionPayout = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, CUSTOMER_PERMS);
+    const grantId = String(data?.grantId || "").trim();
+    const status = String(data?.status || "").trim();
+    if (!grantId || !["paid", "cancelled"].includes(status)) {
+      throw httpsError("invalid-argument", "grantId and status (paid or cancelled) are required.");
+    }
+    const grantRef = col("promotionGrants").doc(grantId);
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(grantRef);
+      if (!snap.exists || snap.data().rewardKind !== "cash_payout") {
+        throw httpsError("not-found", "Payout not found.");
+      }
+      const grant = snap.data();
+      if (grant.status !== "pending") {
+        throw httpsError("failed-precondition", `This payout is already ${grant.status}.`);
+      }
+      tx.update(grantRef, {
+        status,
+        note: String(data.note || "").trim(),
+        [`${status}At`]: FieldValue.serverTimestamp(),
+        [`${status}By`]: context.auth.uid,
+      });
+      if (status === "cancelled") {
+        const amount = toInt(grant.amountIqd, 0);
+        tx.set(col("promotions").doc(grant.promotionId), {
+          stats: { spentIqd: FieldValue.increment(-amount) },
+        }, { merge: true });
+        addExpense(tx, "customerCashIqd", -amount, -1);
+      }
+    });
+    await writeAudit(`payout_${status}`, context.auth.uid, null, { grantId });
+    return { ok: true };
+  });
+
+  const savePromotionRules = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, ANY_PERMS);
+    const rules = sanitizeRules(data || {});
+    await col("config").doc("promotion_rules").set({
+      ...rules,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: context.auth.uid,
+    });
+    await writeAudit("rules_updated", context.auth.uid, null, rules);
+    return { ok: true, rules };
+  });
+
+  const saveWelcomeCredit = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, DRIVER_PERMS);
+    const amountIqd = Math.max(0, toInt(data?.amountIqd, 0));
+    await col("config").doc("wallet").set({
+      registrationBonusIqd: amountIqd,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: context.auth.uid,
+    }, { merge: true });
+    await writeAudit("welcome_credit_updated", context.auth.uid, null, { amountIqd });
+    return { ok: true, amountIqd };
+  });
+
+  // --- Maintenance ---
+
+  const promotionsMaintenance = functions
+    .runWith({ timeoutSeconds: 540 })
+    .pubsub.schedule("every 30 minutes")
+    .onRun(async () => {
+      const now = new Date();
+      const snap = await col("promotions").where("status", "in", ["active", "paused"]).limit(200).get();
+      let ended = 0;
+      let applied = 0;
+      for (const doc of snap.docs) {
+        const promo = { id: doc.id, ...doc.data() };
+        const end = toDate(promo.endAt);
+        if (promo.status === "active" && end && now > end) {
+          await doc.ref.set({ status: "ended", endedAt: FieldValue.serverTimestamp() }, { merge: true });
+          await syncDiscountConfig({ ...promo, status: "ended" });
+          await writeAudit("ended_automatically", "system", promo.id, {});
+          ended += 1;
+          continue;
+        }
+        await syncDiscountConfig(promo);
+        if (promo.autoApplyNew === true && promotionIsLive(promo) && promo.budgetExhausted !== true) {
+          try {
+            const result = await applyPromotion(promo.id, { timeBudgetMs: 60000 });
+            applied += result.granted;
+          } catch (error) {
+            functions.logger.warn("promotion auto-apply failed", { promotionId: promo.id, message: error.message });
+          }
+        }
+      }
+      functions.logger.info("promotionsMaintenance", { checked: snap.size, ended, applied });
+      return null;
+    });
+
+  /**
+   * Customer profiles are created by the apps. Keep signup promo fields
+   * consistent with config and drop reward counters a client must not set.
+   */
+  const onUserCreatedForPromotions = functions.firestore
+    .document("users/{userId}")
+    .onCreate(async (snap) => {
+      const user = snap.data() || {};
+      if (user.role !== "customer") return null;
+      const patch = {};
+      for (const key of [
+        "loyaltyFreeRidesRemaining",
+        "loyaltyFreeRidesEarned",
+        "loyaltyFreeRidesRedeemed",
+        "completedRidesCount",
+      ]) {
+        if (toInt(user[key], 0) !== 0) patch[key] = 0;
+      }
+      const code = String(user.promoCode || "");
+      if (code) {
+        const promoSnap = await col("config").doc(`promo_${code}`).get();
+        const config = promoConfigFromDoc(promoSnap.exists ? promoSnap.data() : null);
+        const valid = config.enabled && config.autoAssignOnSignup && config.code === code;
+        if (!valid) {
+          patch.promoCode = FieldValue.delete();
+          patch.promoRidesUsed = FieldValue.delete();
+          patch.promoRidesLimit = FieldValue.delete();
+        } else {
+          const limit = Math.max(0, config.maxRides);
+          if (toInt(user.promoRidesLimit, 0) !== limit) patch.promoRidesLimit = limit;
+          if (toInt(user.promoRidesUsed, 0) !== 0) patch.promoRidesUsed = 0;
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        await snap.ref.set(patch, { merge: true });
+        functions.logger.info("signup promo fields normalized", { userId: snap.id, keys: Object.keys(patch) });
+      }
+      return null;
+    });
+
+  return {
+    onRideCompleted,
+    recordExpense,
+    savePromotion,
+    setPromotionStatus,
+    applyPromotionNow,
+    previewPromotionAudience,
+    updatePromotionPayout,
+    savePromotionRules,
+    saveWelcomeCredit,
+    promotionsMaintenance,
+    onUserCreatedForPromotions,
+  };
+}
+
+module.exports = {
+  createPromotionsModule,
+  sanitizePromotion,
+  sanitizeRules,
+  promotionIsLive,
+  profileEligible,
+  evaluateTrip,
+  rideRewardReached,
+  dayKey,
+  monthKey,
+  DEFAULT_RULES,
+};
