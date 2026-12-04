@@ -13,6 +13,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_bonuses_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_earnings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_leaderboard_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_control_center_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_promotions_hub_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_ratings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_panel.dart';
@@ -35,9 +36,10 @@ import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_live_map_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_overview_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_areas_panel.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_side_nav.dart';
+import 'package:hilla_ride/features/admin/admin_hub_models.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_hub_shell.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_hub_side_nav.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
-import 'package:hilla_ride/features/admin/screens/admin_ride_status_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_ride_promo_summary.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
@@ -52,36 +54,9 @@ class AdminDashboardScreen extends StatefulWidget {
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
-class _AdminTabDefinition {
-  const _AdminTabDefinition({
-    required this.permission,
-    required this.group,
-    required this.icon,
-    required this.selectedIcon,
-    required this.label,
-    required this.builder,
-    this.canOpen,
-  });
-
-  final String permission;
-  final bool Function(AppUser user)? canOpen;
-  final AdminNavGroup group;
-  final IconData icon;
-  final IconData selectedIcon;
-  final String label;
-  final Widget builder;
-
-  AdminNavItem toNavItem() => AdminNavItem(
-        group: group,
-        icon: icon,
-        selectedIcon: selectedIcon,
-        label: label,
-        builder: builder,
-      );
-}
-
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  int _selectedIndex = 0;
+  AdminHubId _hub = AdminHubId.controlCenter;
+  var _subIndex = 0;
   var _loginAuditLogged = false;
   var _sidebarCollapsed = false;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -104,209 +79,220 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     }
   }
 
-  List<_AdminTabDefinition> _tabs(AppLocalizations l10n) {
+  List<AdminHubSection> _hubSections(AppLocalizations l10n) {
     final isAr = l10n.localeName.startsWith('ar');
-    final allTabs = <_AdminTabDefinition>[
-      _AdminTabDefinition(
-        permission: AdminPermissions.overview,
-        group: AdminNavGroup.home,
-        icon: Icons.dashboard_outlined,
-        selectedIcon: Icons.dashboard,
-        label: isAr ? 'الرئيسية' : 'Home',
-        builder: const AdminOverviewPanel(),
+    final all = <AdminHubSection>[
+      AdminHubSection(
+        id: AdminHubId.controlCenter,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.overview,
+            pageId: 'quick',
+            label: isAr ? 'نظرة سريعة' : 'Quick view',
+            build: (user, onNavigate) => AdminControlCenterPanel(
+              adminUser: user,
+              onNavigate: onNavigate,
+            ),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.overview,
+            pageId: 'full',
+            label: isAr ? 'تفاصيل وإحصائيات' : 'Full dashboard',
+            build: (_, __) => const AdminOverviewPanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.liveMap,
-        group: AdminNavGroup.home,
-        icon: Icons.map_outlined,
-        selectedIcon: Icons.map,
-        label: l10n.liveMapTab,
-        builder: const AdminLiveMapPanel(),
+      AdminHubSection(
+        id: AdminHubId.operations,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.liveMap,
+            label: l10n.liveMapTab,
+            build: (_, __) => const AdminLiveMapPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.activeRides,
+            label: l10n.activeRidesTab,
+            build: (_, __) => const _ActiveRidesPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.rideHistory,
+            label: l10n.rideHistoryTab,
+            build: (_, __) => const _RideHistoryPanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.activeRides,
-        group: AdminNavGroup.rides,
-        icon: Icons.local_taxi_outlined,
-        selectedIcon: Icons.local_taxi,
-        label: l10n.activeRidesTab,
-        builder: const _ActiveRidesPanel(),
+      AdminHubSection(
+        id: AdminHubId.people,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.pendingDrivers,
+            label: l10n.pendingDriversTab,
+            build: (_, __) => const _PendingDriversPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.allDrivers,
+            label: l10n.allDriversTab,
+            build: (user, __) => _AllDriversPanel(adminUser: user),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.customers,
+            label: l10n.customersTab,
+            build: (_, __) => const AdminCustomersPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.driverReviews,
+            label: l10n.driverReviewsTab,
+            build: (_, __) => const AdminDriverRatingsPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.driverPerformance,
+            label: isAr ? 'أداء السائقين' : 'Driver performance',
+            build: (_, __) => const AdminDriverPerformancePanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.rideHistory,
-        group: AdminNavGroup.rides,
-        icon: Icons.history,
-        selectedIcon: Icons.history,
-        label: l10n.rideHistoryTab,
-        builder: const _RideHistoryPanel(),
+      AdminHubSection(
+        id: AdminHubId.finance,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.earnings,
+            pageId: 'earnings',
+            label: l10n.earningsTab,
+            build: (_, __) => const AdminEarningsPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.wallet,
+            label: isAr ? 'المحفظة' : 'Wallet',
+            build: (_, __) => const AdminWalletPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.earnings,
+            pageId: 'bonuses',
+            label: l10n.driverBonusesTab,
+            build: (_, __) => const AdminBonusesPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.rewards,
+            pageId: 'promotions',
+            label: isAr ? 'المكافآت والعروض' : 'Rewards & promotions',
+            canOpen: AdminPromotionsHubPanel.canOpen,
+            build: (user, __) => AdminPromotionsHubPanel(adminUser: user),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.monthlyLeaderboard,
+            label: l10n.monthlyLeaderboardTab,
+            build: (_, __) => const AdminLeaderboardPanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.pendingDrivers,
-        group: AdminNavGroup.users,
-        icon: Icons.pending_actions_outlined,
-        selectedIcon: Icons.pending_actions,
-        label: l10n.pendingDriversTab,
-        builder: const _PendingDriversPanel(),
+      AdminHubSection(
+        id: AdminHubId.business,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.businessPartners,
+            label: isAr ? 'شركاء الأعمال' : 'Business partners',
+            build: (_, __) => const AdminBusinessPartnersPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.serviceAreas,
+            label: isAr ? 'مناطق الخدمة' : 'Service areas',
+            build: (_, __) => const AdminServiceAreasPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.pricing,
+            label: l10n.pricingTab,
+            build: (_, __) => const AdminPricingPanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.allDrivers,
-        group: AdminNavGroup.users,
-        icon: Icons.groups_outlined,
-        selectedIcon: Icons.groups,
-        label: l10n.allDriversTab,
-        builder: _AllDriversPanel(adminUser: widget.adminUser),
+      AdminHubSection(
+        id: AdminHubId.inbox,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.notifications,
+            label: isAr ? 'الإشعارات والإعلانات' : 'Notifications & ads',
+            build: (_, __) => const AdminNotificationsHubPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.supportInbox,
+            label: l10n.supportInboxTab,
+            build: (_, __) => const AdminSupportPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.complaints,
+            label: isAr ? 'الشكاوى' : 'Complaints',
+            build: (_, __) => const AdminComplaintsPanel(),
+          ),
+        ],
       ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.customers,
-        group: AdminNavGroup.users,
-        icon: Icons.person_outline,
-        selectedIcon: Icons.person,
-        label: l10n.customersTab,
-        builder: const AdminCustomersPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.driverReviews,
-        group: AdminNavGroup.users,
-        icon: Icons.star_outline,
-        selectedIcon: Icons.star,
-        label: l10n.driverReviewsTab,
-        builder: const AdminDriverRatingsPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.driverPerformance,
-        group: AdminNavGroup.users,
-        icon: Icons.insights_outlined,
-        selectedIcon: Icons.insights,
-        label: isAr ? 'أداء السائقين' : 'Driver Performance',
-        builder: const AdminDriverPerformancePanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.businessPartners,
-        group: AdminNavGroup.stores,
-        icon: Icons.storefront_outlined,
-        selectedIcon: Icons.storefront,
-        label: isAr ? 'شركاء الأعمال' : 'Business Partners',
-        builder: const AdminBusinessPartnersPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.serviceAreas,
-        group: AdminNavGroup.serviceAreas,
-        icon: Icons.travel_explore_outlined,
-        selectedIcon: Icons.travel_explore,
-        label: isAr ? 'مناطق الخدمة' : 'Service areas',
-        builder: const AdminServiceAreasPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.earnings,
-        group: AdminNavGroup.finance,
-        icon: Icons.payments_outlined,
-        selectedIcon: Icons.payments,
-        label: l10n.earningsTab,
-        builder: const AdminEarningsPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.wallet,
-        group: AdminNavGroup.finance,
-        icon: Icons.account_balance_wallet_outlined,
-        selectedIcon: Icons.account_balance_wallet,
-        label: l10n.localeName.startsWith('ar') ? 'المحفظة' : 'Wallet',
-        builder: const AdminWalletPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.earnings,
-        group: AdminNavGroup.finance,
-        icon: Icons.card_giftcard_outlined,
-        selectedIcon: Icons.card_giftcard,
-        label: l10n.driverBonusesTab,
-        builder: const AdminBonusesPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.rewards,
-        canOpen: AdminPromotionsHubPanel.canOpen,
-        group: AdminNavGroup.rewards,
-        icon: Icons.redeem_outlined,
-        selectedIcon: Icons.redeem,
-        label: isAr ? 'المكافآت والعروض' : 'Rewards & Promotions',
-        builder: AdminPromotionsHubPanel(adminUser: widget.adminUser),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.monthlyLeaderboard,
-        group: AdminNavGroup.rewards,
-        icon: Icons.leaderboard_outlined,
-        selectedIcon: Icons.leaderboard,
-        label: l10n.monthlyLeaderboardTab,
-        builder: const AdminLeaderboardPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.reports,
-        group: AdminNavGroup.reports,
-        icon: Icons.summarize_outlined,
-        selectedIcon: Icons.summarize,
-        label: isAr ? 'التقارير' : 'Reports',
-        builder: const AdminReportsPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.auditLog,
-        group: AdminNavGroup.reports,
-        icon: Icons.fact_check_outlined,
-        selectedIcon: Icons.fact_check,
-        label: isAr ? 'سجل التدقيق' : 'Audit Log',
-        builder: const AdminAuditLogPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.pricing,
-        group: AdminNavGroup.settings,
-        icon: Icons.price_change_outlined,
-        selectedIcon: Icons.price_change,
-        label: l10n.pricingTab,
-        builder: const AdminPricingPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.notifications,
-        group: AdminNavGroup.settings,
-        icon: Icons.notifications_outlined,
-        selectedIcon: Icons.notifications,
-        label: isAr ? 'الإشعارات' : 'Notifications',
-        builder: const AdminNotificationsHubPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.appSettings,
-        group: AdminNavGroup.settings,
-        icon: Icons.tune_outlined,
-        selectedIcon: Icons.tune,
-        label: isAr ? 'إعدادات التطبيق' : 'App Settings',
-        builder: const AdminAppSettingsPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.manageAssistants,
-        group: AdminNavGroup.settings,
-        icon: Icons.admin_panel_settings_outlined,
-        selectedIcon: Icons.admin_panel_settings,
-        label: l10n.assistantsTab,
-        builder: const AdminAssistantsPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.supportInbox,
-        group: AdminNavGroup.support,
-        icon: Icons.support_agent_outlined,
-        selectedIcon: Icons.support_agent,
-        label: l10n.supportInboxTab,
-        builder: const AdminSupportPanel(),
-      ),
-      _AdminTabDefinition(
-        permission: AdminPermissions.complaints,
-        group: AdminNavGroup.support,
-        icon: Icons.report_problem_outlined,
-        selectedIcon: Icons.report_problem,
-        label: isAr ? 'الشكاوى' : 'Complaints',
-        builder: const AdminComplaintsPanel(),
+      AdminHubSection(
+        id: AdminHubId.system,
+        pages: [
+          AdminHubPage(
+            permission: AdminPermissions.reports,
+            label: isAr ? 'التقارير' : 'Reports',
+            build: (_, __) => const AdminReportsPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.auditLog,
+            label: isAr ? 'سجل التدقيق' : 'Audit log',
+            build: (_, __) => const AdminAuditLogPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.appSettings,
+            label: isAr ? 'إعدادات التطبيق' : 'App settings',
+            build: (_, __) => const AdminAppSettingsPanel(),
+          ),
+          AdminHubPage(
+            permission: AdminPermissions.manageAssistants,
+            label: l10n.assistantsTab,
+            build: (_, __) => const AdminAssistantsPanel(),
+          ),
+        ],
       ),
     ];
 
-    return allTabs
-        .where((tab) =>
-            tab.canOpen?.call(widget.adminUser) ??
-            widget.adminUser.hasAdminPermission(tab.permission))
+    return all
+        .map(
+          (section) => AdminHubSection(
+            id: section.id,
+            pages: section.pages.where((p) => p.visibleFor(widget.adminUser)).toList(),
+          ),
+        )
+        .where((section) => section.pages.isNotEmpty)
         .toList();
+  }
+
+  List<AdminHubSection> _visibleHubs(AppLocalizations l10n) => _hubSections(l10n);
+
+  void _navigateHub(
+    AdminHubId hub, {
+    String? permission,
+    String? pageId,
+    required bool isWide,
+  }) {
+    final sections = _visibleHubs(AppLocalizations.of(context)!);
+    final section = sections.cast<AdminHubSection?>().firstWhere(
+          (s) => s!.id == hub,
+          orElse: () => null,
+        );
+    if (section == null) return;
+    var index = 0;
+    if (pageId != null) {
+      final i = section.pages.indexWhere((p) => p.id == pageId);
+      if (i >= 0) index = i;
+    } else if (permission != null) {
+      final i = section.pages.indexWhere((p) => p.permission == permission);
+      if (i >= 0) index = i;
+    }
+    setState(() {
+      _hub = hub;
+      _subIndex = index;
+    });
+    if (!isWide) {
+      _scaffoldKey.currentState?.closeDrawer();
+    }
   }
 
   @override
@@ -316,41 +302,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final isWide = width >= 900;
     final isTablet = width >= 700 && width < 900;
-    final tabs = _tabs(l10n);
+    final hubs = _visibleHubs(l10n);
 
-    if (tabs.isEmpty) {
+    if (hubs.isEmpty) {
       return Scaffold(
         body: Center(child: Text(l10n.assistantNoPermissions)),
       );
     }
 
-    if (_selectedIndex >= tabs.length) {
+    final currentSection = hubs.cast<AdminHubSection?>().firstWhere(
+          (s) => s!.id == _hub,
+          orElse: () => hubs.first,
+        )!;
+    if (currentSection.id != _hub) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _selectedIndex = 0);
+        if (mounted) {
+          setState(() {
+            _hub = currentSection.id;
+            _subIndex = 0;
+          });
+        }
       });
     }
 
-    final safeIndex = _selectedIndex.clamp(0, tabs.length - 1);
-    final selected = tabs[safeIndex];
-    final navItems = tabs.map((t) => t.toNavItem()).toList();
-    final dateLabel = DateFormat.yMMMMEEEEd(l10n.localeName).format(DateTime.now());
-
-    void selectTab(int index) {
-      setState(() => _selectedIndex = index);
-      if (!isWide) {
-        _scaffoldKey.currentState?.closeDrawer();
-      }
+    final pages = currentSection.pages;
+    final safeSub = _subIndex.clamp(0, pages.length - 1);
+    if (safeSub != _subIndex) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _subIndex = safeSub);
+      });
     }
 
-    final sideNav = AdminSideNav(
-      items: navItems,
-      selectedIndex: safeIndex,
+    final page = pages[safeSub];
+    final hubTitle = currentSection.id.title(isAr);
+    final pageContent = page.build(widget.adminUser, (hub, {permission, pageId}) {
+      _navigateHub(hub, permission: permission, pageId: pageId, isWide: isWide);
+    });
+
+    final dateLabel =
+        DateFormat.yMMMMEEEEd(l10n.localeName).format(DateTime.now());
+
+    final sideNav = AdminHubSideNav(
+      sections: hubs,
+      selectedHub: currentSection.id,
       collapsed: isWide && _sidebarCollapsed,
       onToggleCollapse: isWide
           ? () => setState(() => _sidebarCollapsed = !_sidebarCollapsed)
           : null,
-      onSelected: selectTab,
-      width: isTablet ? 220 : 260,
+      onSelected: (hub) {
+        setState(() {
+          _hub = hub;
+          _subIndex = 0;
+        });
+        if (!isWide) {
+          _scaffoldKey.currentState?.closeDrawer();
+        }
+      },
+      width: isTablet ? 220 : 248,
     );
 
     final baseTheme = Theme.of(context);
@@ -381,14 +389,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             : Drawer(
                 backgroundColor: AdminChrome.sidebarBg,
                 width: 280,
-                child: SafeArea(
-                  child: AdminSideNav(
-                    items: navItems,
-                    selectedIndex: safeIndex,
-                    onSelected: selectTab,
-                    width: 280,
-                  ),
-                ),
+                child: SafeArea(child: sideNav),
               ),
         body: SafeArea(
           child: Row(
@@ -401,7 +402,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   children: [
                     Material(
                       color: Colors.white,
-                      elevation: 0,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -416,18 +416,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                         child: Row(
                           children: [
                             if (!isWide)
-                              IconButton(
-                                tooltip: isAr ? 'القائمة' : 'Menu',
+                              TextButton(
                                 onPressed: () =>
                                     _scaffoldKey.currentState?.openDrawer(),
-                                icon: const Icon(Icons.menu),
+                                child: Text(isAr ? 'القائمة' : 'Menu'),
                               ),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    selected.label,
+                                    hubTitle,
                                     style: Theme.of(context)
                                         .textTheme
                                         .titleMedium
@@ -437,7 +436,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                         ),
                                   ),
                                   Text(
-                                    dateLabel,
+                                    '${page.label} · $dateLabel',
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -456,45 +455,21 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             else
                               const AdminGlobalSearchField(compact: true),
                             const SizedBox(width: 8),
-                            if (widget.adminUser.hasAdminPermission(
-                              AdminPermissions.rideHistory,
-                            )) ...[
-                              IconButton(
-                                tooltip: l10n.completedRidesCount,
-                                icon: const Icon(Icons.check_circle_outline),
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => AdminRideStatusScreen(
-                                        status: RideStatus.completed,
-                                        title: l10n.completedRidesCount,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                              IconButton(
-                                tooltip: l10n.cancelledRidesCount,
-                                icon: const Icon(Icons.cancel_outlined),
-                                onPressed: () {
-                                  Navigator.of(context).push(
-                                    MaterialPageRoute(
-                                      builder: (_) => AdminRideStatusScreen(
-                                        status: RideStatus.cancelled,
-                                        title: l10n.cancelledRidesCount,
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ],
                             AdminBroadcastActions(adminUser: widget.adminUser),
                             const AdminProfileButton(),
                           ],
                         ),
                       ),
                     ),
-                    Expanded(child: selected.builder),
+                    Expanded(
+                      child: AdminHubShell(
+                        hubTitle: hubTitle,
+                        pages: pages,
+                        selectedIndex: safeSub,
+                        onSelected: (i) => setState(() => _subIndex = i),
+                        child: pageContent,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -505,7 +480,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 }
-
 class _PendingDriversPanel extends StatefulWidget {
   const _PendingDriversPanel();
 
