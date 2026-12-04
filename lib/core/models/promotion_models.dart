@@ -161,6 +161,38 @@ class PromotionStats {
       );
 }
 
+class PromotionHomeAd {
+  const PromotionHomeAd({
+    this.enabled = false,
+    this.titleEn = '',
+    this.titleAr = '',
+    this.bodyEn = '',
+    this.bodyAr = '',
+  });
+
+  final bool enabled;
+  final String titleEn;
+  final String titleAr;
+  final String bodyEn;
+  final String bodyAr;
+
+  factory PromotionHomeAd.fromMap(Map<String, dynamic> m) => PromotionHomeAd(
+        enabled: m['enabled'] == true,
+        titleEn: '${m['titleEn'] ?? ''}',
+        titleAr: '${m['titleAr'] ?? ''}',
+        bodyEn: '${m['bodyEn'] ?? ''}',
+        bodyAr: '${m['bodyAr'] ?? ''}',
+      );
+
+  Map<String, dynamic> toPayload() => {
+        'enabled': enabled,
+        'titleEn': titleEn,
+        'titleAr': titleAr,
+        'bodyEn': bodyEn,
+        'bodyAr': bodyAr,
+      };
+}
+
 class Promotion {
   const Promotion({
     required this.id,
@@ -182,6 +214,7 @@ class Promotion {
     this.maxRewardsPerUser = 1,
     this.notify = true,
     this.budgetExhausted = false,
+    this.homeAd = const PromotionHomeAd(),
     this.lastApplyResult,
     this.updatedAt,
   });
@@ -205,6 +238,7 @@ class Promotion {
   final int maxRewardsPerUser;
   final bool notify;
   final bool budgetExhausted;
+  final PromotionHomeAd homeAd;
   final Map<String, dynamic>? lastApplyResult;
   final DateTime? updatedAt;
 
@@ -246,6 +280,7 @@ class Promotion {
       maxRewardsPerUser: _optInt(m['maxRewardsPerUser']) ?? 1,
       notify: m['notify'] != false,
       budgetExhausted: m['budgetExhausted'] == true,
+      homeAd: PromotionHomeAd.fromMap(_map(m['homeAd'])),
       lastApplyResult: m['lastApplyResult'] is Map ? _map(m['lastApplyResult']) : null,
       updatedAt: _date(m['updatedAt']),
     );

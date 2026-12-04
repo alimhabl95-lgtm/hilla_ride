@@ -185,6 +185,23 @@ function sanitizePromotion(data = {}) {
     ? "selected"
     : "all_eligible";
 
+  /** Optional ad shown in the customer app "Management updates" strip. */
+  let homeAd = null;
+  if (audience === "customer") {
+    const ad = data.homeAd && typeof data.homeAd === "object" ? data.homeAd : {};
+    const adTitleEn = String(ad.titleEn || "").trim();
+    const adTitleAr = String(ad.titleAr || "").trim();
+    const adBodyEn = String(ad.bodyEn || "").trim();
+    const adBodyAr = String(ad.bodyAr || "").trim();
+    homeAd = {
+      enabled: ad.enabled === true,
+      titleEn: adTitleEn,
+      titleAr: adTitleAr,
+      bodyEn: adBodyEn,
+      bodyAr: adBodyAr,
+    };
+  }
+
   return {
     audience,
     type,
@@ -204,7 +221,62 @@ function sanitizePromotion(data = {}) {
     maxBeneficiaries: optionalInt(data.maxBeneficiaries),
     maxRewardsPerUser: RIDE_TYPES.has(type) ? Math.max(1, toInt(data.maxRewardsPerUser, 1)) : 1,
     notify: data.notify !== false,
+    homeAd,
   };
+}
+
+/** Default Arabic/English copy for the in-app management-updates ad. */
+function defaultHomeAdCopy(promo) {
+  const n = toInt(promo.config?.ridesRequired, 0);
+  const free = Math.max(1, toInt(promo.config?.freeRides, 1));
+  const amount = toInt(promo.config?.amountIqd, 0);
+  const nameEn = promo.titleEn || promo.titleAr || "Offer";
+  const nameAr = promo.titleAr || promo.titleEn || "عرض";
+  switch (promo.type) {
+    case "free_ride_every_n":
+      return {
+        titleEn: nameEn,
+        titleAr: nameAr,
+        bodyEn: `Complete ${n} paid rides and get ${free} free ride${free > 1 ? "s" : ""}.`,
+        bodyAr: `أكمل ${n} مشاوير مدفوعة واحصل على ${free} مشوار مجاني.`,
+      };
+    case "ride_count_cash": {
+      const monthly = promo.config?.window === "month";
+      return {
+        titleEn: nameEn,
+        titleAr: nameAr,
+        bodyEn: monthly
+          ? `Complete ${n} rides this month and earn ${amount} IQD.`
+          : `Complete ${n} rides and earn ${amount} IQD.`,
+        bodyAr: monthly
+          ? `أكمل ${n} مشوار هذا الشهر واربح ${amount} د.ع.`
+          : `أكمل ${n} مشوار واربح ${amount} د.ع.`,
+      };
+    }
+    case "discount": {
+      const rides = toInt(promo.config?.ridesPerCustomer, 1);
+      const fixed = promo.config?.discountKind === "fixed";
+      const offerEn = fixed
+        ? `${toInt(promo.config?.maxDiscountIqd, 0)} IQD off`
+        : `${toInt(promo.config?.discountPercent, 0)}% off`;
+      const offerAr = fixed
+        ? `خصم ${toInt(promo.config?.maxDiscountIqd, 0)} د.ع`
+        : `خصم ${toInt(promo.config?.discountPercent, 0)}%`;
+      return {
+        titleEn: nameEn,
+        titleAr: nameAr,
+        bodyEn: `${offerEn} on your next ${rides} ride${rides > 1 ? "s" : ""}.`,
+        bodyAr: `${offerAr} على مشاويرك الـ ${rides} القادمة.`,
+      };
+    }
+    default:
+      return {
+        titleEn: nameEn,
+        titleAr: nameAr,
+        bodyEn: promo.descriptionEn || "",
+        bodyAr: promo.descriptionAr || "",
+      };
+  }
 }
 
 function promotionIsLive(promo, now = new Date()) {
@@ -407,6 +479,71 @@ function createPromotionsModule({
     );
   }
 
+  /**
+   * Publish / hide the customer "Management updates" ad for this promotion.
+   * Uses the existing announcements collection the published apps already watch.
+   */
+  async function syncHomeAd(promo) {
+    if (!promo?.id || promo.audience !== "customer") return;
+    const ref = col("announcements").doc(`promo_${promo.id}`);
+    const ad = promo.homeAd || {};
+    const live =
+      ad.enabled === true &&
+      promotionIsLive(promo) &&
+      promo.budgetExhausted !== true;
+    if (!live) {
+      const existing = await ref.get();
+      if (existing.exists) {
+        await ref.set(
+          {
+            isActive: false,
+            managedByPromotion: true,
+            promotionId: promo.id,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+      return;
+    }
+    const defaults = defaultHomeAdCopy(promo);
+    const titleAr = String(ad.titleAr || "").trim() || defaults.titleAr;
+    const titleEn = String(ad.titleEn || "").trim() || defaults.titleEn;
+    const bodyAr = String(ad.bodyAr || "").trim() || defaults.bodyAr;
+    const bodyEn = String(ad.bodyEn || "").trim() || defaults.bodyEn;
+    // Published apps show a single title/body. Prefer Arabic (primary market).
+    const title = titleAr || titleEn;
+    const body = bodyAr || bodyEn;
+    if (!title) return;
+    const existing = await ref.get();
+    await ref.set(
+      {
+        audience: "customers",
+        title,
+        body,
+        titleAr,
+        titleEn,
+        bodyAr,
+        bodyEn,
+        isActive: true,
+        showAsBanner: true,
+        managedByPromotion: true,
+        promotionId: promo.id,
+        promotionType: promo.type,
+        startsAt: promo.startAt || null,
+        expiresAt: promo.endAt || null,
+        updatedAt: FieldValue.serverTimestamp(),
+        ...(existing.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
+      },
+      { merge: true },
+    );
+  }
+
+  async function syncPromotionSideEffects(promo) {
+    await syncDiscountConfig(promo);
+    await syncHomeAd(promo);
+  }
+
   // --- Ride processing ---
 
   async function qualifyRide(rideId, ride, { commissionDiscountIqd = 0, commissionPromotionId = null } = {}) {
@@ -535,8 +672,12 @@ function createPromotionsModule({
         functions.logger.error("promotion discount compensation failed", { rideId, message: error.message });
       }
     }
-    if (outcome?.exhausted) {
+    if (outcome?.exhausted && outcome.promotionId) {
       await writeAudit("budget_exhausted", "system", outcome.promotionId, { rideId });
+      const promoSnap = await col("promotions").doc(outcome.promotionId).get();
+      if (promoSnap.exists) {
+        await syncHomeAd({ id: promoSnap.id, ...promoSnap.data() });
+      }
     }
   }
 
@@ -1191,7 +1332,7 @@ function createPromotionsModule({
       await ref.set(write, { merge: true });
       const saved = { id: ref.id, ...(existing || {}), ...write, startAt: payload.startAt, endAt: payload.endAt };
       if (write.budgetExhausted === false) saved.budgetExhausted = false;
-      await syncDiscountConfig(saved);
+      await syncPromotionSideEffects(saved);
       await writeAudit(isCreate ? "created" : "updated", context.auth.uid, ref.id, {
         type: payload.type,
         status: payload.status,
@@ -1228,7 +1369,7 @@ function createPromotionsModule({
         updatedBy: context.auth.uid,
         ...(status === "deleted" ? { deletedAt: FieldValue.serverTimestamp() } : {}),
       }, { merge: true });
-      await syncDiscountConfig({ ...promo, status });
+      await syncPromotionSideEffects({ ...promo, status });
       await writeAudit("status_changed", context.auth.uid, id, { status, previous: promo.status });
       let applyResult = null;
       if (status === "active" && APPLY_TYPES.has(promo.type)) {
@@ -1335,12 +1476,12 @@ function createPromotionsModule({
         const end = toDate(promo.endAt);
         if (promo.status === "active" && end && now > end) {
           await doc.ref.set({ status: "ended", endedAt: FieldValue.serverTimestamp() }, { merge: true });
-          await syncDiscountConfig({ ...promo, status: "ended" });
+          await syncPromotionSideEffects({ ...promo, status: "ended" });
           await writeAudit("ended_automatically", "system", promo.id, {});
           ended += 1;
           continue;
         }
-        await syncDiscountConfig(promo);
+        await syncPromotionSideEffects(promo);
         if (promo.autoApplyNew === true && promotionIsLive(promo) && promo.budgetExhausted !== true) {
           try {
             const result = await applyPromotion(promo.id, { timeBudgetMs: 60000 });

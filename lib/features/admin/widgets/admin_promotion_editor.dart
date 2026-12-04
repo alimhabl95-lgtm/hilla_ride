@@ -42,6 +42,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
   late String _targetMode;
   late bool _autoApplyNew;
   late bool _notify;
+  late bool _homeAdEnabled;
   late Set<String> _districts;
   DateTime? _startAt;
   DateTime? _endAt;
@@ -80,6 +81,11 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     _ctl('maxBeneficiaries', p?.maxBeneficiaries);
     _ctl('maxRewardsPerUser', p?.maxRewardsPerUser ?? 1);
     _ctl('targets', p?.targetEntries.join('\n'));
+    final ad = p?.homeAd;
+    _ctl('adTitleAr', ad?.titleAr);
+    _ctl('adTitleEn', ad?.titleEn);
+    _ctl('adBodyAr', ad?.bodyAr);
+    _ctl('adBodyEn', ad?.bodyEn);
     _window = '${c['window'] ?? (type == PromotionType.rideCountCash ? 'month' : 'promotion')}';
     _discountKind = '${c['discountKind'] ?? 'percent'}';
     _fundedBy = '${c['fundedBy'] ?? 'driver'}';
@@ -88,6 +94,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     _targetMode = p?.targetMode ?? 'all_eligible';
     _autoApplyNew = p?.autoApplyNew ?? false;
     _notify = p?.notify ?? true;
+    _homeAdEnabled = ad?.enabled ?? (type.audience == PromotionAudience.customer);
     _districts = {...?p?.eligibility.districtIds};
     _startAt = p?.startAt;
     _endAt = p?.endAt;
@@ -199,6 +206,14 @@ class _PromotionEditorState extends State<_PromotionEditor> {
       'maxBeneficiaries': _t('maxBeneficiaries').isEmpty ? null : _intOf('maxBeneficiaries'),
       'maxRewardsPerUser': _intOf('maxRewardsPerUser') ?? 1,
       'notify': _notify,
+      if (!isDriver)
+        'homeAd': {
+          'enabled': _homeAdEnabled,
+          'titleAr': _t('adTitleAr'),
+          'titleEn': _t('adTitleEn'),
+          'bodyAr': _t('adBodyAr'),
+          'bodyEn': _t('adBodyEn'),
+        },
       'applyNow': status == 'active',
     };
     setState(() {
@@ -300,6 +315,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
                       onChanged: (v) => setState(() => _notify = v),
                       title: Text(isAr ? 'إرسال إشعار عند منح المكافأة' : 'Send a notification when rewarded'),
                     ),
+                    if (!isDriver) ..._homeAdFields(),
                     const Divider(),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
@@ -485,6 +501,53 @@ class _PromotionEditorState extends State<_PromotionEditor> {
             ]),
         ];
     }
+  }
+
+  List<Widget> _homeAdFields() {
+    return [
+      _section(isAr ? 'إعلان الشاشة الرئيسية' : 'Home-screen ad'),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _homeAdEnabled,
+        onChanged: (v) => setState(() => _homeAdEnabled = v),
+        title: Text(isAr
+            ? 'إظهار العرض في "تنبيهات الإدارة" عند فتح التطبيق'
+            : 'Show this offer in "Management updates" when customers open the app'),
+        subtitle: Text(isAr
+            ? 'يعمل فوراً مع التطبيق الحالي — بدون تحديث. يختفي تلقائياً عند إيقاف أو انتهاء العرض.'
+            : 'Works with the current app — no update needed. Hides automatically when the promotion is paused or ended.'),
+      ),
+      if (_homeAdEnabled) ...[
+        _hint(isAr
+            ? 'اترك الحقول فارغة لاستخدام نص تلقائي من إعدادات العرض (مثل: أكمل 10 مشاوير واحصل على مشوار مجاني).'
+            : 'Leave blank to use automatic text from the promotion (e.g. Complete 10 rides and get 1 free).'),
+        _row([
+          _text('adTitleAr', isAr ? 'عنوان الإعلان (عربي)' : 'Ad title (Arabic)',
+              required: false, textDirection: TextDirection.rtl),
+          _text('adTitleEn', isAr ? 'عنوان الإعلان (إنجليزي)' : 'Ad title (English)', required: false),
+        ]),
+        TextFormField(
+          controller: _ctl('adBodyAr'),
+          minLines: 2,
+          maxLines: 3,
+          textDirection: TextDirection.rtl,
+          decoration: InputDecoration(
+            labelText: isAr ? 'نص الإعلان (عربي)' : 'Ad text (Arabic)',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        const SizedBox(height: 10),
+        TextFormField(
+          controller: _ctl('adBodyEn'),
+          minLines: 2,
+          maxLines: 3,
+          decoration: InputDecoration(
+            labelText: isAr ? 'نص الإعلان (إنجليزي)' : 'Ad text (English)',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ],
+    ];
   }
 
   List<Widget> _targetFields() {

@@ -135,6 +135,33 @@ test("sanitizePromotion validates each type", () => {
   assert.throws(() => sanitizePromotion({ audience: "customer", type: "free_ride_every_n", titleEn: "x", config: { ridesRequired: 3 }, startAt: "2026-12-10", endAt: "2026-12-01" }));
 });
 
+test("customer homeAd is kept and driver promotions have none", () => {
+  const customer = sanitizePromotion({
+    audience: "customer",
+    type: "free_ride_every_n",
+    titleEn: "10 for 1",
+    config: { ridesRequired: 10 },
+    homeAd: {
+      enabled: true,
+      titleAr: "مشوار مجاني",
+      bodyAr: "أكمل 10 مشاوير",
+      titleEn: "",
+      bodyEn: "",
+    },
+  });
+  assert.strictEqual(customer.homeAd.enabled, true);
+  assert.strictEqual(customer.homeAd.titleAr, "مشوار مجاني");
+
+  const driver = sanitizePromotion({
+    audience: "driver",
+    type: "ride_bonus",
+    titleEn: "Bonus",
+    config: { ridesRequired: 5, amountIqd: 1000 },
+    homeAd: { enabled: true, titleEn: "x" },
+  });
+  assert.strictEqual(driver.homeAd, null);
+});
+
 test("promotionIsLive respects status and dates", () => {
   const now = new Date("2026-12-05T10:00:00Z");
   assert.strictEqual(promotionIsLive({ status: "active" }, now), true);

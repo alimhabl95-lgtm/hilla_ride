@@ -55,25 +55,21 @@ class _AdminPromotionsHubPanelState extends State<AdminPromotionsHubPanel> {
     final u = widget.adminUser;
     final customer = AdminPromotionsHubPanel._customerAccess(u);
     final driver = AdminPromotionsHubPanel._driverAccess(u);
-    final tabs = <(String, IconData, Widget)>[
-      (isAr ? 'نظرة عامة' : 'Overview', Icons.insights_outlined, _OverviewTab(service: _service, isAr: isAr)),
+    final tabs = <(String, Widget)>[
+      (isAr ? 'نظرة عامة' : 'Overview', _OverviewTab(service: _service, isAr: isAr)),
       if (customer)
-        (isAr ? 'عروض الزبائن' : 'Customer promotions', Icons.person_outline,
+        (isAr ? 'عروض الزبائن' : 'Customer promotions',
             _PromotionListTab(service: _service, isAr: isAr, audience: PromotionAudience.customer)),
       if (driver)
-        (isAr ? 'عروض السائقين' : 'Driver promotions', Icons.electric_rickshaw_outlined,
+        (isAr ? 'عروض السائقين' : 'Driver promotions',
             _PromotionListTab(service: _service, isAr: isAr, audience: PromotionAudience.driver)),
       if (customer)
-        (isAr ? 'الدفعات النقدية' : 'Cash payouts', Icons.payments_outlined,
-            _PayoutsTab(service: _service, isAr: isAr)),
-      (isAr ? 'الحماية من الاحتيال' : 'Fraud protection', Icons.shield_outlined,
-          _FraudTab(service: _service, isAr: isAr)),
+        (isAr ? 'الدفعات النقدية' : 'Cash payouts', _PayoutsTab(service: _service, isAr: isAr)),
+      (isAr ? 'الحماية من الاحتيال' : 'Fraud protection', _FraudTab(service: _service, isAr: isAr)),
       if (u.hasAdminPermission(AdminPermissions.promoCodes))
-        (isAr ? 'أكواد الخصم والولاء' : 'Promo codes & loyalty', Icons.local_offer_outlined,
-            const AdminPromoPanel()),
+        (isAr ? 'أكواد الخصم والولاء' : 'Promo codes & loyalty', const AdminPromoPanel()),
       if (u.hasAdminPermission(AdminPermissions.rewards))
-        (isAr ? 'حملات السائقين المتقدمة' : 'Advanced driver campaigns', Icons.emoji_events_outlined,
-            const AdminRewardsPanel()),
+        (isAr ? 'حملات السائقين المتقدمة' : 'Advanced driver campaigns', const AdminRewardsPanel()),
     ];
 
     return DefaultTabController(
@@ -84,28 +80,19 @@ class _AdminPromotionsHubPanelState extends State<AdminPromotionsHubPanel> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Text(
                 isAr ? 'المكافآت والعروض' : 'Rewards & Promotions',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                isAr
-                    ? 'كل القيم تُضبط من هنا وتعمل فوراً مع التطبيقات الحالية — بدون تحديث. تُحسب المكافآت وتُمنح من الخادم فقط.'
-                    : 'Every value is set here and works immediately with the current apps — no update needed. Rewards are calculated and granted on the server only.',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
             TabBar(
               isScrollable: true,
               tabAlignment: TabAlignment.start,
-              tabs: [for (final t in tabs) Tab(icon: Icon(t.$2, size: 20), text: t.$1)],
+              tabs: [for (final t in tabs) Tab(text: t.$1)],
             ),
             const Divider(height: 1),
-            Expanded(child: TabBarView(children: [for (final t in tabs) t.$3])),
+            Expanded(child: TabBarView(children: [for (final t in tabs) t.$2])),
           ],
         ),
       ),
@@ -135,54 +122,66 @@ class _OverviewTab extends StatelessWidget {
             return ListView(
               padding: const EdgeInsets.all(20),
               children: [
-                LayoutBuilder(builder: (context, box) {
-                  final columns = box.maxWidth > 1000 ? 4 : (box.maxWidth > 560 ? 2 : 1);
-                  final tileWidth = (box.maxWidth - (columns - 1) * 12) / columns;
-                  final tiles = [
-                    AdminKpiTile(
-                      label: isAr ? 'مصروف العروض هذا الشهر' : 'Promotion spend this month',
-                      value: _iqd(m.helloxTotal, isAr),
-                      icon: Icons.calendar_month_outlined,
-                      accent: AdminChrome.info,
-                      subtitle: isAr ? 'تدفعه HELLOX' : 'Paid by HELLOX',
-                    ),
-                    AdminKpiTile(
-                      label: isAr ? 'إجمالي مصروف العروض' : 'Total promotion spend',
-                      value: _iqd(t.helloxTotal, isAr),
-                      icon: Icons.account_balance_outlined,
-                      accent: AdminChrome.success,
-                      subtitle: isAr ? 'منذ تفعيل النظام' : 'Since tracking started',
-                    ),
-                    StreamBuilder<int>(
+                AdminSurfaceCard(
+                  child: LayoutBuilder(builder: (context, box) {
+                    final wide = box.maxWidth > 700;
+                    Widget cell(String label, String value, [String? note]) => Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(label, style: Theme.of(context).textTheme.bodySmall),
+                                const SizedBox(height: 4),
+                                Text(
+                                  value,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleLarge
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                                if (note != null)
+                                  Text(note, style: Theme.of(context).textTheme.labelSmall),
+                              ],
+                            ),
+                          ),
+                        );
+                    final active = StreamBuilder<int>(
                       stream: service.watchActivePromotionCount(),
-                      builder: (context, s) => AdminKpiTile(
-                        label: isAr ? 'العروض النشطة' : 'Active promotions',
-                        value: '${s.data ?? 0}',
-                        icon: Icons.campaign_outlined,
-                        accent: AdminChrome.warning,
-                      ),
-                    ),
-                    StreamBuilder<List<PromotionGrant>>(
+                      builder: (context, s) =>
+                          cell(isAr ? 'عروض نشطة' : 'Active', '${s.data ?? 0}'),
+                    );
+                    final payouts = StreamBuilder<List<PromotionGrant>>(
                       stream: service.watchPayouts(),
                       builder: (context, s) {
-                        final pending = (s.data ?? const []).where((g) => g.status == 'pending').toList();
+                        final pending =
+                            (s.data ?? const []).where((g) => g.status == 'pending').toList();
                         final sum = pending.fold<int>(0, (a, g) => a + g.amountIqd);
-                        return AdminKpiTile(
-                          label: isAr ? 'دفعات نقدية بانتظار التسليم' : 'Cash payouts waiting',
-                          value: '${pending.length}',
-                          icon: Icons.payments_outlined,
-                          accent: AdminChrome.danger,
-                          subtitle: _iqd(sum, isAr),
+                        return cell(
+                          isAr ? 'دفعات بانتظار التسليم' : 'Payouts waiting',
+                          '${pending.length}',
+                          _iqd(sum, isAr),
                         );
                       },
-                    ),
-                  ];
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [for (final w in tiles) SizedBox(width: tileWidth, child: w)],
-                  );
-                }),
+                    );
+                    if (wide) {
+                      return Row(children: [
+                        cell(isAr ? 'مصروف هذا الشهر' : 'Spend this month', _iqd(m.helloxTotal, isAr)),
+                        cell(isAr ? 'المصروف الإجمالي' : 'Total spend', _iqd(t.helloxTotal, isAr)),
+                        active,
+                        payouts,
+                      ]);
+                    }
+                    return Column(children: [
+                      Row(children: [
+                        cell(isAr ? 'مصروف هذا الشهر' : 'Spend this month', _iqd(m.helloxTotal, isAr)),
+                        cell(isAr ? 'المصروف الإجمالي' : 'Total spend', _iqd(t.helloxTotal, isAr)),
+                      ]),
+                      const SizedBox(height: 8),
+                      Row(children: [active, payouts]),
+                    ]);
+                  }),
+                ),
                 const SizedBox(height: 16),
                 AdminSurfaceCard(
                   title: isAr ? 'تفاصيل المصروف' : 'Spending breakdown',
@@ -277,10 +276,9 @@ class _PromotionListTab extends StatelessWidget {
                     style: Theme.of(context).textTheme.bodyMedium,
                   ),
                 ),
-                FilledButton.icon(
+                FilledButton(
                   onPressed: () => _create(context),
-                  icon: const Icon(Icons.add),
-                  label: Text(isAr ? 'عرض جديد' : 'New promotion'),
+                  child: Text(isAr ? 'عرض جديد' : 'New promotion'),
                 ),
               ],
             ),
@@ -580,6 +578,21 @@ class _PromotionCard extends StatelessWidget {
                     Text('${p.type.label(isAr)} — ${p.summary(isAr, (v) => _iqd(v, isAr))}'),
                     if (dates.isNotEmpty)
                       Text(dates, style: Theme.of(context).textTheme.bodySmall),
+                    if (p.audience == PromotionAudience.customer)
+                      Text(
+                        p.homeAd.enabled
+                            ? (isAr
+                                ? 'يظهر في تنبيهات الإدارة على الشاشة الرئيسية'
+                                : 'Shown in Management updates on the home screen')
+                            : (isAr
+                                ? 'بدون إعلان على الشاشة الرئيسية'
+                                : 'No home-screen ad'),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: p.homeAd.enabled
+                                  ? AdminChrome.success
+                                  : AdminChrome.sidebarMuted,
+                            ),
+                      ),
                   ],
                 ),
               ),
@@ -1108,7 +1121,6 @@ class _FraudTabState extends State<_FraudTab> {
                             for (final r in items)
                               ListTile(
                                 contentPadding: EdgeInsets.zero,
-                                leading: const Icon(Icons.flag_outlined, color: AdminChrome.warning),
                                 title: Text(
                                   '${isAr ? 'مشوار' : 'Ride'} ${r.rideNumber.isEmpty ? r.rideId.substring(0, 6) : '#${r.rideNumber}'}'
                                   ' • ${r.reasons.map((e) => fraudReasonLabel(e, isAr)).join('، ')}',
