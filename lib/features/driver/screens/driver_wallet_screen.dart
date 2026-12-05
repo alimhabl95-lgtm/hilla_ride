@@ -80,7 +80,20 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                         padding: const EdgeInsets.all(AppSpacing.lg),
                         children: [
                           AppWalletCard(
-                            title: isAr ? 'الرصيد الحالي' : 'Current balance',
+                            title: isAr ? 'قابل للسحب' : 'Withdrawable',
+                            balanceLabel: _fare.formatIqd(
+                              driver.walletBalanceIqd - driver.walletWelcomeLockedIqd < 0
+                                  ? 0
+                                  : driver.walletBalanceIqd - driver.walletWelcomeLockedIqd,
+                              locale: l10n.localeName,
+                            ),
+                            subtitle: isAr
+                                ? 'رصيد ترويجي غير قابل للسحب: ${_fare.formatIqd(driver.walletWelcomeLockedIqd, locale: l10n.localeName)} — يُستخدم للعمولة فقط'
+                                : 'Promotional balance (not withdrawable): ${_fare.formatIqd(driver.walletWelcomeLockedIqd, locale: l10n.localeName)} — commission only',
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          AppWalletCard(
+                            title: isAr ? 'إجمالي المحفظة' : 'Total wallet',
                             balanceLabel: _fare.formatIqd(
                               driver.walletBalanceIqd,
                               locale: l10n.localeName,
@@ -266,7 +279,7 @@ class _WalletLedgerTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _ledgerTypeLabel(entry.type, isAr),
+                  _ledgerTitle(entry, isAr),
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppBrandAssets.brandNavy,
@@ -313,6 +326,17 @@ class _WalletLedgerTile extends StatelessWidget {
     }
     return _fare.formatIqd(0, locale: locale);
   }
+}
+
+String _ledgerTitle(WalletLedgerEntry entry, bool isAr) {
+  final ref = entry.referenceId;
+  if (ref.startsWith('LOYALTY-COMP')) {
+    return isAr ? 'تعويض مشوار مجاني' : 'Free Ride Compensation';
+  }
+  if (ref.startsWith('REG-BONUS')) {
+    return isAr ? 'رصيد ترويجي للتشغيل' : 'Promotional operating credit';
+  }
+  return _ledgerTypeLabel(entry.type, isAr);
 }
 
 String _ledgerTypeLabel(WalletLedgerType type, bool isAr) {
@@ -423,6 +447,11 @@ class _DriverWithdrawalsSection extends StatelessWidget {
   }
 }
 
+int _withdrawable(DriverProfile driver) {
+  final value = driver.walletBalanceIqd - driver.walletWelcomeLockedIqd;
+  return value < 0 ? 0 : value;
+}
+
 class DriverWalletWithdrawScreen extends StatefulWidget {
   const DriverWalletWithdrawScreen({
     super.key,
@@ -458,6 +487,19 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
     final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
     final name = _nameCtrl.text.trim();
     final card = _cardCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final available = _withdrawable(widget.driver);
+    if (amount > available) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'المبلغ أكبر من الرصيد القابل للسحب'
+                : 'Amount is above the withdrawable balance',
+          ),
+        ),
+      );
+      return;
+    }
     if (amount < widget.config.minWithdrawalIqd) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -522,8 +564,8 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
         children: [
           Text(
             isAr
-                ? 'الرصيد المتاح: ${_fare.formatIqd(widget.driver.walletBalanceIqd)}'
-                : 'Available: ${_fare.formatIqd(widget.driver.walletBalanceIqd)}',
+                ? 'القابل للسحب: ${_fare.formatIqd(_withdrawable(widget.driver))}'
+                : 'Withdrawable: ${_fare.formatIqd(_withdrawable(widget.driver))}',
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: AppSpacing.md),

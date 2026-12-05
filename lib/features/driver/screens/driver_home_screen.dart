@@ -320,8 +320,6 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
               ),
             ),
           ),
-          if (!useAndroidSideMenu)
-            const AnnouncementBanner(audience: 'drivers'),
           Expanded(
             child: StreamBuilder<DriverProfile?>(
         stream: context.read<AppState>().driverService.watchDriver(widget.driver.uid),
@@ -633,9 +631,9 @@ class _IdleDriverPanel extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: AppSpacing.lg),
+        const DriverDashboardAnnouncementsCard(),
         if (androidDashboard) ...[
-          const SizedBox(height: AppSpacing.lg),
-          const DriverDashboardAnnouncementsCard(),
           const SizedBox(height: AppSpacing.lg),
           DriverDashboardDailyStatCards(driver: driver),
           const SizedBox(height: AppSpacing.md),

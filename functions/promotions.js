@@ -776,8 +776,14 @@ function createPromotionsModule({
         valueIqd: FieldValue.increment(value),
         redeemedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
-      tx.set(col("promotions").doc(first.promotionId), {
-        stats: { spentIqd: FieldValue.increment(value), redemptions: FieldValue.increment(1) },
+      const promoRef = col("promotions").doc(first.promotionId);
+      const reservedRelease = Math.max(0, Math.trunc(Number(ride.loyaltyReservedIqd) || 0));
+      tx.set(promoRef, {
+        stats: {
+          spentIqd: FieldValue.increment(value),
+          redemptions: FieldValue.increment(1),
+          ...(reservedRelease > 0 ? { reservedIqd: FieldValue.increment(-reservedRelease) } : {}),
+        },
       }, { merge: true });
       addExpense(tx, "customerFreeRidesIqd", value);
     });

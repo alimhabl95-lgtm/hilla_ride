@@ -255,20 +255,51 @@ struct DriverOffersBarView: View {
     @State private var watchTask: Task<Void, Never>?
     private let service = AnnouncementService()
 
+    private var reward: Announcement? {
+        announcements.first { !$0.promotionId.isEmpty }
+    }
+
+    private var notice: Announcement? {
+        announcements.first { $0.promotionId.isEmpty }
+    }
+
     var body: some View {
-        Group {
-            if let banner = announcements.first {
+        let isAr = appState.language == .arabic
+        VStack(spacing: 0) {
+            if let reward {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(isAr ? "مكافآت السائق" : "Driver rewards")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color(red: 0.95, green: 0.76, blue: 0.29))
+                    Text(reward.localizedTitle(isAr: isAr))
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                    let detail = reward.localizedBody(isAr: isAr)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(Color.white.opacity(0.9))
+                    }
+                    if reward.ridesRequired > 0 {
+                        Text(isAr ? "الهدف: \(reward.ridesRequired) مشوار" : "Target: \(reward.ridesRequired) rides")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(red: 0.95, green: 0.76, blue: 0.29))
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .background(Color(red: 0.06, green: 0.14, blue: 0.25))
+            }
+            if let notice {
                 HStack(alignment: .top, spacing: AppSpacing.sm) {
-                    Image(systemName: "gift.fill")
+                    Image(systemName: "megaphone.fill")
                         .foregroundStyle(BrandColors.tealDark)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(banner.title)
+                        Text(notice.localizedTitle(isAr: isAr))
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(BrandColors.navy)
-                        if !banner.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                            Text(banner.body)
-                                .font(.caption)
-                                .foregroundStyle(BrandColors.muted)
+                        let detail = notice.localizedBody(isAr: isAr)
+                        if !detail.isEmpty {
+                            Text(detail).font(.caption).foregroundStyle(BrandColors.muted)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

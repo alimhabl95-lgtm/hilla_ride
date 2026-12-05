@@ -1,9 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:hilla_ride/core/utils/native_mobile_platform.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
+import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/utils/announcement_icon.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
@@ -14,7 +15,7 @@ import 'package:provider/provider.dart';
 class DriverDashboardAnnouncementsCard extends StatefulWidget {
   const DriverDashboardAnnouncementsCard({super.key});
 
-  static bool get isSupported => isNativeMobileApp;
+  static bool get isSupported => true;
 
   @override
   State<DriverDashboardAnnouncementsCard> createState() =>
@@ -55,15 +56,38 @@ class _DriverDashboardAnnouncementsCardState
       return const SizedBox.shrink();
     }
 
-    final service = context.read<AppState>().announcementService;
+    final appState = context.read<AppState>();
+    final service = appState.announcementService;
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
 
-    return StreamBuilder<List<Announcement>>(
-      stream: service.watchDriverDashboardAnnouncements(),
-      builder: (context, snapshot) {
-        final items = snapshot.data ?? const [];
-        final slides = items.take(5).toList();
+    return StreamBuilder<DriverProfile?>(
+      stream: uid.isEmpty
+          ? Stream.value(null)
+          : appState.driverService.watchDriver(uid),
+      builder: (context, driverSnap) {
+        final driver = driverSnap.data;
+        return StreamBuilder<List<Announcement>>(
+          stream: service.watchDriverDashboardAnnouncements(),
+          builder: (context, snapshot) {
+            final items = snapshot.data ?? const [];
+            final rewards = <Announcement>[
+              if (driver != null && driver.homeRewardTitle.trim().isNotEmpty)
+                Announcement(
+                  id: 'home_reward_snippet',
+                  audience: 'drivers',
+                  title: driver.homeRewardTitle.trim(),
+                  body: driver.homeRewardBody.trim(),
+                  showOnDriverDashboard: true,
+                ),
+              ...items.where((item) => (item.promotionId ?? '').trim().isNotEmpty),
+            ];
+            final notices = items
+                .where((item) => (item.promotionId ?? '').trim().isEmpty)
+                .take(3)
+                .toList();
+            final slides = [...rewards, ...notices];
         if (slides.isEmpty) {
-          return const _DefaultAnnouncementCarousel();
+          return const SizedBox.shrink();
         }
         if (_lastSlideCount != slides.length) {
           _lastSlideCount = slides.length;
@@ -108,6 +132,8 @@ class _DriverDashboardAnnouncementsCardState
             ],
           ],
         );
+          },
+        );
       },
     );
   }
@@ -121,6 +147,7 @@ class _AnnouncementSlide extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final imageUrl = item.imageUrl?.trim();
     final hasText = item.title.trim().isNotEmpty || item.body.trim().isNotEmpty;
 
@@ -134,14 +161,18 @@ class _AnnouncementSlide extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.xl),
-        gradient: LinearGradient(
-          begin: Alignment.centerLeft,
-          end: Alignment.centerRight,
-          colors: [
-            const Color(0xFFFFF4E5),
-            AppBrandAssets.brandGold.withValues(alpha: 0.22),
-          ],
-        ),
+        gradient: (item.promotionId ?? '').isNotEmpty || item.id == 'home_reward_snippet'
+            ? const LinearGradient(
+                colors: [Color(0xFF10243F), Color(0xFF1E3A5F)],
+              )
+            : LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                colors: [
+                  const Color(0xFFFFF4E5),
+                  AppBrandAssets.brandGold.withValues(alpha: 0.22),
+                ],
+              ),
         boxShadow: AppShadows.card,
       ),
       child: Row(
@@ -166,6 +197,16 @@ class _AnnouncementSlide extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
+                      if ((item.promotionId ?? '').isNotEmpty ||
+                          item.id == 'home_reward_snippet')
+                        Text(
+                          isAr ? 'مكافآت السائق' : 'Driver rewards',
+                          style: const TextStyle(
+                            color: Color(0xFFF2C14B),
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
                       if (item.title.trim().isNotEmpty)
                         Text(
                           item.title,
@@ -173,7 +214,10 @@ class _AnnouncementSlide extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
-                            color: AppBrandAssets.brandNavy,
+                            color: (item.promotionId ?? '').isNotEmpty ||
+                                    item.id == 'home_reward_snippet'
+                                ? Colors.white
+                                : AppBrandAssets.brandNavy,
                           ),
                         ),
                       if (item.body.trim().isNotEmpty) ...[
@@ -183,11 +227,25 @@ class _AnnouncementSlide extends StatelessWidget {
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: AppBrandAssets.brandNavy.withValues(alpha: 0.85),
+                            color: (item.promotionId ?? '').isNotEmpty ||
+                                    item.id == 'home_reward_snippet'
+                                ? const Color(0xFFE7EEF6)
+                                : AppBrandAssets.brandNavy.withValues(alpha: 0.85),
                             height: 1.3,
                           ),
                         ),
                       ],
+                      if (item.ridesRequired > 0)
+                        Text(
+                          isAr
+                              ? 'الهدف: ${item.ridesRequired} مشوار'
+                              : 'Target: ${item.ridesRequired} rides',
+                          style: const TextStyle(
+                            color: Color(0xFFF2C14B),
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
                     ],
                   )
                 : const SizedBox.shrink(),

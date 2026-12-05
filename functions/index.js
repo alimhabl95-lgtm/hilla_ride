@@ -655,6 +655,20 @@ exports.onRideUpdated = functions.firestore
       }
 
       if (statusChanged === "cancelled") {
+        const reservedIqd = Math.trunc(Number(after.loyaltyReservedIqd) || 0);
+        const reservedPromoId = String(after.loyaltyPromotionId || "").trim();
+        if (
+          reservedIqd > 0 &&
+          reservedPromoId &&
+          after.loyaltyReserveReleased !== true &&
+          after.loyaltyCompApplied !== true
+        ) {
+          await admin.firestore().collection("promotions").doc(reservedPromoId).set(
+            { stats: { reservedIqd: admin.firestore.FieldValue.increment(-reservedIqd) } },
+            { merge: true },
+          );
+          await change.after.ref.set({ loyaltyReserveReleased: true }, { merge: true });
+        }
         if (customerId) {
           const customerDoc = await admin
             .firestore()
@@ -894,7 +908,8 @@ exports.onRideUpdated = functions.firestore
               amountIqd: creditIqd,
               type: "bonus",
               createdBy: "system",
-              note: `Loyalty free ride compensation for ride ${rideId}`,
+              note: "Free Ride Compensation",
+              description: "Free Ride Compensation",
               rideId,
               referenceId: `LOYALTY-COMP-${rideId}`,
               idempotencyKey: `LOYALTY-COMP-${rideId}`,

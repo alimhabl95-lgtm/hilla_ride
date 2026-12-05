@@ -629,7 +629,41 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
 
     const rideRef = db().collection("rides").doc();
     await db().runTransaction(async (tx) => {
+      let loyaltyPromotionId = "";
+      let loyaltyReservedIqd = 0;
+      let promoRef = null;
+      if (loyaltyFreeRide) {
+        const queueSnap = await tx.get(db().collection("promotionFreeRideQueue").doc(customerId));
+        const items = Array.isArray(queueSnap.data()?.items) ? queueSnap.data().items : [];
+        const first = items[0];
+        if (first && first.promotionId) {
+          promoRef = db().collection("promotions").doc(String(first.promotionId));
+          const promoSnap = await tx.get(promoRef);
+          const promo = promoSnap.data() || {};
+          const budget = promo.budgetIqd == null ? null : Math.trunc(Number(promo.budgetIqd) || 0);
+          const spent = Math.trunc(Number(promo.stats?.spentIqd) || 0);
+          const reserved = Math.trunc(Number(promo.stats?.reservedIqd) || 0);
+          if (
+            promo.budgetExhausted === true ||
+            (budget != null && spent + reserved + originalFareIqd > budget)
+          ) {
+            throw new functions.https.HttpsError(
+              "failed-precondition",
+              "promotion_budget_exhausted",
+            );
+          }
+          loyaltyPromotionId = promoRef.id;
+          loyaltyReservedIqd = originalFareIqd;
+        }
+      }
       const rideNumber = await allocateRideNumber(tx);
+      if (promoRef && loyaltyReservedIqd > 0) {
+        tx.set(
+          promoRef,
+          { stats: { reservedIqd: admin.firestore.FieldValue.increment(loyaltyReservedIqd) } },
+          { merge: true },
+        );
+      }
       tx.set(rideRef, {
         customerId,
         pickupLabel,
@@ -652,6 +686,9 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
         ...(promoDiscountIqd > 0 ? { promoDiscountIqd } : {}),
         ...(promoCode ? { promoCode } : {}),
         ...(loyaltyFreeRide ? { loyaltyFreeRide: true } : {}),
+        ...(loyaltyPromotionId
+          ? { loyaltyPromotionId, loyaltyReservedIqd }
+          : {}),
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
