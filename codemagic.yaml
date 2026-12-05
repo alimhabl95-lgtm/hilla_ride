@@ -21,7 +21,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "140"
+        BUILD_NUMBER: "141"
       flutter: stable
       # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
       xcode: "27.2"
@@ -118,32 +118,33 @@ workflows:
           fi
       - name: Upload IPA to App Store Connect
         script: |
-          set -euo pipefail
-          # Xcode 27 altool prints a cleanup ERROR after a successful upload.
-          # cli-tools 0.70.1+ treats that as success. The built-in publisher
-          # on the image still fails the build, so upload from this step.
-          python3 -m pip install --upgrade 'codemagic-cli-tools>=0.70.1'
-          hash -r
-          app-store-connect --version
-          IPA="$(ls "$CM_BUILD_DIR"/build/ios/ipa/*.ipa | head -1)"
-          echo "Publishing $IPA"
           set +e
-          app-store-connect publish --path "$IPA" --altool-verbose-logging
+          set +o pipefail
+          # A failed tool upgrade must not hide the upload. Xcode 27 also
+          # prints a cleanup ERROR after UPLOAD SUCCEEDED; that is still success.
+          python3 -m pip install --user --upgrade 'codemagic-cli-tools>=0.70.1'
+          export PATH="$HOME/Library/Python/3.9/bin:$HOME/Library/Python/3.11/bin:$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.13/bin:$PATH"
+          hash -r
+          echo "Publisher: $(app-store-connect --version 2>&1)"
+          IPA=$(ls "$CM_BUILD_DIR"/build/ios/ipa/*.ipa | head -1)
+          echo "Publishing $IPA"
+          app-store-connect publish --path "$IPA" --altool-verbose-logging > /tmp/asc-publish.log 2>&1
           STATUS=$?
-          set -e
-          if [ "$STATUS" -ne 0 ]; then
-            echo "========== App Store Connect upload failed =========="
-            LOG_DIR="$HOME/Library/Logs/ContentDelivery"
-            if [ -d "$LOG_DIR" ]; then
-              find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.txt' \) -print
-              LATEST="$(find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.txt' \) -print | xargs ls -t 2>/dev/null | head -1 || true)"
-              if [ -n "${LATEST:-}" ]; then
-                echo "----- $LATEST -----"
-                tail -n 160 "$LATEST"
-              fi
-            fi
-            exit "$STATUS"
+          cat /tmp/asc-publish.log
+          if grep -E -q "UPLOAD SUCCEEDED|No errors uploading" /tmp/asc-publish.log; then
+            echo "App Store Connect accepted the IPA"
+            exit 0
           fi
+          echo "UPLOAD_ERROR status=$STATUS"
+          LOG_DIR="$HOME/Library/Logs/ContentDelivery"
+          if [ -d "$LOG_DIR" ]; then
+            LATEST=$(find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.txt' \) -print | xargs ls -t 2>/dev/null | head -1)
+            if [ -n "$LATEST" ]; then
+              echo "----- $LATEST -----"
+              tail -n 160 "$LATEST"
+            fi
+          fi
+          exit 1
     artifacts:
       - build/ios/ipa/*.ipa
       - /tmp/xcodebuild_logs/*.log
