@@ -21,7 +21,9 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "142"
+        BUILD_NUMBER: "143"
+        # Xcode 27 altool can fail bundle-ID lookup; 137 uploaded with publishing block.
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
       flutter: stable
       # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
       xcode: "27.2"
@@ -116,33 +118,14 @@ workflows:
             echo "ERROR: IPA build number ${BUILD} does not match ${BUILD_NUMBER}."
             exit 1
           fi
-      - name: Upload IPA to App Store Connect
-        script: |
-          set +e
-          # Use the preinstalled publisher. A pip upgrade was replacing it and
-          # exiting before Apple received the IPA.
-          PUBLISHER=$(command -v app-store-connect)
-          echo "Publisher: $PUBLISHER"
-          "$PUBLISHER" --version
-          IPA=$(ls "$CM_BUILD_DIR"/build/ios/ipa/*.ipa | head -1)
-          echo "Publishing $IPA"
-          echo "API key id present: $([ -n "$APP_STORE_CONNECT_KEY_IDENTIFIER" ] && echo yes || echo no)"
-          echo "API issuer present: $([ -n "$APP_STORE_CONNECT_ISSUER_ID" ] && echo yes || echo no)"
-          "$PUBLISHER" publish --path "$IPA" > /tmp/asc-publish.log 2>&1
-          STATUS=$?
-          cat /tmp/asc-publish.log
-          if grep -E -q "UPLOAD SUCCEEDED|No errors uploading" /tmp/asc-publish.log; then
-            echo "ASC_UPLOAD_RESULT=success"
-            exit 0
-          fi
-          echo "ASC_UPLOAD_RESULT=failed status=$STATUS"
-          echo "----- upload log tail -----"
-          tail -n 80 /tmp/asc-publish.log
-          exit 1
     artifacts:
       - build/ios/ipa/*.ipa
-      - /tmp/asc-publish.log
       - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload only. A missing beta group must not fail the build.
+        submit_to_testflight: false
 
   hello-tuk-tuk-native-ios:
     name: Hello Tuk-Tuk Native iOS
