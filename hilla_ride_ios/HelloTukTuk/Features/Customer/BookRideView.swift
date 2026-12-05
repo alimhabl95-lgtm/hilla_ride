@@ -227,7 +227,7 @@ struct BookRideView: View {
 
         do {
             let repository = RideRepository()
-            _ = try await repository.bookRide(
+            let ride = try await repository.bookRide(
                 customerId: user.uid,
                 pickup: pickup,
                 destination: destination,
@@ -240,6 +240,7 @@ struct BookRideView: View {
                 promoCode: promo?.promoCode ?? "",
                 loyaltyFreeRide: isLoyalty
             )
+            NotificationCenter.default.post(name: .navigateToCurrentRide, object: ride.id)
             dismiss()
         } catch {
             errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription

@@ -57,7 +57,12 @@ struct CustomerAppEntryView: View {
             sessionRideId = newId
             minimizedRideId = nil
         }
-        .onReceive(NotificationCenter.default.publisher(for: .navigateToCurrentRide)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .navigateToCurrentRide)) { note in
+            if let rideId = note.object as? String, !rideId.isEmpty {
+                sessionRideId = rideId
+                minimizedRideId = nil
+                return
+            }
             if let activeRide {
                 sessionRideId = activeRide.id
                 minimizedRideId = nil

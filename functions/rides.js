@@ -656,19 +656,16 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
       });
     });
 
-    try {
-      await assignNearestDriverInternal(rideRef.id);
-    } catch (error) {
-      if (error.code !== "failed-precondition") {
-        functions.logger.warn("createRide assign failed", {
-          rideId: rideRef.id,
-          message: error.message,
-        });
-      }
-    }
-
+    // Matching runs in onRideDispatchSync. Waiting here made the callable
+    // time out after the ride document already existed, so the app showed
+    // a failure for a ride that was actually created.
     const latest = await rideRef.get();
-    return { ok: true, rideId: rideRef.id, ride: latest.data() || {} };
+    const saved = latest.data() || {};
+    return {
+      ok: true,
+      rideId: rideRef.id,
+      status: String(saved.status || "searching"),
+    };
   });
 
   const acceptRide = functions.https.onCall(async (data, context) => {
@@ -1055,6 +1052,10 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
         const customerUpdate = {
           completedRidesCount: nextCompleted,
         };
+        const bookedDistrict = String(ride.districtId || "").trim();
+        const bookedSub = String(ride.subDistrictId || "").trim();
+        if (bookedDistrict) customerUpdate.lastBookedDistrictId = bookedDistrict;
+        if (bookedSub) customerUpdate.lastBookedSubDistrictId = bookedSub;
 
         if (promoCode && promoDiscountIqd > 0 && !isLoyaltyFree) {
           customerUpdate.promoRidesUsed = admin.firestore.FieldValue.increment(1);

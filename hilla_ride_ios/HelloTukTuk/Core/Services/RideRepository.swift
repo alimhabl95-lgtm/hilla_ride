@@ -107,20 +107,76 @@ final class RideRepository {
         if !promoCode.isEmpty { payload["promoCode"] = promoCode }
         if loyaltyFreeRide { payload["loyaltyFreeRide"] = true }
 
+        if let existing = await activeRide(for: customerId) {
+            return existing
+        }
+
         do {
             let result = try await functions.httpsCallable("createRide").call(payload)
-            let data = result.data as? [String: Any] ?? [:]
-            let rideId = data["rideId"] as? String ?? ""
-            guard !rideId.isEmpty else { throw RideServiceError.rideNotFound }
-            let latest = try await firestore.collection("rides").document(rideId).getDocument()
-            guard let rideData = latest.data(),
-                  let ride = Ride(documentID: rideId, data: rideData) else {
-                throw RideServiceError.rideNotFound
+            let rideId = Self.stringField(result.data, key: "rideId")
+            if !rideId.isEmpty, let ride = await loadRide(id: rideId) {
+                return ride
             }
-            return ride
+            if let existing = await activeRide(for: customerId) {
+                return existing
+            }
+            throw RideServiceError.rideNotFound
         } catch {
+            if let existing = await activeRide(for: customerId) {
+                return existing
+            }
             throw mapRideCallableError(error)
         }
+    }
+
+    func activeRide(for customerId: String) async -> Ride? {
+        let trimmed = customerId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        guard let snapshot = try? await firestore.collection("rides")
+            .whereField("customerId", isEqualTo: trimmed)
+            .whereField("status", in: RideStatus.activeCustomerStatuses)
+            .limit(to: 5)
+            .getDocuments() else {
+            return nil
+        }
+        return snapshot.documents
+            .compactMap { Ride(documentID: $0.documentID, data: $0.data()) }
+            .max { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+    }
+
+    private func loadRide(id: String) async -> Ride? {
+        for attempt in 0..<4 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            }
+            if let snapshot = try? await firestore.collection("rides").document(id).getDocument(),
+               let data = snapshot.data(),
+               let ride = Ride(documentID: id, data: data) {
+                return ride
+            }
+        }
+        return nil
+    }
+
+    private static func stringField(_ data: Any?, key: String) -> String {
+        let dict: [String: Any]?
+        if let typed = data as? [String: Any] {
+            dict = typed
+        } else if let ns = data as? NSDictionary {
+            var converted: [String: Any] = [:]
+            for (rawKey, value) in ns {
+                if let key = rawKey as? String {
+                    converted[key] = value
+                }
+            }
+            dict = converted
+        } else {
+            dict = nil
+        }
+        guard let value = dict?[key] else { return "" }
+        if let text = value as? String { return text }
+        if let text = value as? NSString { return text as String }
+        return ""
     }
 
     func assignNearestDriver(rideId: String) async throws {
@@ -255,10 +311,55 @@ final class RideRepository {
     func watchAssignedRide(for driverId: String) -> AsyncStream<Ride?> {
         AsyncStream { continuation in
             var assigned: Ride?
-            var offered: Ride?
+            var arrayOffer: Ride?
+            var districtOffer: Ride?
+            var districtListener: ListenerRegistration?
+            var driverDistrictId = ""
 
             func publish() {
-                continuation.yield(assigned ?? offered)
+                if let assigned {
+                    continuation.yield(assigned)
+                    return
+                }
+                continuation.yield(arrayOffer ?? districtOffer)
+            }
+
+            func bindDistrictListener(districtId: String) {
+                districtListener?.remove()
+                guard !districtId.isEmpty else {
+                    districtOffer = nil
+                    publish()
+                    return
+                }
+                districtListener = firestore.collection("rides")
+                    .whereField("districtId", isEqualTo: districtId)
+                    .whereField("status", in: [
+                        RideStatus.searching.rawValue,
+                        RideStatus.matched.rawValue
+                    ])
+                    .limit(to: 20)
+                    .addSnapshotListener { snapshot, error in
+                        if error != nil {
+                            districtOffer = nil
+                            publish()
+                            return
+                        }
+                        var matched: Ride?
+                        for doc in snapshot?.documents ?? [] {
+                            let data = doc.data()
+                            let assignedDriver = data["driverId"] as? String ?? ""
+                            if !assignedDriver.isEmpty { continue }
+                            guard let ride = Ride(documentID: doc.documentID, data: data) else { continue }
+                            guard ride.status == .matched else { continue }
+                            let offered = ride.offeredDriverIds
+                            if offered.isEmpty || offered.contains(driverId) {
+                                matched = ride
+                                break
+                            }
+                        }
+                        districtOffer = matched
+                        publish()
+                    }
             }
 
             let assignedListener = firestore.collection("rides")
@@ -266,8 +367,7 @@ final class RideRepository {
                 .whereField("status", in: [
                     RideStatus.accepted.rawValue,
                     RideStatus.inProgress.rawValue,
-                    RideStatus.awaitingCashPayment.rawValue,
-                    RideStatus.matched.rawValue
+                    RideStatus.awaitingCashPayment.rawValue
                 ])
                 .addSnapshotListener { snapshot, _ in
                     assigned = snapshot?.documents.compactMap {
@@ -279,21 +379,34 @@ final class RideRepository {
             let offeredListener = firestore.collection("rides")
                 .whereField("offeredDriverIds", arrayContains: driverId)
                 .whereField("status", isEqualTo: RideStatus.matched.rawValue)
-                .addSnapshotListener { snapshot, _ in
-                    if assigned != nil {
-                        offered = nil
+                .addSnapshotListener { snapshot, error in
+                    if error != nil {
+                        arrayOffer = nil
                         publish()
                         return
                     }
-                    offered = snapshot?.documents.compactMap {
-                        Ride(documentID: $0.documentID, data: $0.data())
+                    arrayOffer = snapshot?.documents.compactMap { doc in
+                        let data = doc.data()
+                        let assignedDriver = data["driverId"] as? String ?? ""
+                        if !assignedDriver.isEmpty { return nil }
+                        return Ride(documentID: doc.documentID, data: data)
                     }.first
                     publish()
+                }
+
+            let driverListener = firestore.collection("drivers").document(driverId)
+                .addSnapshotListener { snapshot, _ in
+                    let districtId = snapshot?.data()?["assignedDistrictId"] as? String ?? ""
+                    if districtId == driverDistrictId { return }
+                    driverDistrictId = districtId
+                    bindDistrictListener(districtId: districtId)
                 }
 
             continuation.onTermination = { _ in
                 assignedListener.remove()
                 offeredListener.remove()
+                districtListener?.remove()
+                driverListener.remove()
             }
         }
     }

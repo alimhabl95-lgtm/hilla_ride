@@ -1,4 +1,5 @@
 import AudioToolbox
+import FirebaseAuth
 import FirebaseFirestore
 import Foundation
 
@@ -87,6 +88,20 @@ final class RideAlertService: ObservableObject {
 
     func dismissAlert() {
         activeAlert = nil
+    }
+
+    func openRideRequest(userInfo: [AnyHashable: Any]) {
+        let type = userInfo["type"] as? String ?? ""
+        guard type.isEmpty || type == "ride_matched" else { return }
+        let rideId = (userInfo["rideId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !rideId.isEmpty else { return }
+        if let raw = userInfo["offerExpiresAt"] as? String,
+           let expiresAt = Double(raw),
+           expiresAt > 0,
+           Date().timeIntervalSince1970 * 1000 > expiresAt {
+            return
+        }
+        Task { await presentOfferIfCurrent(rideId: rideId) }
     }
 
     private func startDriverOfferListener(driverId: String) {
@@ -239,6 +254,38 @@ final class RideAlertService: ObservableObject {
                 }
             }
         }
+    }
+
+    private func presentOfferIfCurrent(rideId: String) async {
+        guard let uid = Auth.auth().currentUser?.uid, !uid.isEmpty else { return }
+        guard let snapshot = try? await firestore.collection("rides").document(rideId).getDocument(),
+              let data = snapshot.data() else { return }
+        guard (data["status"] as? String) == RideStatus.matched.rawValue else { return }
+        let assigned = (data["driverId"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard assigned.isEmpty else { return }
+        let offered = (data["offeredDriverIds"] as? [Any])?.map { "\($0)" } ?? []
+        guard offered.contains(uid) else { return }
+        let rejected = (data["rejectedDriverIds"] as? [Any])?.map { "\($0)" } ?? []
+        guard !rejected.contains(uid) else { return }
+        if let matchedAt = data["matchedAt"] as? Timestamp,
+           Date().timeIntervalSince(matchedAt.dateValue()) > 180 {
+            return
+        }
+        let driverSnap = try? await firestore.collection("drivers").document(uid).getDocument()
+        let driverSub = (driverSnap?.data()?["assignedSubDistrictId"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rideSub = (data["subDistrictId"] as? String ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !rideSub.isEmpty, rideSub == driverSub else { return }
+        let pickup = data["pickupLabel"] as? String ?? ""
+        let destination = data["destinationLabel"] as? String ?? ""
+        notifiedDriverRideIds.insert(rideId)
+        trigger(RideAlertEvent(
+            type: .driverRideRequest,
+            title: L10n.string(.newRideOffer, language: appLanguage),
+            body: "\(pickup) → \(destination)",
+            rideId: rideId
+        ))
     }
 
     private func notifyDriverRideIfNew(_ ride: Ride) {

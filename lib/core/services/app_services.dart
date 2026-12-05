@@ -1180,6 +1180,11 @@ class RideService {
     }
 
     try {
+      final alreadyActive = await fetchActiveRideForCustomer(customerId);
+      if (alreadyActive != null) return alreadyActive;
+    } catch (_) {}
+
+    try {
       final result = await _functions.httpsCallable('createRide').call({
         'pickupLabel': pickupLabel,
         'destinationLabel': destinationLabel,
@@ -1211,6 +1216,10 @@ class RideService {
       }
       throw StateError('ride_create_failed');
     } catch (error) {
+      try {
+        final recovered = await fetchActiveRideForCustomer(customerId);
+        if (recovered != null) return recovered;
+      } catch (_) {}
       _rethrowRideCallable(error);
     }
   }

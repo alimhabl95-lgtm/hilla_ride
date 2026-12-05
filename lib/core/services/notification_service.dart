@@ -180,7 +180,11 @@ class NotificationService {
   static Future<void> _handleInitialMessage() async {
     final message = await _messaging.getInitialMessage();
     if (message != null) {
-      await _dispatchRemoteAlert(message, playInAppSound: false);
+      await _dispatchRemoteAlert(
+        message,
+        playInAppSound: false,
+        openedFromTap: true,
+      );
     }
   }
 
@@ -365,10 +369,19 @@ class NotificationService {
     required String token,
   }) async {
     final collection = role == UserRole.driver ? 'drivers' : 'users';
+    final payload = {
+      'fcmToken': token,
+      'fcmUpdatedAt': FieldValue.serverTimestamp(),
+    };
     await firestore.collection(collection).doc(uid).set(
-      {'fcmToken': token, 'fcmUpdatedAt': FieldValue.serverTimestamp()},
+      payload,
       SetOptions(merge: true),
     );
+    if (role == UserRole.driver) {
+      try {
+        await firestore.collection('users').doc(uid).update(payload);
+      } catch (_) {}
+    }
   }
 
   static void notifyDriverRideIfNew(Ride ride) => _notifyDriverRideIfNew(ride);
@@ -825,6 +838,12 @@ class NotificationService {
       final assigned = data['driverId'];
       if (assigned is String && assigned.trim().isNotEmpty) return null;
       if (data['status'] != RideStatus.matched.value) return null;
+      final matchedAt = data['matchedAt'];
+      if (matchedAt is Timestamp &&
+          DateTime.now().difference(matchedAt.toDate()) >
+              const Duration(minutes: 3)) {
+        return null;
+      }
       final rejected = (data['rejectedDriverIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
@@ -850,21 +869,39 @@ class NotificationService {
     await _dispatchRemoteAlert(message);
   }
 
+  static bool _rideOfferExpired(Object? raw) {
+    final text = raw?.toString().trim() ?? '';
+    if (text.isEmpty) return false;
+    final expiresAt = int.tryParse(text);
+    if (expiresAt == null || expiresAt <= 0) return false;
+    return DateTime.now().millisecondsSinceEpoch > expiresAt;
+  }
+
   static Future<void> _handleOpenedMessage(RemoteMessage message) async {
-    await _dispatchRemoteAlert(message, playInAppSound: false);
+    await _dispatchRemoteAlert(
+      message,
+      playInAppSound: false,
+      openedFromTap: true,
+    );
   }
 
   static Future<void> _dispatchRemoteAlert(
     RemoteMessage message, {
     bool playInAppSound = true,
+    bool openedFromTap = false,
   }) async {
     final type = message.data['type'];
     if (type == 'ride_matched') {
+      if (_rideOfferExpired(message.data['offerExpiresAt'])) return;
       final rideId = message.data['rideId'] as String?;
       if (rideId == null || rideId.isEmpty) return;
       final ride = await _rideIfInDriverArea(rideId);
       if (ride == null) return;
-      if (!_markRideAlerted(rideId)) return;
+      if (openedFromTap) {
+        _notifiedDriverRideIds.add(rideId);
+      } else if (!_markRideAlerted(rideId)) {
+        return;
+      }
       setPendingDriverOffer(ride);
       await _triggerRideAlert(
         type: RideAlertType.driverRideRequest,
@@ -873,7 +910,7 @@ class NotificationService {
             'New ride request',
         body: message.data['body'] ?? message.notification?.body ?? '',
         playInAppSound: playInAppSound,
-        showLocalNotification: true,
+        showLocalNotification: message.notification == null && !openedFromTap,
         rideId: rideId,
       );
       return;
@@ -1163,6 +1200,13 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   final hasSystemNotification = message.notification != null;
 
   if (type == 'ride_matched') {
+    if (NotificationService._rideOfferExpired(message.data['offerExpiresAt'])) {
+      return;
+    }
+    // A visible FCM notification is already on the lock screen. A second
+    // local alert would duplicate it. Tapping the system notification opens
+    // Accept / Reject.
+    if (message.notification != null) return;
     final rideId = message.data['rideId'] as String?;
     if (rideId == null || rideId.isEmpty) return;
     final ride = await NotificationService._rideIfInDriverArea(rideId);

@@ -27,6 +27,7 @@
 		A10000000000000000000018 /* SignupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000018 /* SignupView.swift */; };
 		A10000000000000000000020 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000020 /* Assets.xcassets */; };
 		A10000000000000000000021 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000021 /* GoogleService-Info.plist */; };
+		A100000000000000000000B1 /* driver_ride_request.wav in Resources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B1 /* driver_ride_request.wav */; };
 		A10000000000000000000022 /* FirebaseAuth in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000001 /* FirebaseAuth */; };
 		A10000000000000000000023 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000002 /* FirebaseFirestore */; };
 		A10000000000000000000024 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000003 /* FirebaseMessaging */; };
@@ -134,6 +135,7 @@
 		A20000000000000000000018 /* SignupView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignupView.swift; sourceTree = "<group>"; };
 		A20000000000000000000020 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		A20000000000000000000021 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
+		A200000000000000000000B1 /* driver_ride_request.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = driver_ride_request.wav; sourceTree = "<group>"; };
 		A20000000000000000000022 /* HelloTukTuk.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = HelloTukTuk.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000000000000000000023 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A20000000000000000000024 /* HelloTukTuk.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = HelloTukTuk.entitlements; sourceTree = "<group>"; };
@@ -252,6 +254,7 @@
 				A20000000000000000000020 /* Assets.xcassets */,
 				A200000000000000000000A3 /* hilla_places.json */,
 				A20000000000000000000021 /* GoogleService-Info.plist */,
+				A200000000000000000000B1 /* driver_ride_request.wav */,
 				A20000000000000000000023 /* Info.plist */,
 				A20000000000000000000024 /* HelloTukTuk.entitlements */,
 			);
@@ -567,6 +570,7 @@
 				A10000000000000000000020 /* Assets.xcassets in Resources */,
 				A100000000000000000000A3 /* hilla_places.json in Resources */,
 				A10000000000000000000021 /* GoogleService-Info.plist in Resources */,
+				A100000000000000000000B1 /* driver_ride_request.wav in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

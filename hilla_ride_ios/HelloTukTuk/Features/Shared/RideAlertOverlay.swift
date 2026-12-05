@@ -21,6 +21,12 @@ struct RideAlertOverlay<Content: View>: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: alertService.activeAlert?.id)
+        .onAppear {
+            if alertService.activeAlert != nil {
+                showDialog = true
+                actionError = nil
+            }
+        }
         .onChange(of: alertService.activeAlert?.id) { _ in
             if alertService.activeAlert != nil {
                 showDialog = true

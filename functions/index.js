@@ -79,23 +79,37 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       ]),
     );
 
+    const collapseKey = options.collapseKey ? String(options.collapseKey) : "";
+    const ttlMs = Number(options.ttlMs) > 0 ? Number(options.ttlMs) : 0;
     const message = {
       token,
       data: payloadData,
       android: {
         priority: "high",
+        ...(ttlMs ? { ttl: ttlMs } : {}),
+        ...(collapseKey ? { collapseKey } : {}),
       },
       apns: {
         headers: {
-          "apns-priority": "10",
+          "apns-priority": dataOnly ? "5" : "10",
+          "apns-push-type": dataOnly ? "background" : "alert",
+          ...(collapseKey ? { "apns-collapse-id": collapseKey } : {}),
+          ...(ttlMs
+            ? {
+                "apns-expiration": String(
+                  Math.floor(Date.now() / 1000) + Math.ceil(ttlMs / 1000),
+                ),
+              }
+            : {}),
         },
         payload: {
-          aps: {
-            alert: { title, body },
-            sound: isBroadcast ? "default" : `${soundName}.wav`,
-            badge: 1,
-            ...(dataOnly ? { "content-available": 1 } : {}),
-          },
+          aps: dataOnly
+            ? { "content-available": 1 }
+            : {
+                alert: { title, body },
+                sound: isBroadcast ? "default" : `${soundName}.wav`,
+                badge: 1,
+              },
         },
       },
     };
@@ -106,7 +120,10 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
         channelId,
         sound: androidSound,
         defaultSound: isBroadcast,
+        defaultVibrateTimings: isDriverAlert,
         priority: "max",
+        visibility: "PUBLIC",
+        ...(collapseKey ? { tag: collapseKey } : {}),
       };
     }
 
@@ -116,6 +133,90 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     functions.logger.error("FCM send failed", { token, soundName, error: error.message });
     return false;
   }
+}
+
+const RIDE_OFFER_TTL_MS = 120 * 1000;
+
+function driverEligibleForRideOffer(driverData, ride) {
+  if (!driverData || driverData.isOnline !== true) return false;
+  if (driverData.hasActiveRide === true) return false;
+  if (driverData.isBlocked === true || driverData.isRemoved === true) return false;
+  if (String(driverData.approvalStatus || "") !== "approved") return false;
+  if (driverData.isFakeDriver === true && driverData.autoAcceptRides === true) {
+    return false;
+  }
+  const rideSub = String(ride.subDistrictId || "").trim();
+  const driverSub = String(driverData.assignedSubDistrictId || "").trim();
+  return Boolean(rideSub) && driverSub === rideSub;
+}
+
+async function resolveDriverPushToken(driverId, driverData) {
+  const direct = String((driverData && driverData.fcmToken) || "").trim();
+  if (direct) return direct;
+  const userDoc = await admin.firestore().collection("users").doc(String(driverId)).get();
+  return String(userDoc.data()?.fcmToken || "").trim();
+}
+
+async function claimRideOfferNotification(rideId, driverId) {
+  const rideRef = admin.firestore().collection("rides").doc(String(rideId));
+  const snap = await rideRef.get();
+  if (!snap.exists) return false;
+  const data = snap.data() || {};
+  if (String(data.status || "") !== "matched") return false;
+  if (String(data.driverId || "").trim()) return false;
+  const offered = (Array.isArray(data.offeredDriverIds) ? data.offeredDriverIds : []).map(String);
+  if (!offered.includes(String(driverId))) return false;
+  const rejected = (Array.isArray(data.rejectedDriverIds) ? data.rejectedDriverIds : []).map(String);
+  if (rejected.includes(String(driverId))) return false;
+  const notified = (Array.isArray(data.notifiedDriverIds) ? data.notifiedDriverIds : []).map(String);
+  if (notified.includes(String(driverId))) return false;
+  const matchedAt = data.matchedAt;
+  if (matchedAt && typeof matchedAt.toMillis === "function") {
+    if (Date.now() - matchedAt.toMillis() > 3 * 60 * 1000) return false;
+  }
+  await rideRef.set(
+    {
+      notifiedDriverIds: admin.firestore.FieldValue.arrayUnion(String(driverId)),
+    },
+    { merge: true },
+  );
+  return true;
+}
+
+async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
+  if (!driverEligibleForRideOffer(driverData, ride)) return false;
+  const token = await resolveDriverPushToken(driverId, driverData);
+  if (!token) {
+    functions.logger.warn("ride offer skipped, missing FCM token", { driverId, rideId });
+    return false;
+  }
+  const claimed = await claimRideOfferNotification(rideId, driverId);
+  if (!claimed) return false;
+  const offerExpiresAt = Date.now() + RIDE_OFFER_TTL_MS;
+  const sent = await sendToToken(
+    token,
+    "New ride request",
+    `${ride.pickupLabel || ""} → ${ride.destinationLabel || ""}`,
+    {
+      rideId,
+      type: "ride_matched",
+      offerExpiresAt,
+    },
+    "driver_ride_request",
+    {
+      ttlMs: RIDE_OFFER_TTL_MS,
+      collapseKey: `ride_${rideId}_${driverId}`,
+    },
+  );
+  if (!sent) {
+    await admin.firestore().collection("rides").doc(String(rideId)).set(
+      {
+        notifiedDriverIds: admin.firestore.FieldValue.arrayRemove(String(driverId)),
+      },
+      { merge: true },
+    );
+  }
+  return sent;
 }
 
 function encodeGeohash(latitude, longitude, precision = 6) {
@@ -381,19 +482,18 @@ exports.onRideUpdated = functions.firestore
         if (driverData.isFakeDriver && driverData.autoAcceptRides) {
           continue;
         }
-        if (driverData.isOnline === true && driverData.hasActiveRide !== true) {
-          await driverRef.set(
-            { operationalStatus: "rideOffered" },
-            { merge: true },
-          );
+        if (!driverEligibleForRideOffer(driverData, after)) {
+          continue;
         }
-        await sendToToken(
-          driverData.fcmToken,
-          "New ride request",
-          `${after.pickupLabel} → ${after.destinationLabel}`,
-          { rideId, type: "ride_matched" },
-          "driver_ride_request",
-          { dataOnly: true },
+        await driverRef.set(
+          { operationalStatus: "rideOffered" },
+          { merge: true },
+        );
+        await sendDriverRideOffer(
+          offeredDriverId,
+          driverData,
+          rideId,
+          after,
         );
       }
     }
@@ -456,15 +556,8 @@ exports.onRideUpdated = functions.firestore
           acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
           notifyCustomer: true,
         });
-      } else {
-        await sendToToken(
-          driverData.fcmToken,
-          "New ride request",
-          `${after.pickupLabel} → ${after.destinationLabel}`,
-          { rideId, type: "ride_matched" },
-          "driver_ride_request",
-          { dataOnly: true },
-        );
+      } else if (driverEligibleForRideOffer(driverData, after)) {
+        await sendDriverRideOffer(after.driverId, driverData, rideId, after);
       }
     }
 
@@ -1985,6 +2078,7 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
           {
             registrationBonusGrantedAt: admin.firestore.FieldValue.serverTimestamp(),
             registrationBonusIqd,
+            walletWelcomeLockedIqd: admin.firestore.FieldValue.increment(registrationBonusIqd),
           },
           { merge: true },
         );
@@ -3271,7 +3365,12 @@ async function getWalletConfig() {
     minWithdrawalIqd: Math.max(1000, Number(data.minWithdrawalIqd) || 5000),
     maxWithdrawalIqd: Math.max(0, Number(data.maxWithdrawalIqd) || 0),
     withdrawalsEnabled: data.withdrawalsEnabled !== false,
-    registrationBonusIqd: Math.max(0, Math.trunc(Number(data.registrationBonusIqd) || 0)),
+    registrationBonusIqd: Math.max(
+      0,
+      Math.trunc(
+        data.registrationBonusIqd == null ? 5000 : Number(data.registrationBonusIqd) || 0,
+      ),
+    ),
     companySuperQiNumber: String(data.companySuperQiNumber || ""),
     companySuperQiName: String(data.companySuperQiName || "Hello Tuk-Tuk"),
     managerWhatsappNumber: String(data.managerWhatsappNumber || ""),
@@ -3383,7 +3482,8 @@ async function applyWalletDelta({
     if (!driverSnap.exists) {
       throw new functions.https.HttpsError("not-found", "Driver not found.");
     }
-    const current = Number(driverSnap.data().walletBalanceIqd) || 0;
+    const driverData = driverSnap.data() || {};
+    const current = Number(driverData.walletBalanceIqd) || 0;
     const next = current + amountIqd;
     if (next < 0) {
       throw new functions.https.HttpsError(
@@ -3391,16 +3491,25 @@ async function applyWalletDelta({
         "Insufficient wallet balance.",
       );
     }
+    let welcomeLocked = Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0));
+    if (amountIqd < 0) {
+      const debit = -amountIqd;
+      welcomeLocked = Math.max(0, welcomeLocked - debit);
+    }
     const walletStatus = deriveWalletStatus(
       next,
       config.minBalanceIqd,
       config.lowBalanceWarningIqd,
     );
-    tx.update(driverRef, {
+    const driverPatch = {
       walletBalanceIqd: next,
       walletStatus,
       walletUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    });
+    };
+    if (welcomeLocked !== Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0))) {
+      driverPatch.walletWelcomeLockedIqd = welcomeLocked;
+    }
+    tx.update(driverRef, driverPatch);
     tx.set(ledgerRef, {
       driverId,
       type,
@@ -3817,6 +3926,16 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
   }
   const driver = driverDoc.data() || {};
   const balance = Number(driver.walletBalanceIqd) || 0;
+  const welcomeLocked = Math.max(0, Math.trunc(Number(driver.walletWelcomeLockedIqd) || 0));
+  const withdrawable = Math.max(0, balance - welcomeLocked);
+  if (amountIqd > withdrawable) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      welcomeLocked > 0
+        ? `Only ${withdrawable} IQD can be withdrawn. Welcome credit (${welcomeLocked} IQD) is for commission only.`
+        : "Insufficient wallet balance.",
+    );
+  }
   if (balance < amountIqd) {
     throw new functions.https.HttpsError(
       "failed-precondition",

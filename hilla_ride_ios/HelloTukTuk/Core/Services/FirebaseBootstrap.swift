@@ -21,6 +21,12 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         }
         UNUserNotificationCenter.current().delegate = PushNotificationService.shared
         application.registerForRemoteNotifications()
+        if let userInfo = launchOptions?[.remoteNotification] as? [AnyHashable: Any] {
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 600_000_000)
+                RideAlertService.shared.openRideRequest(userInfo: userInfo)
+            }
+        }
         return true
     }
 
