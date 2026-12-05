@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/utils/native_mobile_platform.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
-import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/features/customer/widgets/saved_places_bar.dart';
@@ -73,26 +72,15 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 40,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: BoxDecoration(
-                        color: AppBrandAssets.brandBorder,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                    ),
-                  ),
                   Text(
-                    l10n.confirmRideTitle,
+                    isArabic ? 'اطلب رحلتك' : 'Request your ride',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppBrandAssets.brandNavy,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      color: const Color(0xFF1F2937),
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   _AndroidRegionFields(
                     districtId: districtId,
                     subDistrictId: subDistrictId,
@@ -100,61 +88,57 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                     onDistrictChanged: onDistrictChanged,
                     onSubDistrictChanged: onSubDistrictChanged,
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   _AndroidLocationBlock(
                     label: l10n.pickup,
                     value: pickupLoading
                         ? l10n.locatingCurrentPosition
                         : pickupLabel,
-                    hint: l10n.searchPickupHint,
+                    hint: isArabic
+                        ? 'اكتب موقع الانطلاق (مكان، شارع، معلم...)'
+                        : 'Type a pickup (place, street, landmark...)',
                     loading: pickupLoading,
                     filled: hasPickup,
-                    markerColor: const Color(0xFF22C55E),
+                    markerColor: const Color(0xFF1F8A70),
                     onSearch: pickupLoading ? null : onOpenPickupSearch,
-                    onPinOnMap: pickupLoading ? null : onPinPickup,
-                    pinLabel: l10n.pinOnMap,
+                    onMarkerTap: pickupLoading ? null : onPinPickup,
+                    linkIcon: Icons.my_location_outlined,
+                    linkLabel: isArabic
+                        ? 'تحديد من موقعي الحالي'
+                        : 'Use my current location',
+                    onLink: pickupLoading ? null : onUseCurrentLocation,
                   ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: TextButton.icon(
-                      onPressed:
-                          pickupLoading ? null : onUseCurrentLocation,
-                      icon: const Icon(Icons.my_location, size: 18),
-                      label: Text(l10n.useMyLocationButton),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppBrandAssets.brandTealDark,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                      ),
-                    ),
-                  ),
+                  const SizedBox(height: 10),
                   _AndroidLocationBlock(
                     label: l10n.destination,
                     value: destinationLabel,
-                    hint: l10n.searchDestinationHint,
+                    hint: isArabic
+                        ? 'اكتب الوجهة (مكان، شارع، معلم...)'
+                        : 'Type a destination (place, street, landmark...)',
                     loading: false,
                     filled: hasDestination,
-                    markerColor: const Color(0xFFEF4444),
+                    markerColor: const Color(0xFFE11D48),
                     onSearch: onOpenDestinationSearch,
-                    onPinOnMap: onPinDestination,
-                    pinLabel: l10n.pinOnMap,
+                    linkIcon: Icons.map_outlined,
+                    linkLabel: isArabic ? 'تحديد من الخريطة' : 'Choose on the map',
+                    onLink: onPinDestination,
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   SavedPlacesBar(
                     compact: true,
                     onPlaceSelected: onSavedPlaceSelected,
                   ),
                   if (onBookRide != null) ...[
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 12),
                     FilledButton(
                       onPressed:
                           canBook && !bookRideLoading ? onBookRide : null,
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppBrandAssets.brandTeal,
+                        backgroundColor: const Color(0xFF0E6B56),
                         disabledBackgroundColor:
-                            AppBrandAssets.brandTeal.withValues(alpha: 0.45),
+                            const Color(0xFF0E6B56).withValues(alpha: 0.4),
                         foregroundColor: Colors.white,
-                        minimumSize: const Size.fromHeight(54),
+                        minimumSize: const Size.fromHeight(56),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(28),
                         ),
@@ -168,12 +152,19 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                                 color: Colors.white,
                               ),
                             )
-                          : Text(
-                              l10n.bookRideConfirmButton,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 16,
-                              ),
+                          : Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Text(
+                                  l10n.bookRideConfirmButton,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 18,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Icon(Icons.electric_rickshaw_outlined, size: 22),
+                              ],
                             ),
                     ),
                   ],
@@ -196,8 +187,10 @@ class _AndroidLocationBlock extends StatelessWidget {
     required this.filled,
     required this.markerColor,
     required this.onSearch,
-    required this.onPinOnMap,
-    required this.pinLabel,
+    required this.linkIcon,
+    required this.linkLabel,
+    required this.onLink,
+    this.onMarkerTap,
   });
 
   final String label;
@@ -207,100 +200,84 @@ class _AndroidLocationBlock extends StatelessWidget {
   final bool filled;
   final Color markerColor;
   final VoidCallback? onSearch;
-  final VoidCallback? onPinOnMap;
-  final String pinLabel;
+  final IconData linkIcon;
+  final String linkLabel;
+  final VoidCallback? onLink;
+  final VoidCallback? onMarkerTap;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final trimmed = value?.trim();
     final display = (trimmed != null && trimmed.isNotEmpty) ? trimmed : hint;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        InkWell(
-          onTap: onSearch,
-          borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        label,
-                        style: theme.textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: AppBrandAssets.brandNavy,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        display,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: filled
-                              ? AppBrandAssets.brandNavy
-                              : AppBrandAssets.brandMuted,
-                          fontWeight:
-                              filled ? FontWeight.w600 : FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
+        Row(
+          children: [
+            InkWell(
+              onTap: onMarkerTap,
+              child: Icon(Icons.location_on, size: 18, color: markerColor),
+            ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                label,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF1F2937),
+                  fontSize: 15,
                 ),
-                const SizedBox(width: 10),
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: markerColor, width: 6),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          child: InkWell(
+            onTap: onSearch,
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFE5E7EB)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      loading ? display : display,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(
+                        color: filled
+                            ? const Color(0xFF1F2937)
+                            : const Color(0xFF9CA3AF),
+                        fontWeight: filled ? FontWeight.w600 : FontWeight.w500,
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  const Icon(Icons.search, color: Color(0xFF9CA3AF)),
+                ],
+              ),
             ),
           ),
         ),
-        const SizedBox(height: 6),
-        InkWell(
-          onTap: onPinOnMap,
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Container(
-                  width: 28,
-                  height: 28,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F8F6),
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: AppBrandAssets.brandTeal.withValues(alpha: 0.35),
-                    ),
-                  ),
-                  child: const Icon(
-                    Icons.add,
-                    size: 16,
-                    color: AppBrandAssets.brandTealDark,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  pinLabel,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppBrandAssets.brandTealDark,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            onPressed: onLink,
+            icon: Icon(linkIcon, size: 18),
+            label: Text(linkLabel),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFF0E6B56),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              visualDensity: VisualDensity.compact,
             ),
           ),
         ),
@@ -408,10 +385,11 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
         ? widget.subDistrictId
         : null;
 
-    return Column(
+    return Row(
       children: [
-        _SelectRow(
-          label: l10n.yourCityLabel,
+        Expanded(
+          child: _SelectCard(
+          label: l10n.governorateLabel,
           value: provinceValue,
           hint: l10n.governorateLabel,
           items: provinces
@@ -426,9 +404,11 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
               )
               .toList(),
           onChanged: provinces.length > 1 ? _onProvinceChanged : null,
+          ),
         ),
-        const SizedBox(height: 10),
-        _SelectRow(
+        const SizedBox(width: 8),
+        Expanded(
+          child: _SelectCard(
           label: l10n.districtLabel,
           value: districtValue,
           hint: l10n.districtLabel,
@@ -444,9 +424,11 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
               )
               .toList(),
           onChanged: widget.onDistrictChanged,
+          ),
         ),
-        const SizedBox(height: 10),
-        _SelectRow(
+        const SizedBox(width: 8),
+        Expanded(
+          child: _SelectCard(
           label: l10n.areaLabel,
           value: subValue,
           hint: l10n.selectSubDistrictHint,
@@ -462,14 +444,15 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
               )
               .toList(),
           onChanged: widget.onSubDistrictChanged,
+          ),
         ),
       ],
     );
   }
 }
 
-class _SelectRow extends StatelessWidget {
-  const _SelectRow({
+class _SelectCard extends StatelessWidget {
+  const _SelectCard({
     required this.label,
     required this.value,
     required this.hint,
@@ -485,48 +468,60 @@ class _SelectRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
       decoration: BoxDecoration(
-        color: const Color(0xFFF7F9FB),
+        color: const Color(0xFFF4FBFA),
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFD7EFE8)),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Icon(
-            Icons.location_on_outlined,
-            size: 18,
-            color: AppBrandAssets.brandTeal,
-          ),
-          const SizedBox(width: 6),
-          Text(
-            label,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppBrandAssets.brandMuted,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                isExpanded: true,
-                value: value,
-                hint: Text(
-                  hint,
+          Row(
+            children: [
+              const Icon(Icons.location_on, size: 14, color: Color(0xFF1F8A70)),
+              const SizedBox(width: 2),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppBrandAssets.brandMuted,
+                  style: const TextStyle(
+                    color: Color(0xFF6B7280),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                icon: const Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  color: AppBrandAssets.brandTeal,
-                ),
-                items: items,
-                onChanged: onChanged,
               ),
+            ],
+          ),
+          DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              isExpanded: true,
+              isDense: true,
+              value: value,
+              hint: Text(
+                hint,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF9CA3AF),
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
+              icon: const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                color: Color(0xFF1F8A70),
+                size: 18,
+              ),
+              style: const TextStyle(
+                color: Color(0xFF1F2937),
+                fontWeight: FontWeight.w800,
+                fontSize: 13,
+              ),
+              items: items,
+              onChanged: onChanged,
             ),
           ),
         ],

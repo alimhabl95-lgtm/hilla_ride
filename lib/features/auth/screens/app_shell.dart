@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
+import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -703,6 +704,16 @@ class MobileFloatingChrome extends StatelessWidget {
                     ),
                     const SizedBox(height: 8),
                     if (role == UserRole.customer)
+                      item(
+                        icon: Icons.language,
+                        label: isAr ? 'English' : 'العربية',
+                        onTap: () {
+                          context.read<LocaleProvider>().setLocale(
+                                isAr ? const Locale('en') : const Locale('ar'),
+                              );
+                        },
+                      ),
+                    if (role == UserRole.customer)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: CustomerCurrentRideMenuTile(customerId: uid),
@@ -870,19 +881,59 @@ class MobileFloatingChrome extends StatelessWidget {
       );
     }
 
-    final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
-    if (role == UserRole.customer && isAndroid) {
-      return Directionality(
-        textDirection: TextDirection.ltr,
+    if (role == UserRole.customer) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Row(
           children: [
-            AppCircleIconButton(
+            IconButton(
               tooltip: isAr ? 'القائمة' : 'Menu',
-              icon: Icons.menu,
               onPressed: openCustomerMenu,
+              icon: const Icon(Icons.menu, color: Color(0xFF1F2937), size: 28),
             ),
-            const Spacer(),
-            languageButton(),
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          isAr ? 'هلو تكتك' : 'Hello Tuk-Tuk',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w900,
+                            fontSize: 18,
+                            color: Color(0xFF111827),
+                            height: 1.1,
+                          ),
+                        ),
+                        Text(
+                          isAr ? 'Hello Tuk-Tuk' : 'هلو تكتك',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: Color(0xFF6B7280),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Image.asset(
+                    AppBrandAssets.logo,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.contain,
+                  ),
+                ],
+              ),
+            ),
+            const _CustomerAlertButton(),
           ],
         ),
       );
@@ -948,6 +999,52 @@ class MobileFloatingChrome extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CustomerAlertButton extends StatelessWidget {
+  const _CustomerAlertButton();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final service = context.read<AppState>().announcementService;
+    return StreamBuilder<List<Announcement>>(
+      stream: service.watchAnnouncements('customers'),
+      builder: (context, announcementSnapshot) {
+        final items = announcementSnapshot.data ?? const <Announcement>[];
+        return StreamBuilder<Set<String>>(
+          stream: service.watchReadIds(),
+          builder: (context, readSnapshot) {
+            final unread = service.unreadCount(
+              items,
+              readSnapshot.data ?? const {},
+            );
+            return IconButton(
+              tooltip: l10n.announcementsTitle,
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        const AnnouncementsScreen(audience: 'customers'),
+                  ),
+                );
+              },
+              icon: Badge(
+                isLabelVisible: unread > 0,
+                backgroundColor: const Color(0xFFE11D48),
+                smallSize: 8,
+                child: const Icon(
+                  Icons.notifications_none_rounded,
+                  color: Color(0xFF1F2937),
+                  size: 28,
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }

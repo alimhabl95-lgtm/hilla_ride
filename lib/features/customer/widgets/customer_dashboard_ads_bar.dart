@@ -238,11 +238,7 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
     final appState = context.read<AppState>();
     final service = appState.announcementService;
 
-    return Material(
-      color: Colors.transparent,
-      child: SafeArea(
-        bottom: false,
-        child: StreamBuilder<AppUser?>(
+    return StreamBuilder<AppUser?>(
           stream: appState.authService.watchCurrentProfile(),
           builder: (context, userSnap) {
             final user = userSnap.data;
@@ -291,7 +287,7 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                       child: Column(
                         children: [
                           SizedBox(
-                            height: 210,
+                            height: 118,
                             child: PageView.builder(
                               controller: _pageController,
                               itemCount: slides.length,
@@ -336,9 +332,7 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
               },
             );
           },
-        ),
-      ),
-    );
+        );
   }
 }
 
@@ -355,123 +349,154 @@ class _OfferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = slide.hasProgress
-        ? (slide.toward / slide.target).clamp(0.0, 1.0)
-        : 0.0;
-    final count = '${slide.toward} / ${slide.target}';
-    final track = Color.lerp(theme.background, Colors.white, 0.35) ?? theme.accent;
     final image = theme.imageUrl.trim();
+    final gold = slide.title.trim().isNotEmpty ? slide.title.trim() : slide.body.trim();
+    final detail = slide.title.trim().isNotEmpty &&
+            slide.body.trim().isNotEmpty &&
+            slide.body.trim() != gold
+        ? slide.body.trim()
+        : '';
+    final end = Color.lerp(theme.background, const Color(0xFF06382C), 0.28) ??
+        theme.background;
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.symmetric(horizontal: 4),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+      margin: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
-        color: theme.background,
-        borderRadius: BorderRadius.circular(22),
+        gradient: LinearGradient(
+          begin: Alignment.centerRight,
+          end: Alignment.centerLeft,
+          colors: [theme.background, end],
+        ),
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: [
+          BoxShadow(
+            color: theme.background.withValues(alpha: 0.28),
+            blurRadius: 12,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
-      child: Column(
+      child: Row(
+        textDirection: TextDirection.ltr,
         children: [
-          Row(
-            textDirection: TextDirection.ltr,
-            children: [
-              Expanded(
-                child: Text(
-                  theme.brand(isAr),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: theme.text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white, width: 1.4),
+                    ),
+                    child: Text(
+                      theme.brand(isAr),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 8),
+                  Text(
+                    gold,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: theme.accent,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      height: 1.2,
+                    ),
+                  ),
+                  if (detail.isNotEmpty || slide.hasProgress) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      slide.hasProgress
+                          ? (slide.earned
+                              ? (isAr ? 'مكافأتك جاهزة' : 'Reward ready')
+                              : (isAr
+                                  ? 'باقيلك ${slide.remaining} مشوار · ${slide.toward}/${slide.target}'
+                                  : '${slide.remaining} rides left · ${slide.toward}/${slide.target}'))
+                          : detail,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.text.withValues(alpha: 0.92),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              if (image.isNotEmpty)
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    image,
-                    width: 36,
-                    height: 36,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        Icon(Icons.card_giftcard, color: theme.accent, size: 28),
-                  ),
-                )
-              else
-                Icon(Icons.card_giftcard, color: theme.accent, size: 28),
-            ],
+            ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            slide.title,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: theme.accent,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              height: 1.2,
-            ),
+          _RewardArtwork(imageUrl: image, accent: theme.accent),
+          const SizedBox(width: 4),
+        ],
+      ),
+    );
+  }
+}
+
+class _RewardArtwork extends StatelessWidget {
+  const _RewardArtwork({required this.imageUrl, required this.accent});
+
+  final String imageUrl;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    if (imageUrl.isNotEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: Image.network(
+            imageUrl,
+            width: 78,
+            height: 78,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => _GiftArt(accent: accent),
           ),
-          if (slide.body.trim().isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              slide.body,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: theme.text,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                height: 1.3,
-              ),
-            ),
-          ],
-          const Spacer(),
-          if (slide.hasProgress) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(99),
-              child: Directionality(
-                textDirection: TextDirection.rtl,
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 8,
-                  backgroundColor: track,
-                  color: theme.accent,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              textDirection: TextDirection.ltr,
-              children: [
-                Text(
-                  slide.earned
-                      ? (isAr ? 'مكافأتك جاهزة' : 'Reward ready')
-                      : (isAr
-                          ? 'باقيلك ${slide.remaining} مشوار'
-                          : '${slide.remaining} rides left'),
-                  style: TextStyle(
-                    color: theme.text,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const Spacer(),
-                Text(
-                  count,
-                  style: TextStyle(
-                    color: theme.text,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ],
+        ),
+      );
+    }
+    return _GiftArt(accent: accent);
+  }
+}
+
+class _GiftArt extends StatelessWidget {
+  const _GiftArt({required this.accent});
+
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 92,
+      height: 108,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            top: 14,
+            right: 10,
+            child: Icon(Icons.auto_awesome, color: accent, size: 16),
+          ),
+          Positioned(
+            top: 28,
+            left: 8,
+            child: Icon(Icons.auto_awesome, color: accent.withValues(alpha: 0.85), size: 12),
+          ),
+          Icon(Icons.card_giftcard_rounded, size: 62, color: accent),
         ],
       ),
     );

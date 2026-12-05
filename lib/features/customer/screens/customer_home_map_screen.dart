@@ -23,7 +23,7 @@ import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
-import 'package:hilla_ride/features/customer/widgets/android_customer_booking_sheet.dart';
+import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/features/customer/widgets/ride_search_panel.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as ll;
@@ -681,10 +681,21 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
         ? l10n.locatingCurrentPosition
         : _pickup?.label;
     final markers = _buildMarkers();
-    final useMobileBookingSheet = AndroidCustomerBookingSheet.isSupported;
 
     return Scaffold(
-      body: Stack(
+      backgroundColor: const Color(0xFFF7F8F6),
+      body: Column(
+        children: [
+          const SafeArea(
+            bottom: false,
+            child: MobileFloatingChrome(role: UserRole.customer),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: CustomerDashboardAdsBar(),
+          ),
+          Expanded(
+            child: Stack(
         children: [
           GoogleMapView(
             initialPosition: mapCenter,
@@ -706,23 +717,6 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
               }
             },
           ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: SafeArea(
-              bottom: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  0,
-                ),
-                child: MobileFloatingChrome(role: UserRole.customer),
-              ),
-            ),
-          ),
           if (widget.activeRideId != null && widget.onOpenCurrentRide != null)
             Positioned(
               top: 0,
@@ -733,7 +727,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(
                     AppSpacing.lg,
-                    56,
+                    8,
                     AppSpacing.lg,
                     0,
                   ),
@@ -774,10 +768,9 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
                 ),
               ),
             ),
-          if (!useMobileBookingSheet)
-            Positioned(
-              right: AppSpacing.lg,
-              bottom: 340,
+          Positioned(
+              left: 12,
+              top: 12,
               child: SafeArea(
                 top: false,
                 child: Material(
@@ -851,6 +844,9 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
+        ],
             ),
           ),
         ],
