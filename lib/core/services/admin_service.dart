@@ -181,7 +181,8 @@ class AdminService {
       if (expiresAt != null) 'expiresAt': Timestamp.fromDate(expiresAt),
       if (imageUrl != null && imageUrl.trim().isNotEmpty)
         'imageUrl': imageUrl.trim(),
-      if (iconKey != null && iconKey.isNotEmpty) 'iconKey': iconKey,
+      'iconKey': (iconKey != null && iconKey.isNotEmpty) ? iconKey : 'directions_car',
+      'showAsBanner': false,
     });
     return doc.id;
   }
@@ -220,11 +221,9 @@ class AdminService {
     } else {
       payload['imageUrl'] = imageUrl.trim();
     }
-    if (iconKey == null || iconKey.isEmpty) {
-      payload['iconKey'] = FieldValue.delete();
-    } else {
-      payload['iconKey'] = iconKey;
-    }
+    payload['iconKey'] =
+        (iconKey != null && iconKey.isNotEmpty) ? iconKey : 'directions_car';
+    payload['showAsBanner'] = false;
     await _firestore.collection('announcements').doc(id).update(payload);
   }
 
@@ -259,6 +258,7 @@ class AdminService {
     required String title,
     required String body,
     required bool isActive,
+    String iconKey = 'local_offer',
     DateTime? startsAt,
     DateTime? expiresAt,
   }) async {
@@ -269,6 +269,8 @@ class AdminService {
       'title': title.trim(),
       'body': body.trim(),
       'showAsBanner': true,
+      'showOnDriverDashboard': false,
+      'iconKey': iconKey,
       'isActive': isActive,
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
@@ -283,6 +285,7 @@ class AdminService {
     required String title,
     required String body,
     required bool isActive,
+    String? iconKey,
     DateTime? startsAt,
     DateTime? expiresAt,
     bool clearStartsAt = false,
@@ -294,7 +297,11 @@ class AdminService {
       'isActive': isActive,
       'audience': 'customers',
       'showAsBanner': true,
+      'showOnDriverDashboard': false,
     };
+    if (iconKey != null && iconKey.isNotEmpty) {
+      payload['iconKey'] = iconKey;
+    }
     if (clearStartsAt) {
       payload['startsAt'] = FieldValue.delete();
     } else if (startsAt != null) {

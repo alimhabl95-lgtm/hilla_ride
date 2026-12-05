@@ -375,6 +375,13 @@ service cloud.firestore {
       allow write: if isManager() || hasPermission('appSettings');
     }
 
+    match /config/homeBanners {
+      allow read: if signedIn();
+      allow write: if isManager()
+        || hasPermission('notifications')
+        || hasPermission('appSettings');
+    }
+
     match /walletLedger/{entryId} {
       allow read: if signedIn()
         && (
@@ -659,7 +666,7 @@ service cloud.firestore {
 
         || (
 
-          resource.data.audience in ['customers', 'allCustomers']
+          resource.data.audience in ['customers', 'allCustomers', 'customer']
 
           && userDoc().role == 'customer'
 
@@ -667,7 +674,7 @@ service cloud.firestore {
 
         || (
 
-          resource.data.audience in ['drivers', 'allDrivers', 'province', 'district', 'subDistrict']
+          resource.data.audience in ['drivers', 'allDrivers', 'driver', 'province', 'district', 'subDistrict']
 
           && exists(/databases/$(database)/documents/drivers/$(request.auth.uid))
 

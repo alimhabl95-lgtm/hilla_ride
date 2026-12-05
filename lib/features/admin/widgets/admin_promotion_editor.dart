@@ -40,6 +40,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
   late bool _replaceActive;
   late String _commissionMode;
   late String _targetMode;
+  late String _audienceSegment;
   late bool _autoApplyNew;
   late bool _notify;
   late bool _homeAdEnabled;
@@ -79,6 +80,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     _ctl('minRating', p?.eligibility.minRating);
     _ctl('budget', p?.budgetIqd);
     _ctl('maxBeneficiaries', p?.maxBeneficiaries);
+    _ctl('firstRegistered', p?.firstRegisteredCount);
     _ctl('maxRewardsPerUser', p?.maxRewardsPerUser ?? 1);
     _ctl('targets', p?.targetEntries.join('\n'));
     final ad = p?.homeAd;
@@ -92,6 +94,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     _replaceActive = c['replaceActivePromo'] == true;
     _commissionMode = '${c['mode'] ?? 'trips'}';
     _targetMode = p?.targetMode ?? 'all_eligible';
+    _audienceSegment = p?.audienceSegment ?? 'all';
     _autoApplyNew = p?.autoApplyNew ?? false;
     _notify = p?.notify ?? true;
     _homeAdEnabled = ad?.enabled ?? true;
@@ -204,6 +207,10 @@ class _PromotionEditorState extends State<_PromotionEditor> {
       'autoApplyNew': _autoApplyNew,
       'budgetIqd': _t('budget').isEmpty ? null : _intOf('budget'),
       'maxBeneficiaries': _t('maxBeneficiaries').isEmpty ? null : _intOf('maxBeneficiaries'),
+      'audienceSegment': isDriver ? 'all' : _audienceSegment,
+      'firstRegisteredCount': !isDriver && _audienceSegment == 'first_registered'
+          ? _intOf('firstRegistered')
+          : null,
       'maxRewardsPerUser': _intOf('maxRewardsPerUser') ?? 1,
       'notify': _notify,
       'homeAd': {
@@ -301,7 +308,7 @@ class _PromotionEditorState extends State<_PromotionEditor> {
                       _number('budget', isAr ? 'الميزانية (د.ع) — فارغ = بلا حد' : 'Budget (IQD) — empty = no limit',
                           validator: _optionalNonNegative),
                       _number('maxBeneficiaries',
-                          isAr ? 'أقصى عدد مستفيدين — فارغ = بلا حد' : 'Max beneficiaries — empty = no limit',
+                          isAr ? 'لأول كم زبون/سائق؟ (100 أو 200) — فارغ = بلا حد' : 'First N customers/drivers (100 or 200) — empty = no limit',
                           validator: _optionalNonNegative),
                     ]),
                     if (type.isRideBased)
@@ -608,6 +615,31 @@ class _PromotionEditorState extends State<_PromotionEditor> {
   List<Widget> _eligibilityFields() {
     final districts = ServiceAreaCatalog.instance.districtsForAdminFilters;
     return [
+      if (!isDriver) ...[
+        DropdownButtonFormField<String>(
+          initialValue: _audienceSegment,
+          decoration: InputDecoration(
+            labelText: isAr ? 'من يمكنه الحصول على العرض' : 'Who can earn this',
+          ),
+          items: [
+            DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل الزبائن' : 'All customers')),
+            DropdownMenuItem(value: 'existing', child: Text(isAr ? 'الزبائن الحاليون' : 'Existing customers')),
+            DropdownMenuItem(value: 'new', child: Text(isAr ? 'الزبائن الجدد' : 'New customers')),
+            DropdownMenuItem(
+              value: 'first_registered',
+              child: Text(isAr ? 'أول عدد من المسجّلين' : 'First registered customers'),
+            ),
+          ],
+          onChanged: (v) => setState(() => _audienceSegment = v ?? 'all'),
+        ),
+        if (_audienceSegment == 'first_registered')
+          _number(
+            'firstRegistered',
+            isAr ? 'أول كم زبون مسجّل؟ مثال 200' : 'First how many registered customers? e.g. 200',
+            validator: _requiredPositive,
+          ),
+        const SizedBox(height: 8),
+      ],
       _row([
         _number('minRides', isAr ? 'أقل عدد مشاوير مكتملة سابقة' : 'Min. completed rides before',
             validator: _optionalNonNegative),

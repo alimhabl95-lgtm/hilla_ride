@@ -93,12 +93,27 @@ class AdminHubShell extends StatelessWidget {
                     child: ListView(
                       padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                       children: [
-                        for (var i = 0; i < pages.length; i++)
+                        for (var i = 0; i < pages.length; i++) ...[
+                          if (pages[i].groupLabel != null &&
+                              (i == 0 || pages[i].groupLabel != pages[i - 1].groupLabel))
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 14, 8, 6),
+                              child: Text(
+                                pages[i].groupLabel!,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                  color: Color(0xFF9CA3AF),
+                                ),
+                              ),
+                            ),
                           _SubNavTile(
                             label: pages[i].label,
                             selected: i == selectedIndex,
                             onTap: () => onSelected(i),
                           ),
+                        ],
                       ],
                     ),
                   ),

@@ -14,7 +14,9 @@ import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 class AdminWalletPanel extends StatefulWidget {
-  const AdminWalletPanel({super.key});
+  const AdminWalletPanel({super.key, this.initialTab = 0});
+
+  final int initialTab;
 
   @override
   State<AdminWalletPanel> createState() => _AdminWalletPanelState();
@@ -28,7 +30,11 @@ class _AdminWalletPanelState extends State<AdminWalletPanel>
   @override
   void initState() {
     super.initState();
-    _tabs = TabController(length: 4, vsync: this);
+    _tabs = TabController(
+      length: 4,
+      vsync: this,
+      initialIndex: widget.initialTab.clamp(0, 3),
+    );
   }
 
   @override
@@ -886,8 +892,8 @@ class _WalletSettingsTabState extends State<_WalletSettingsTab> {
                     ? 'مكافأة تسجيل السائق (د.ع)'
                     : 'Driver registration bonus (IQD)',
                 helperText: widget.isAr
-                    ? 'يُضاف تلقائياً للمحفظة عند الموافقة. 0 = معطّل'
-                    : 'Auto-credited to wallet on approve. 0 = disabled',
+                    ? 'يُضاف تلقائياً للمحفظة عند الموافقة (مثلاً 5000 د.ع). للعمل والعمولة فقط — غير قابل للسحب. 0 = معطّل'
+                    : 'Auto-credited on driver approve (e.g. 5000 IQD). For rides/commission only — not withdrawable. 0 = disabled',
               ),
             ),
             const SizedBox(height: 12),

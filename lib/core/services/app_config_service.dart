@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
@@ -58,6 +60,58 @@ class AppConfigService {
   }
 
   Stream<List<Announcement>> watchActiveBanners(String audience) {
+    final aliases = switch (audience) {
+      'customers' || 'customer' || 'allCustomers' => const [
+          'customers',
+          'customer',
+          'allCustomers',
+        ],
+      'drivers' || 'driver' || 'allDrivers' => const [
+          'drivers',
+          'driver',
+          'allDrivers',
+        ],
+      _ => [audience],
+    };
+    if (aliases.length == 1) {
+      return _watchAudience(aliases.first);
+    }
+    return Stream<List<Announcement>>.multi((controller) {
+      final latest = <String, List<Announcement>>{
+        for (final a in aliases) a: const [],
+      };
+      final subs = <StreamSubscription>[];
+      void emit() {
+        final merged = <String, Announcement>{};
+        for (final items in latest.values) {
+          for (final item in items) {
+            merged[item.id] = item;
+          }
+        }
+        final list = merged.values.toList()
+          ..sort((a, b) {
+            final aTime = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bTime = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return bTime.compareTo(aTime);
+          });
+        controller.add(list.take(5).toList());
+      }
+
+      for (final a in aliases) {
+        subs.add(_watchAudience(a).listen((items) {
+          latest[a] = items;
+          emit();
+        }, onError: controller.addError));
+      }
+      controller.onCancel = () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      };
+    });
+  }
+
+  Stream<List<Announcement>> _watchAudience(String audience) {
     return _firestore
         .collection('announcements')
         .where('audience', isEqualTo: audience)
@@ -75,9 +129,6 @@ class AppConfigService {
         return bTime.compareTo(aTime);
       });
 
-      final bannerItems =
-          items.where((item) => item.showAsBanner).take(5).toList();
-      if (bannerItems.isNotEmpty) return bannerItems;
       return items.take(5).toList();
     });
   }

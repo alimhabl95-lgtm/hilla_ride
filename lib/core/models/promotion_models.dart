@@ -211,6 +211,8 @@ class Promotion {
     this.autoApplyNew = false,
     this.budgetIqd,
     this.maxBeneficiaries,
+    this.audienceSegment = 'all',
+    this.firstRegisteredCount,
     this.maxRewardsPerUser = 1,
     this.notify = true,
     this.budgetExhausted = false,
@@ -235,6 +237,8 @@ class Promotion {
   final bool autoApplyNew;
   final int? budgetIqd;
   final int? maxBeneficiaries;
+  final String audienceSegment;
+  final int? firstRegisteredCount;
   final int maxRewardsPerUser;
   final bool notify;
   final bool budgetExhausted;
@@ -277,6 +281,8 @@ class Promotion {
       autoApplyNew: m['autoApplyNew'] == true,
       budgetIqd: _optInt(m['budgetIqd']),
       maxBeneficiaries: _optInt(m['maxBeneficiaries']),
+      audienceSegment: '${m['audienceSegment'] ?? 'all'}',
+      firstRegisteredCount: _optInt(m['firstRegisteredCount']),
       maxRewardsPerUser: _optInt(m['maxRewardsPerUser']) ?? 1,
       notify: m['notify'] != false,
       budgetExhausted: m['budgetExhausted'] == true,

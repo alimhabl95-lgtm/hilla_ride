@@ -24,7 +24,7 @@ extension AdminHubIdX on AdminHubId {
       case AdminHubId.finance:
         return isAr ? 'المال والعروض' : 'Money & offers';
       case AdminHubId.business:
-        return isAr ? 'الأعمال والأسعار' : 'Business & pricing';
+        return isAr ? 'الأعمال' : 'Business';
       case AdminHubId.inbox:
         return isAr ? 'الرسائل والدعم' : 'Messages & support';
       case AdminHubId.system:
@@ -71,12 +71,15 @@ class AdminHubPage {
     required this.build,
     this.pageId,
     this.canOpen,
+    this.groupLabel,
   });
 
   final String permission;
   /// Stable id when several pages share the same permission.
   final String? pageId;
   final String label;
+  /// Optional sub-nav section header (e.g. instant ads vs wallet).
+  final String? groupLabel;
   final AdminHubPageBuilder build;
   final bool Function(AppUser user)? canOpen;
 

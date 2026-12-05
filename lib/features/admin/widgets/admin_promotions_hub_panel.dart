@@ -28,9 +28,14 @@ void _snack(BuildContext context, String text) {
 /// Rewards & Promotions: one place for customer and driver promotions,
 /// payouts, spending and fraud protection.
 class AdminPromotionsHubPanel extends StatefulWidget {
-  const AdminPromotionsHubPanel({super.key, required this.adminUser});
+  const AdminPromotionsHubPanel({
+    super.key,
+    required this.adminUser,
+    this.focusAudience,
+  });
 
   final AppUser adminUser;
+  final PromotionAudience? focusAudience;
 
   static bool canOpen(AppUser user) => _customerAccess(user) || _driverAccess(user);
 
@@ -56,13 +61,13 @@ class _AdminPromotionsHubPanelState extends State<AdminPromotionsHubPanel> {
     final customer = AdminPromotionsHubPanel._customerAccess(u);
     final driver = AdminPromotionsHubPanel._driverAccess(u);
     final tabs = <(String, Widget)>[
-      (isAr ? 'نظرة عامة' : 'Overview', _OverviewTab(service: _service, isAr: isAr)),
       if (customer)
-        (isAr ? 'عروض الزبائن' : 'Customer promotions',
+        (isAr ? 'زبائن — بالمشاوير' : 'Customers — rides',
             _PromotionListTab(service: _service, isAr: isAr, audience: PromotionAudience.customer)),
       if (driver)
-        (isAr ? 'عروض السائقين' : 'Driver promotions',
+        (isAr ? 'سائقون — بالمشاوير' : 'Drivers — rides',
             _PromotionListTab(service: _service, isAr: isAr, audience: PromotionAudience.driver)),
+      (isAr ? 'نظرة عامة' : 'Overview', _OverviewTab(service: _service, isAr: isAr)),
       if (customer)
         (isAr ? 'الدفعات النقدية' : 'Cash payouts', _PayoutsTab(service: _service, isAr: isAr)),
       (isAr ? 'الحماية من الاحتيال' : 'Fraud protection', _FraudTab(service: _service, isAr: isAr)),
@@ -72,8 +77,22 @@ class _AdminPromotionsHubPanelState extends State<AdminPromotionsHubPanel> {
         (isAr ? 'حملات السائقين المتقدمة' : 'Advanced driver campaigns', const AdminRewardsPanel()),
     ];
 
+    var start = 0;
+    final focus = widget.focusAudience;
+    if (focus != null) {
+      for (var i = 0; i < tabs.length; i++) {
+        final child = tabs[i].$2;
+        if (child is _PromotionListTab && child.audience == focus) {
+          start = i;
+          break;
+        }
+      }
+    }
+
     return DefaultTabController(
+      key: ValueKey('promo-hub-$start-${tabs.length}'),
       length: tabs.length,
+      initialIndex: start,
       child: ColoredBox(
         color: AdminChrome.contentBg,
         child: Column(

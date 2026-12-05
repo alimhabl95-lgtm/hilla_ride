@@ -26,68 +26,58 @@ class AnnouncementService {
             ));
   }
 
-  static bool _isDriverAudience(String audience) {
-    switch (audience.trim().toLowerCase()) {
-      case 'drivers':
-      case 'alldrivers':
-      case 'driver':
-      case 'all':
-        return true;
-      default:
-        return false;
-    }
-  }
-
-  static bool _showOnDriverDashboardCard(Announcement item) {
-    return item.showOnDriverDashboard || item.showAsBanner;
-  }
-
-  static bool _isCustomerAudience(String audience) {
-    switch (audience.trim().toLowerCase()) {
-      case 'customers':
-      case 'allcustomers':
-      case 'customer':
-      case 'all':
-        return true;
-      default:
-        return false;
-    }
-  }
-
-  /// Live customer home ads bar (Android). Management discounts / notices.
+  /// Live customer home ads. Queries each audience so Firestore rules can allow reads.
   Stream<List<Announcement>> watchCustomerDashboardAnnouncements() {
-    return _firestore.collection('announcements').limit(80).snapshots().map(
-      (snapshot) {
-        final now = DateTime.now();
-        final items = snapshot.docs
-            .map((doc) => Announcement.fromMap(doc.id, doc.data()))
-            .where(
-              (item) =>
-                  _isCustomerAudience(item.audience) && item.isLiveAt(now),
-            )
-            .toList();
-        return _sortNewestFirst(items);
-      },
-    );
+    return _watchMergedAudiences(const ['customers', 'customer', 'allCustomers']);
   }
 
-  /// Live driver-dashboard carousel (Android). Includes dashboard + banner flags.
+  /// Live driver home ads.
   Stream<List<Announcement>> watchDriverDashboardAnnouncements() {
-    return _firestore.collection('announcements').limit(80).snapshots().map(
-      (snapshot) {
+    return _watchMergedAudiences(const ['drivers', 'driver', 'allDrivers']);
+  }
+
+  Stream<List<Announcement>> _watchMergedAudiences(List<String> audiences) {
+    return Stream<List<Announcement>>.multi((controller) {
+      final latest = <String, List<Announcement>>{
+        for (final a in audiences) a: const [],
+      };
+      final subs = <StreamSubscription>[];
+      void emit() {
         final now = DateTime.now();
-        final items = snapshot.docs
-            .map((doc) => Announcement.fromMap(doc.id, doc.data()))
-            .where(
-              (item) =>
-                  _isDriverAudience(item.audience) &&
-                  _showOnDriverDashboardCard(item) &&
-                  item.isLiveAt(now),
-            )
-            .toList();
-        return _sortNewestFirst(items);
-      },
-    );
+        final merged = <String, Announcement>{};
+        for (final items in latest.values) {
+          for (final item in items) {
+            if (!item.isLiveAt(now) || item.title.trim().isEmpty) continue;
+            merged[item.id] = item;
+          }
+        }
+        controller.add(_sortNewestFirst(merged.values.toList()));
+      }
+
+      for (final audience in audiences) {
+        subs.add(
+          _firestore
+              .collection('announcements')
+              .where('audience', isEqualTo: audience)
+              .limit(40)
+              .snapshots()
+              .listen(
+            (snapshot) {
+              latest[audience] = snapshot.docs
+                  .map((doc) => Announcement.fromMap(doc.id, doc.data()))
+                  .toList();
+              emit();
+            },
+            onError: controller.addError,
+          ),
+        );
+      }
+      controller.onCancel = () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      };
+    });
   }
 
   List<Announcement> _sortNewestFirst(List<Announcement> items) {

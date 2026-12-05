@@ -119,14 +119,21 @@ class _AdminControlCenterPanelState extends State<AdminControlCenterPanel> {
           () => go(AdminHubId.finance, pageId: 'promotions'),
         ),
       if (_can(AdminPermissions.notifications))
-        _Shortcut(isAr ? 'إرسال إشعار أو إعلان' : 'Send notification or ad',
+        _Shortcut(
+          isAr ? 'إعلان زبائن — الرئيسية' : 'Customer home ad',
+          () => go(AdminHubId.finance, pageId: 'home_ads_customers'),
+        ),
+      if (_can(AdminPermissions.notifications))
+        _Shortcut(
+          isAr ? 'عرض خاص للسائقين' : 'Driver home offer',
+          () => go(AdminHubId.finance, pageId: 'home_ads_drivers'),
+        ),
+      if (_can(AdminPermissions.notifications))
+        _Shortcut(isAr ? 'إشعار دفع (Push)' : 'Push notification',
             () => go(AdminHubId.inbox, permission: AdminPermissions.notifications)),
-      if (_can(AdminPermissions.pricing))
-        _Shortcut(isAr ? 'تسعير المشاوير' : 'Ride pricing',
-            () => go(AdminHubId.business, permission: AdminPermissions.pricing)),
       if (_can(AdminPermissions.serviceAreas))
         _Shortcut(isAr ? 'مناطق الخدمة' : 'Service areas',
-            () => go(AdminHubId.business, permission: AdminPermissions.serviceAreas)),
+            () => go(AdminHubId.system, permission: AdminPermissions.serviceAreas)),
       if (_can(AdminPermissions.supportInbox))
         _Shortcut(isAr ? 'صندوق الدعم' : 'Support inbox',
             () => go(AdminHubId.inbox, permission: AdminPermissions.supportInbox)),

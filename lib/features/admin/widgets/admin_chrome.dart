@@ -5,12 +5,18 @@ import 'package:hilla_ride/core/constants/brand_assets.dart';
 class AdminChrome {
   AdminChrome._();
 
-  static const Color sidebarBg = Color(0xFF0F172A);
-  static const Color sidebarItem = Color(0xFF1E293B);
-  static const Color sidebarText = Color(0xFFCBD5E1);
-  static const Color sidebarMuted = Color(0xFF94A3B8);
-  static const Color contentBg = Color(0xFFF5F7FA);
-  static const Color cardBorder = Color(0xFFE5E7EB);
+  static const Color sidebarBg = Color(0xFF101828);
+  static const Color sidebarAccent = Color(0xFFF2C14B);
+  static const Color sidebarItem = Color(0xFF1D2939);
+  static const Color sidebarText = Color(0xFFF8FAFC);
+  static const Color sidebarMuted = Color(0xFF98A2B3);
+  static const Color contentBg = Color(0xFFF2F4F7);
+  static const Color cardBorder = Color(0xFFE4E7EC);
+  static const LinearGradient sidebarGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [Color(0xFF0B1220), Color(0xFF1D2939)],
+  );
   static const Color danger = Color(0xFFDC2626);
   static const Color success = Color(0xFF16A34A);
   static const Color warning = Color(0xFFF59E0B);

@@ -101,6 +101,21 @@ class _AdminNotificationsCenterPanelState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Container(
+          margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF7ED),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFDBA74)),
+          ),
+          child: Text(
+            isAr
+                ? 'تنبيهات الآيفون خارج التطبيق تحتاج مفتاح Apple Push ‏(.p8) في Firebase → Cloud Messaging للتطبيق com.hillaride.hillaRide وفريق XAZ6V7UTYT. بدون هذا المفتاح لا يصل الإشعار والشاشة مقفلة.'
+                : 'iPhone alerts outside the app need the Apple push key (.p8) in Firebase → Cloud Messaging for com.hillaride.hillaRide, team XAZ6V7UTYT. Without that key the phone stays silent when the app is closed.',
+            style: const TextStyle(height: 1.35),
+          ),
+        ),
         Card(
           margin: const EdgeInsets.all(12),
           child: Padding(

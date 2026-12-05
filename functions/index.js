@@ -109,6 +109,7 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
                 alert: { title, body },
                 sound: isBroadcast ? "default" : `${soundName}.wav`,
                 badge: 1,
+                ...(isDriverAlert ? { "interruption-level": "time-sensitive" } : {}),
               },
         },
       },
@@ -120,9 +121,14 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
         channelId,
         sound: androidSound,
         defaultSound: isBroadcast,
-        defaultVibrateTimings: isDriverAlert,
+        defaultVibrateTimings: false,
+        vibrateTimingsMillis: isDriverAlert
+          ? [0, 400, 120, 400, 120, 400, 120, 600]
+          : [0, 250, 120, 250],
         priority: "max",
-        visibility: "PUBLIC",
+        visibility: "public",
+        ticker: title,
+        clickAction: "FLUTTER_NOTIFICATION_CLICK",
         ...(collapseKey ? { tag: collapseKey } : {}),
       };
     }

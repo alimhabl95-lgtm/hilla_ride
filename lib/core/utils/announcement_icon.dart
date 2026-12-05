@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 IconData announcementIconData(String? iconKey) {
-  switch (iconKey) {
+  switch ((iconKey ?? '').trim()) {
     case 'local_offer':
       return Icons.local_offer_outlined;
     case 'emoji_events':
@@ -14,8 +14,13 @@ IconData announcementIconData(String? iconKey) {
       return Icons.info_outline;
     case 'directions_car':
       return Icons.directions_car_outlined;
+    case 'account_balance_wallet':
+      return Icons.account_balance_wallet_outlined;
+    case 'celebration':
+      return Icons.celebration_outlined;
     case 'campaign':
-    default:
       return Icons.campaign_outlined;
+    default:
+      return Icons.local_offer_outlined;
   }
 }

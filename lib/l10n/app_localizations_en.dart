@@ -30,10 +30,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteAccount => 'Delete account';
 
   @override
-  String get deleteAccountMessage => 'This permanently deletes your account, profile, and ride history. You can register again later with the same phone number.';
+  String get deleteAccountMessage =>
+      'This permanently deletes your account, profile, and ride history. You can register again later with the same phone number.';
 
   @override
-  String get deleteAccountMessageIos => 'This permanently deletes your account, profile, ride history, and messages. Driver wallet and payment records are kept only as long as the law requires. See the Privacy Policy for details. You can register again later with the same phone number.';
+  String get deleteAccountMessageIos =>
+      'This permanently deletes your account, profile, ride history, and messages. Driver wallet and payment records are kept only as long as the law requires. See the Privacy Policy for details. You can register again later with the same phone number.';
 
   @override
   String get deleteAccountConfirm => 'Delete permanently';
@@ -129,7 +131,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchFieldHint => 'Search or type English (hospital, market)';
 
   @override
-  String get searchTapPlaceHint => 'Tap a place in the list, or pick a category below';
+  String get searchTapPlaceHint =>
+      'Tap a place in the list, or pick a category below';
 
   @override
   String placesInHillaCount(int count) {
@@ -149,7 +152,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverFound => 'Driver on the way';
 
   @override
-  String get noDriversAvailable => 'No drivers available right now. Try again later.';
+  String get noDriversAvailable =>
+      'No drivers available right now. Try again later.';
 
   @override
   String get liveDriverLocation => 'Live driver location';
@@ -173,7 +177,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pendingApprovalTitle => 'Waiting for manager approval';
 
   @override
-  String get pendingApprovalBody => 'Your account will be activated after a manager reviews your information.';
+  String get pendingApprovalBody =>
+      'Your account will be activated after a manager reviews your information.';
 
   @override
   String get rejectedTitle => 'Registration rejected';
@@ -194,7 +199,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rejectRide => 'Reject ride';
 
   @override
-  String get activeRideExists => 'You already have an active ride. Finish or cancel it before booking another.';
+  String get activeRideExists =>
+      'You already have an active ride. Finish or cancel it before booking another.';
 
   @override
   String get managerTitle => 'Driver approvals';
@@ -212,16 +218,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverRejectedSuccess => 'Driver rejected';
 
   @override
-  String get driverApprovalFailed => 'Could not update driver status. Try again.';
+  String get driverApprovalFailed =>
+      'Could not update driver status. Try again.';
 
   @override
   String get rejectDriverConfirmTitle => 'Reject this driver?';
 
   @override
-  String get rejectDriverConfirmBody => 'The driver will see a rejection message in the app.';
+  String get rejectDriverConfirmBody =>
+      'The driver will see a rejection message in the app.';
 
   @override
-  String get rejectedDriverHint => 'If this was a mistake, ask the manager to approve your account again from the admin panel.';
+  String get rejectedDriverHint =>
+      'If this was a mistake, ask the manager to approve your account again from the admin panel.';
 
   @override
   String get noPendingDrivers => 'No pending driver applications';
@@ -230,10 +239,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noDriversYet => 'No drivers registered yet.';
 
   @override
-  String get pendingDriversLoadError => 'Could not load drivers. Publish Firestore rules from firestore.rules in Firebase Console → Firestore → Rules, then click Publish. Also confirm you are logged in as manager.';
+  String get pendingDriversLoadError =>
+      'Could not load drivers. Publish Firestore rules from firestore.rules in Firebase Console → Firestore → Rules, then click Publish. Also confirm you are logged in as manager.';
 
   @override
-  String get checkAllDriversTab => 'Tip: open the All Drivers tab to see every registered driver.';
+  String get checkAllDriversTab =>
+      'Tip: open the All Drivers tab to see every registered driver.';
 
   @override
   String get unnamedDriver => 'Driver (name not saved)';
@@ -245,7 +256,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeToDestination => 'Pickup to destination';
 
   @override
-  String get firebaseSetupRequired => 'Firebase is not configured yet. Run: flutterfire configure';
+  String get firebaseSetupRequired =>
+      'Firebase is not configured yet. Run: flutterfire configure';
 
   @override
   String get currentLocation => 'Current location';
@@ -352,7 +364,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cashCollected => 'Cash collected';
 
   @override
-  String get waitingCustomerCashConfirm => 'Waiting for customer cash confirmation';
+  String get waitingCustomerCashConfirm =>
+      'Waiting for customer cash confirmation';
 
   @override
   String get payCash => 'I paid cash';
@@ -367,7 +380,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rideCompleted => 'Ride completed';
 
   @override
-  String get modeChooserSubtitle => 'Choose how you want to use Hello Tuk-Tuk today';
+  String get modeChooserSubtitle =>
+      'Choose how you want to use Hello Tuk-Tuk today';
 
   @override
   String get takeRide => 'Take a ride';
@@ -379,34 +393,42 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driveAndEarn => 'Enter or register as driver';
 
   @override
-  String get driveAndEarnDesc => 'Create your driver account and start accepting rides';
+  String get driveAndEarnDesc =>
+      'Create your driver account and start accepting rides';
 
   @override
-  String get accountAlreadyOpenElsewhere => 'This account is already open on another phone. Log out there first, then try again.';
+  String get accountAlreadyOpenElsewhere =>
+      'This account is already open on another phone. Log out there first, then try again.';
 
   @override
-  String get accountLoggedInElsewhere => 'You were signed out because this account opened on another phone.';
+  String get accountLoggedInElsewhere =>
+      'You were signed out because this account opened on another phone.';
 
   @override
   String get switchMode => 'Switch mode';
 
   @override
-  String get phoneLoginModeHint => 'Sign in with your phone to continue registration';
+  String get phoneLoginModeHint =>
+      'Sign in with your phone to continue registration';
 
   @override
-  String get managerAccessDenied => 'This admin panel is only for manager accounts.';
+  String get managerAccessDenied =>
+      'This admin panel is only for manager accounts.';
 
   @override
-  String get phoneNumberInvalid => 'Enter a valid Iraqi phone number (9 digits after +964).';
+  String get phoneNumberInvalid =>
+      'Enter a valid Iraqi phone number (9 digits after +964).';
 
   @override
   String get phoneHintExample => '7901234567';
 
   @override
-  String get phoneVerificationFailed => 'Phone verification failed. Check Firebase setup and try again.';
+  String get phoneVerificationFailed =>
+      'Phone verification failed. Check Firebase setup and try again.';
 
   @override
-  String get webPhoneLoginHint => 'On web, phone login needs Firebase configured and reCAPTCHA. For testing, use an Android phone or emulator.';
+  String get webPhoneLoginHint =>
+      'On web, phone login needs Firebase configured and reCAPTCHA. For testing, use an Android phone or emulator.';
 
   @override
   String get loginTitle => 'Log in';
@@ -436,13 +458,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get signupSuccessTitle => 'Account created successfully';
 
   @override
-  String get signupSuccessMessage => 'Your account is ready. Log in with your phone number and password.';
+  String get signupSuccessMessage =>
+      'Your account is ready. Log in with your phone number and password.';
 
   @override
   String get driverSignupSuccessTitle => 'Thank you!';
 
   @override
-  String get driverSignupSuccessMessage => 'Your registration is complete. Please wait for the manager to approve your account before you can start working.';
+  String get driverSignupSuccessMessage =>
+      'Your registration is complete. Please wait for the manager to approve your account before you can start working.';
 
   @override
   String get passwordResetFailed => 'Could not reset password. Try again.';
@@ -484,7 +508,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resetFailed => 'Could not send reset link.';
 
   @override
-  String get forgotPasswordHint => 'Enter your phone or email to reset your password.';
+  String get forgotPasswordHint =>
+      'Enter your phone or email to reset your password.';
 
   @override
   String get sendResetLink => 'Send reset link';
@@ -499,16 +524,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bookNowButton => 'Book now';
 
   @override
-  String get bookRideFailed => 'Could not complete booking. Check your connection and try again.';
+  String get bookRideFailed =>
+      'Could not complete booking. Check your connection and try again.';
 
   @override
   String get currentRideTitle => 'Current ride';
 
   @override
-  String get pickupDestinationRequired => 'Choose pickup and destination first.';
+  String get pickupDestinationRequired =>
+      'Choose pickup and destination first.';
 
   @override
-  String get pickupDestinationMustDiffer => 'Pickup and destination must be different places (at least 100 m apart).';
+  String get pickupDestinationMustDiffer =>
+      'Pickup and destination must be different places (at least 100 m apart).';
 
   @override
   String get governorateLabel => 'Governorate';
@@ -523,7 +551,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get selectSubDistrictHint => 'Select sub-district';
 
   @override
-  String get selectSubDistrictRequired => 'Please select your district and area (sub-district) first.';
+  String get selectSubDistrictRequired =>
+      'Please select your district and area (sub-district) first.';
 
   @override
   String get fixedCustomerDistrictLabel => 'Al-Hashimiya District';
@@ -538,7 +567,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get findingDriverTitle => 'Finding driver';
 
   @override
-  String get findingDriverSubtitle => 'Notifying online drivers in your city. First to accept gets the ride.';
+  String get findingDriverSubtitle =>
+      'Notifying online drivers in your city. First to accept gets the ride.';
 
   @override
   String get driverAssignedTitle => 'Driver assigned';
@@ -569,40 +599,50 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get searchOutsideRegion => 'This location is outside the selected area.';
+  String get searchOutsideRegion =>
+      'This location is outside the selected area.';
 
   @override
-  String get googleMapsKeyRequired => 'Add your Google Maps API key to enable online search.';
+  String get googleMapsKeyRequired =>
+      'Add your Google Maps API key to enable online search.';
 
   @override
-  String get placesApiDenied => 'Online place search is limited. Results below use OpenStreetMap for this area.';
+  String get placesApiDenied =>
+      'Online place search is limited. Results below use OpenStreetMap for this area.';
 
   @override
   String get locatingCurrentPosition => 'Getting your location…';
 
   @override
-  String get searchUsingOpenStreetMap => 'Showing places from OpenStreetMap in this area.';
+  String get searchUsingOpenStreetMap =>
+      'Showing places from OpenStreetMap in this area.';
 
   @override
-  String get locationServiceDisabled => 'Turn on location (GPS) in your phone settings.';
+  String get locationServiceDisabled =>
+      'Turn on location (GPS) in your phone settings.';
 
   @override
-  String get locationPermissionDenied => 'Location permission is required. Allow it in app settings.';
+  String get locationPermissionDenied =>
+      'Location permission is required. Allow it in app settings.';
 
   @override
-  String get locationFetchFailed => 'Could not get GPS location. Tap the location icon to try again.';
+  String get locationFetchFailed =>
+      'Could not get GPS location. Tap the location icon to try again.';
 
   @override
-  String get authEmailPasswordDisabled => 'Enable Email/Password in Firebase Console: Authentication → Sign-in method → Email/Password → Enable.';
+  String get authEmailPasswordDisabled =>
+      'Enable Email/Password in Firebase Console: Authentication → Sign-in method → Email/Password → Enable.';
 
   @override
-  String get authEmailAlreadyInUse => 'This phone number is already registered. Try logging in instead.';
+  String get authEmailAlreadyInUse =>
+      'This phone number is already registered. Try logging in instead.';
 
   @override
   String get restoreProfileTitle => 'Restore your account';
 
   @override
-  String get restoreProfileMessage => 'Your login is still active but your profile data was removed from the server. Enter your name below to restore access.';
+  String get restoreProfileMessage =>
+      'Your login is still active but your profile data was removed from the server. Enter your name below to restore access.';
 
   @override
   String restoreProfileRoleHint(String role) {
@@ -616,19 +656,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get useDifferentAccount => 'Use a different account';
 
   @override
-  String get assistantProfileMissingHint => 'Assistant accounts must be recreated by the manager from the admin panel.';
+  String get assistantProfileMissingHint =>
+      'Assistant accounts must be recreated by the manager from the admin panel.';
 
   @override
-  String get authTooManyRequests => 'Too many attempts. Wait a few minutes and try again.';
+  String get authTooManyRequests =>
+      'Too many attempts. Wait a few minutes and try again.';
 
   @override
-  String get authNetworkError => 'Network error. Check your internet connection and try again.';
+  String get authNetworkError =>
+      'Network error. Check your internet connection and try again.';
 
   @override
-  String get dragMapToSelectPin => 'Drag the map to move the pin to your location.';
+  String get dragMapToSelectPin =>
+      'Drag the map to move the pin to your location.';
 
   @override
-  String get pinStreetNameRequired => 'Could not read the street name. Move the pin slightly and try again.';
+  String get pinStreetNameRequired =>
+      'Could not read the street name. Move the pin slightly and try again.';
 
   @override
   String get outOfServiceZone => 'Out of Service Zone';
@@ -637,7 +682,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get calculatingFare => 'Calculating fare…';
 
   @override
-  String get fareCalculationFailed => 'Could not calculate the fare. Check your connection and try again.';
+  String get fareCalculationFailed =>
+      'Could not calculate the fare. Check your connection and try again.';
 
   @override
   String get retry => 'Retry';
@@ -657,7 +703,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pricingRulesTitle => 'Pricing rules';
 
   @override
-  String get pricingRulesHint => 'Fares use Google Maps driving distance. Rides above the maximum distance are blocked.';
+  String get pricingRulesHint =>
+      'Fares use Google Maps driving distance. Rides above the maximum distance are blocked.';
 
   @override
   String get maxDistanceKmLabel => 'Maximum distance';
@@ -681,16 +728,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pricingSaved => 'Pricing rules saved.';
 
   @override
-  String get pricingSaveFailed => 'Could not save pricing rules. Check the values and try again.';
+  String get pricingSaveFailed =>
+      'Could not save pricing rules. Check the values and try again.';
 
   @override
-  String get pricingSavePermissionDenied => 'Save blocked by Firebase. Deploy the latest firestore.rules and Cloud Functions (savePricingConfig), then confirm your account role in the users collection is manager or assistant with pricing permission.';
+  String get pricingSavePermissionDenied =>
+      'Save blocked by Firebase. Deploy the latest firestore.rules and Cloud Functions (savePricingConfig), then confirm your account role in the users collection is manager or assistant with pricing permission.';
 
   @override
-  String get pricingInvalidValues => 'Check all distance and price fields use valid numbers.';
+  String get pricingInvalidValues =>
+      'Check all distance and price fields use valid numbers.';
 
   @override
-  String get estimatedDistanceNote => 'Approximate distance — exact route could not be loaded.';
+  String get estimatedDistanceNote =>
+      'Approximate distance — exact route could not be loaded.';
 
   @override
   String get noRideHistory => 'No ride history yet.';
@@ -717,7 +768,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get stopRecording => 'Stop & send';
 
   @override
-  String get voiceMessageTooShort => 'Hold the mic a little longer, then tap stop.';
+  String get voiceMessageTooShort =>
+      'Hold the mic a little longer, then tap stop.';
 
   @override
   String get recordingVoice => 'Recording…';
@@ -726,31 +778,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get voiceMessageLabel => 'Voice message';
 
   @override
-  String get microphonePermissionRequired => 'Microphone permission is required for voice messages.';
+  String get microphonePermissionRequired =>
+      'Microphone permission is required for voice messages.';
 
   @override
-  String get voiceMessageSendFailed => 'Could not send voice message. Try again.';
+  String get voiceMessageSendFailed =>
+      'Could not send voice message. Try again.';
 
   @override
   String get voiceMessagePlaybackFailed => 'Could not play voice message.';
 
   @override
-  String get messageSendFailed => 'Could not send message. Check your connection and try again.';
+  String get messageSendFailed =>
+      'Could not send message. Check your connection and try again.';
 
   @override
   String get chatLoadFailed => 'Could not load chat messages.';
 
   @override
-  String get microphonePermissionWebHint => 'Allow microphone access in your browser settings, then try again.';
+  String get microphonePermissionWebHint =>
+      'Allow microphone access in your browser settings, then try again.';
 
   @override
   String get driverWorkDistrictLabel => 'Work city';
 
   @override
-  String get driverWorkDistrictHint => 'Assign this driver to a city. They receive ride requests only in that city. First driver to accept gets the ride.';
+  String get driverWorkDistrictHint =>
+      'Assign this driver to a city. They receive ride requests only in that city. First driver to accept gets the ride.';
 
   @override
-  String get driverWorkDistrictRequired => 'Manager must assign a work city before this driver can receive rides.';
+  String get driverWorkDistrictRequired =>
+      'Manager must assign a work city before this driver can receive rides.';
 
   @override
   String get driverWorkDistrictSaved => 'Driver work city updated.';
@@ -759,7 +817,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveDriverWorkDistrict => 'Save work city';
 
   @override
-  String get noDriversInDistrict => 'No drivers are online in this area right now. We will keep searching.';
+  String get noDriversInDistrict =>
+      'No drivers are online in this area right now. We will keep searching.';
 
   @override
   String get openChat => 'Chat';
@@ -822,7 +881,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionSettingsTitle => 'Platform commission';
 
   @override
-  String get commissionSettingsHint => 'Set the percentage the platform keeps from each completed ride fare. This applies to all drivers.';
+  String get commissionSettingsHint =>
+      'Set the percentage the platform keeps from each completed ride fare. This applies to all drivers.';
 
   @override
   String get platformPercentLabel => 'Commission percentage';
@@ -834,7 +894,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commissionSaved => 'Commission settings saved.';
 
   @override
-  String get commissionSaveFailed => 'Could not save commission. Enter a value between 0 and 100.';
+  String get commissionSaveFailed =>
+      'Could not save commission. Enter a value between 0 and 100.';
 
   @override
   String get totalPlatformProfit => 'Total platform profit';
@@ -881,13 +942,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get receivedProfitsSuccess => 'Profit received. Outstanding balance reset.';
+  String get receivedProfitsSuccess =>
+      'Profit received. Outstanding balance reset.';
 
   @override
   String get driverBonusesTab => 'Bonuses';
 
   @override
-  String get driverBonusesHint => 'Grant bonuses to drivers and mark them as paid when you pay out.';
+  String get driverBonusesHint =>
+      'Grant bonuses to drivers and mark them as paid when you pay out.';
 
   @override
   String get grantBonusQuickTitle => 'Grant bonus to driver';
@@ -965,13 +1028,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverTermsTitle => 'Terms to work with Hello Tuk-Tuk';
 
   @override
-  String get driverTermsBody => 'You agree to follow app rules, provide safe rides, collect cash fares honestly, and accept that the manager may review your documents and block your account for repeated cancellations or violations.';
+  String get driverTermsBody =>
+      'You agree to follow app rules, provide safe rides, collect cash fares honestly, and accept that the manager may review your documents and block your account for repeated cancellations or violations.';
 
   @override
   String get acceptDriverTerms => 'I accept the terms to work with this app';
 
   @override
-  String get registrationFieldsRequired => 'Please fill in all required fields.';
+  String get registrationFieldsRequired =>
+      'Please fill in all required fields.';
 
   @override
   String get vehiclePlateOptional => 'Plate number';
@@ -980,19 +1045,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get licenseNumberOptional => 'License number (optional)';
 
   @override
-  String get registrationPhotosRequired => 'Please upload your ID photo and your personal photo.';
+  String get registrationPhotosRequired =>
+      'Please upload your ID photo and your personal photo.';
 
   @override
-  String get registrationTermsRequired => 'You must accept the terms before submitting.';
+  String get registrationTermsRequired =>
+      'You must accept the terms before submitting.';
 
   @override
-  String get registrationSubmitFailed => 'Could not submit registration. Check your connection and try again.';
+  String get registrationSubmitFailed =>
+      'Could not submit registration. Check your connection and try again.';
 
   @override
-  String get photoPickFailed => 'Could not load the photo. Allow camera or gallery permission and try again.';
+  String get photoPickFailed =>
+      'Could not load the photo. Allow camera or gallery permission and try again.';
 
   @override
-  String get registrationStorageRulesHint => 'Photo upload blocked by Firebase. Open Firebase Console → Storage → Rules, paste storage.rules from the project, then Publish.';
+  String get registrationStorageRulesHint =>
+      'Photo upload blocked by Firebase. Open Firebase Console → Storage → Rules, paste storage.rules from the project, then Publish.';
 
   @override
   String get customersTab => 'Customers';
@@ -1013,13 +1083,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get removeDriverConfirmTitle => 'Delete this driver account?';
 
   @override
-  String get removeDriverConfirmMessage => 'This permanently deletes their login and profile. They can register again with the same phone number as a new account.';
+  String get removeDriverConfirmMessage =>
+      'This permanently deletes their login and profile. They can register again with the same phone number as a new account.';
 
   @override
   String get driverRemoved => 'Driver account deleted successfully.';
 
   @override
-  String get removeDriverFailed => 'Could not delete driver account. Try again.';
+  String get removeDriverFailed =>
+      'Could not delete driver account. Try again.';
 
   @override
   String get deleteCustomer => 'Delete account';
@@ -1028,16 +1100,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get removeCustomerConfirmTitle => 'Delete this customer account?';
 
   @override
-  String get removeCustomerConfirmMessage => 'This permanently deletes their login and profile. They can register again with the same phone number as a new account.';
+  String get removeCustomerConfirmMessage =>
+      'This permanently deletes their login and profile. They can register again with the same phone number as a new account.';
 
   @override
   String get customerRemoved => 'Customer account deleted.';
 
   @override
-  String get removeCustomerFailed => 'Could not delete customer account. Try again.';
+  String get removeCustomerFailed =>
+      'Could not delete customer account. Try again.';
 
   @override
-  String get accountReleasedSignupHint => 'This phone was reset by the manager. Use Forgot Password to set a new password, then log in to create your profile again.';
+  String get accountReleasedSignupHint =>
+      'This phone was reset by the manager. Use Forgot Password to set a new password, then log in to create your profile again.';
 
   @override
   String get blockedLabel => 'Blocked';
@@ -1046,10 +1121,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get accountBlockedTitle => 'Account blocked';
 
   @override
-  String get driverBlockedBody => 'Your driver account has been blocked by management. Contact support if you think this is a mistake.';
+  String get driverBlockedBody =>
+      'Your driver account has been blocked by management. Contact support if you think this is a mistake.';
 
   @override
-  String get customerBlockedBody => 'Your account has been blocked by management because of repeated ride cancellations or other violations. Contact support for help.';
+  String get customerBlockedBody =>
+      'Your account has been blocked by management because of repeated ride cancellations or other violations. Contact support for help.';
 
   @override
   String get cancelledRidesCount => 'Cancelled rides';
@@ -1134,7 +1211,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get tripHistoryHint => 'Your completed and cancelled trips with date and time.';
+  String get tripHistoryHint =>
+      'Your completed and cancelled trips with date and time.';
 
   @override
   String totalTripsCount(int count) {
@@ -1190,7 +1268,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantsTab => 'Assistants';
 
   @override
-  String get assistantsTabHint => 'Create dashboard accounts for your team with limited permissions.';
+  String get assistantsTabHint =>
+      'Create dashboard accounts for your team with limited permissions.';
 
   @override
   String get createAssistantTitle => 'New assistant account';
@@ -1202,7 +1281,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantPermissionsTitle => 'Allowed activities';
 
   @override
-  String get assistantFormInvalid => 'Enter name, a valid email, and password (6+ characters).';
+  String get assistantFormInvalid =>
+      'Enter name, a valid email, and password (6+ characters).';
 
   @override
   String get assistantCreated => 'Assistant account created.';
@@ -1220,10 +1300,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editAssistantPermissions => 'Edit permissions';
 
   @override
-  String get assistantLoginHint => 'Use the email and password your manager gave you.';
+  String get assistantLoginHint =>
+      'Use the email and password your manager gave you.';
 
   @override
-  String get assistantNoPermissions => 'Your account has no dashboard permissions. Contact the manager.';
+  String get assistantNoPermissions =>
+      'Your account has no dashboard permissions. Contact the manager.';
 
   @override
   String get emailLabel => 'Email';
@@ -1247,10 +1329,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistantRegisterButton => 'Register as assistant';
 
   @override
-  String get assistantRegisterHint => 'Create your assistant account with your name, email, and password. A manager will review and approve it before you can sign in.';
+  String get assistantRegisterHint =>
+      'Create your assistant account with your name, email, and password. A manager will review and approve it before you can sign in.';
 
   @override
-  String get assistantPendingApprovalMessage => 'Your account is waiting for manager approval. You will be able to sign in once a manager approves it.';
+  String get assistantPendingApprovalMessage =>
+      'Your account is waiting for manager approval. You will be able to sign in once a manager approves it.';
 
   @override
   String get pendingAssistantsTitle => 'Pending approvals';
@@ -1345,7 +1429,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get supportContactSaved => 'Support contact saved.';
 
   @override
-  String get pricingUsingDefaultsHint => 'Showing default prices for this city. Edit the values below and click Save to store them in Firebase.';
+  String get pricingUsingDefaultsHint =>
+      'Showing default prices for this city. Edit the values below and click Save to store them in Firebase.';
 
   @override
   String pricingForCity(String city) {
@@ -1361,13 +1446,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get pricingSubDistrictFallbackHint => 'If no sub-district prices are saved, the district default prices are used for rides.';
+  String get pricingSubDistrictFallbackHint =>
+      'If no sub-district prices are saved, the district default prices are used for rides.';
 
   @override
   String get promoCodesTab => 'Promo codes';
 
   @override
-  String get promoCodesHint => 'New customers automatically receive the FREE3 code when auto-assign is enabled.';
+  String get promoCodesHint =>
+      'New customers automatically receive the FREE3 code when auto-assign is enabled.';
 
   @override
   String get promoCodeLabel => 'Promo code';
@@ -1379,13 +1466,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get promoEnabledLabel => 'Promo enabled';
 
   @override
-  String get promoEnabledHint => 'Turn off to stop discounts without deleting the code.';
+  String get promoEnabledHint =>
+      'Turn off to stop discounts without deleting the code.';
 
   @override
   String get promoAutoAssignLabel => 'Auto-assign on signup';
 
   @override
-  String get promoAutoAssignHint => 'Give this code to every new customer account.';
+  String get promoAutoAssignHint =>
+      'Give this code to every new customer account.';
 
   @override
   String get promoDiscountPercentLabel => 'Discount percent';
@@ -1441,7 +1530,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get resetMonthlyCounter => 'Reset monthly counter';
 
   @override
-  String get resetMonthlyConfirm => 'Reset all driver ride counts for the new month? This clears the current winner.';
+  String get resetMonthlyConfirm =>
+      'Reset all driver ride counts for the new month? This clears the current winner.';
 
   @override
   String get leaderboardWinnerMarked => 'Winner marked.';
@@ -1519,7 +1609,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get rideDriverCompensationHint => 'The customer paid less because of the promo. Pay the driver this amount so they are not shortchanged.';
+  String get rideDriverCompensationHint =>
+      'The customer paid less because of the promo. Pay the driver this amount so they are not shortchanged.';
 
   @override
   String ridePromoUsedCompact(String code, String amount) {
@@ -1535,13 +1626,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fakeDriversTitle => 'Test drivers';
 
   @override
-  String get fakeDriversHint => 'Create a fake driver for testing. When you activate them, they go online in Hilla and automatically accept matched rides.';
+  String get fakeDriversHint =>
+      'Create a fake driver for testing. When you activate them, they go online in Hilla and automatically accept matched rides.';
 
   @override
   String get createFakeDriver => 'Create test driver';
 
   @override
-  String get fakeDriverCreated => 'Test driver created. Tap Activate to go online.';
+  String get fakeDriverCreated =>
+      'Test driver created. Tap Activate to go online.';
 
   @override
   String get fakeDriverBadge => 'Test';
@@ -1553,7 +1646,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deactivateFakeDriver => 'Deactivate';
 
   @override
-  String get fakeDriverActivated => 'Test driver is online and will auto-accept rides.';
+  String get fakeDriverActivated =>
+      'Test driver is online and will auto-accept rides.';
 
   @override
   String get fakeDriverDeactivated => 'Test driver is offline.';
@@ -1577,7 +1671,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get placeRemovedFromSaved => 'Removed from saved places.';
 
   @override
-  String get savedPlacesEmptyHint => 'Search for a place and tap Save to keep it here.';
+  String get savedPlacesEmptyHint =>
+      'Search for a place and tap Save to keep it here.';
 
   @override
   String get savePlaceShort => 'Save';
@@ -1586,7 +1681,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get savedPlaceShort => 'Saved';
 
   @override
-  String get savePlaceHint => 'Tap Save on any result to add it to your saved places.';
+  String get savePlaceHint =>
+      'Tap Save on any result to add it to your saved places.';
 
   @override
   String get broadcastToDrivers => 'Message all drivers';
@@ -1595,10 +1691,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get broadcastToCustomers => 'Message all customers';
 
   @override
-  String get broadcastDriversHint => 'Send a push notification to every approved online-capable driver.';
+  String get broadcastDriversHint =>
+      'Send a push notification to every approved online-capable driver.';
 
   @override
-  String get broadcastCustomersHint => 'Send a push notification to every customer.';
+  String get broadcastCustomersHint =>
+      'Send a push notification to every customer.';
 
   @override
   String get announcementTitleLabel => 'Title';
@@ -1626,7 +1724,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get broadcastSendFailed => 'Could not send announcement. Check your connection and try again.';
+  String get broadcastSendFailed =>
+      'Could not send announcement. Check your connection and try again.';
 
   @override
   String get editProfileTitle => 'Edit profile';
@@ -1668,13 +1767,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fullNameRequired => 'Name is required.';
 
   @override
-  String get phoneChangeHint => 'To change your phone, enter the new number and your current password below.';
+  String get phoneChangeHint =>
+      'To change your phone, enter the new number and your current password below.';
 
   @override
-  String get currentPasswordForPhoneChange => 'Current password (required to change phone)';
+  String get currentPasswordForPhoneChange =>
+      'Current password (required to change phone)';
 
   @override
-  String get phoneChangePasswordRequired => 'Enter your current password to change phone number.';
+  String get phoneChangePasswordRequired =>
+      'Enter your current password to change phone number.';
 
   @override
   String get recoveryEmailLabel => 'Recovery email (optional)';
@@ -1683,13 +1785,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get recoveryEmailHint => 'Optional email for account recovery.';
 
   @override
-  String get forgotPasswordStepsHint => 'Enter your phone number and new password.';
+  String get forgotPasswordStepsHint =>
+      'Enter your phone number and new password.';
 
   @override
   String get whatsappOtpTitle => 'SMS verification';
 
   @override
-  String get whatsappOtpInstructions => 'Enter the 6-digit code we sent to your phone by SMS.';
+  String get whatsappOtpInstructions =>
+      'Enter the 6-digit code we sent to your phone by SMS.';
 
   @override
   String whatsappOtpSent(String phone) {
@@ -1705,28 +1809,34 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get whatsappOtpSendFailed => 'Could not send SMS verification code. Try again.';
+  String get whatsappOtpSendFailed =>
+      'Could not send SMS verification code. Try again.';
 
   @override
   String get whatsappOtpIncorrect => 'Incorrect verification code.';
 
   @override
-  String get whatsappOtpExpired => 'Verification code expired. Tap Resend code and try again.';
+  String get whatsappOtpExpired =>
+      'Verification code expired. Tap Resend code and try again.';
 
   @override
-  String get whatsappOtpTooManyAttempts => 'Too many attempts. Request a new code.';
+  String get whatsappOtpTooManyAttempts =>
+      'Too many attempts. Request a new code.';
 
   @override
-  String get whatsappOtpSignupHint => 'We will send an SMS verification code before creating your account.';
+  String get whatsappOtpSignupHint =>
+      'We will send an SMS verification code before creating your account.';
 
   @override
   String get openPasswordResetPage => 'Open reset page';
 
   @override
-  String get resetLinkOpened => 'Password reset page opened. Set your new password there.';
+  String get resetLinkOpened =>
+      'Password reset page opened. Set your new password there.';
 
   @override
-  String get resetWhileLoggedInHint => 'If you are signed in, open Profile → Edit profile → Change password.';
+  String get resetWhileLoggedInHint =>
+      'If you are signed in, open Profile → Edit profile → Change password.';
 
   @override
   String get announcementsTitle => 'Announcements';
@@ -1738,7 +1848,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get rewardsOffersHeading => 'Rewards & offers';
 
   @override
-  String get rewardsEmptyHint => 'No active rewards right now. Check announcements for new offers.';
+  String get rewardsEmptyHint =>
+      'No active rewards right now. Check announcements for new offers.';
 
   @override
   String rewardsPromoUsed(String code) {
@@ -1746,7 +1857,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get rewardsFooterHint => 'Save favorite places and take more trips to unlock future offers.';
+  String get rewardsFooterHint =>
+      'Save favorite places and take more trips to unlock future offers.';
 
   @override
   String get settingsTitle => 'Settings';

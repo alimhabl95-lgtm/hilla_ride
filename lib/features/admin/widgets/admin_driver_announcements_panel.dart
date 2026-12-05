@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
-import 'package:hilla_ride/core/utils/announcement_icon.dart';
+import 'package:hilla_ride/core/utils/announcement_icon_catalog.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_announcement_icon_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -16,16 +17,6 @@ class AdminDriverAnnouncementsPanel extends StatefulWidget {
 
 class _AdminDriverAnnouncementsPanelState
     extends State<AdminDriverAnnouncementsPanel> {
-  static const _iconOptions = [
-    ('campaign', Icons.campaign_outlined),
-    ('local_offer', Icons.local_offer_outlined),
-    ('emoji_events', Icons.emoji_events_outlined),
-    ('warning', Icons.warning_amber_outlined),
-    ('build', Icons.build_outlined),
-    ('info', Icons.info_outline),
-    ('directions_car', Icons.directions_car_outlined),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
@@ -39,8 +30,8 @@ class _AdminDriverAnnouncementsPanelState
           padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
           child: Text(
             isAr
-                ? 'تظهر تلقائياً في لوحة السائق (Android) بدون تحديث التطبيق.'
-                : 'Shows live on the Android driver dashboard — no app update needed.',
+                ? 'سائقون فقط — عروض خاصة على الشاشة الرئيسية. فعّل «نشر» ليظهر فوراً بدون تحديث التطبيق.'
+                : 'Drivers only — special home offers. Turn on Publish for instant display, no app update.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: AppBrandAssets.brandMuted,
                 ),
@@ -86,7 +77,7 @@ class _AdminDriverAnnouncementsPanelState
                         backgroundColor:
                             AppBrandAssets.brandTeal.withValues(alpha: 0.12),
                         child: Icon(
-                          announcementIconData(item.iconKey),
+                          AnnouncementIconCatalog.iconFor(item.iconKey),
                           color: AppBrandAssets.brandTealDark,
                         ),
                       ),
@@ -224,7 +215,6 @@ class _AdminDriverAnnouncementsPanelState
       builder: (ctx) => _AnnouncementEditorSheet(
         isAr: isAr,
         existing: existing,
-        iconOptions: _iconOptions,
       ),
     );
   }
@@ -234,12 +224,10 @@ class _AnnouncementEditorSheet extends StatefulWidget {
   const _AnnouncementEditorSheet({
     required this.isAr,
     this.existing,
-    required this.iconOptions,
   });
 
   final bool isAr;
   final Announcement? existing;
-  final List<(String, IconData)> iconOptions;
 
   @override
   State<_AnnouncementEditorSheet> createState() =>
@@ -264,7 +252,7 @@ class _AnnouncementEditorSheetState extends State<_AnnouncementEditorSheet> {
     _body = TextEditingController(text: e?.body ?? '');
     _imageUrl = TextEditingController(text: e?.imageUrl ?? '');
     _isActive = e?.isActive ?? true;
-    _iconKey = e?.iconKey ?? 'campaign';
+    _iconKey = AnnouncementIconCatalog.normalize(e?.iconKey == 'campaign' ? 'directions_car' : e?.iconKey);
     _startsAt = e?.startsAt;
     _expiresAt = e?.expiresAt;
   }
@@ -410,23 +398,15 @@ class _AnnouncementEditorSheetState extends State<_AnnouncementEditorSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(isAr ? 'أيقونة' : 'Icon', style: Theme.of(context).textTheme.labelLarge),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                for (final option in widget.iconOptions)
-                  ChoiceChip(
-                    selected: _iconKey == option.$1,
-                    onSelected: (_) => setState(() => _iconKey = option.$1),
-                    label: Icon(option.$2),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
+                AdminAnnouncementIconPicker(
+                  isAr: isAr,
+                  value: _iconKey,
+                  onChanged: (v) => setState(() => _iconKey = v),
+                ),
+                const SizedBox(height: 12),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text(isAr ? 'نشط' : 'Active'),
+              title: Text(isAr ? 'نشر على تطبيق السائق' : 'Publish on driver app'),
               value: _isActive,
               onChanged: (v) => setState(() => _isActive = v),
             ),

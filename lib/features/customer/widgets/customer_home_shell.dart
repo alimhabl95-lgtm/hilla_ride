@@ -5,7 +5,6 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/customer/screens/customer_home_map_screen.dart';
 import 'package:hilla_ride/features/customer/screens/marketplace_home_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
-import 'package:hilla_ride/features/shared/widgets/announcement_banner.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
 /// Customer home — rides-only when [CustomerFeatureFlags.storesTabEnabled] is false.
@@ -34,7 +33,6 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
       return Column(
         children: [
           const CustomerDashboardAdsBar(),
-          const AnnouncementBanner(audience: 'customers'),
           Expanded(
             child: CustomerHomeMapScreen(
               user: widget.user,
@@ -50,7 +48,6 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
     return Column(
       children: [
         const CustomerDashboardAdsBar(),
-        const AnnouncementBanner(audience: 'customers'),
         Expanded(
           child: IndexedStack(
             index: _index,

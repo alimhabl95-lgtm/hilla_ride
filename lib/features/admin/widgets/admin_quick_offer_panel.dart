@@ -3,7 +3,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/manager_permissions.dart';
 import 'package:hilla_ride/core/models/promotion_models.dart';
 import 'package:hilla_ride/core/services/promotion_service.dart';
-import 'package:hilla_ride/features/admin/admin_hub_models.dart';
+import 'package:hilla_ride/features/admin/admin_main_nav.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 
 /// Simple form: write an offer in plain language, show it on customer/driver home, track rides.
@@ -27,7 +27,9 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
   final _bodyAr = TextEditingController();
   final _rides = TextEditingController(text: '10');
   final _amount = TextEditingController();
+  final _maxCustomers = TextEditingController(text: '200');
   var _audience = PromotionAudience.customer;
+  var _segment = 'all';
   var _kind = _QuickKind.freeRide;
   var _saving = false;
   String? _error;
@@ -38,6 +40,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
     _bodyAr.dispose();
     _rides.dispose();
     _amount.dispose();
+    _maxCustomers.dispose();
     super.dispose();
   }
 
@@ -72,6 +75,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
     try {
       final config = <String, dynamic>{};
       var type = _type;
+      final maxCustomers = int.tryParse(_maxCustomers.text.trim());
       if (_kind == _QuickKind.freeRide) {
         config['ridesRequired'] = rides;
         config['freeRides'] = 1;
@@ -86,12 +90,22 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
 
       await _service.savePromotion({
         'audience': _audience.name,
-        'type': type.name,
+        'type': type.value,
         'titleAr': title,
         'titleEn': title,
         'descriptionAr': body,
         'status': activate ? 'active' : 'draft',
         'config': config,
+        'maxBeneficiaries':
+            (maxCustomers != null && maxCustomers > 0) ? maxCustomers : null,
+        'audienceSegment': _audience == PromotionAudience.customer ? _segment : 'all',
+        'firstRegisteredCount': _audience == PromotionAudience.customer &&
+                _segment == 'first_registered' &&
+                maxCustomers != null &&
+                maxCustomers > 0
+            ? maxCustomers
+            : null,
+        'maxRewardsPerUser': 1,
         'homeAd': {
           'enabled': true,
           'titleAr': title,
@@ -121,7 +135,11 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
       );
       _titleAr.clear();
       _bodyAr.clear();
-      widget.onNavigate?.call(AdminHubId.finance, pageId: 'promotions');
+      widget.onNavigate?.call(
+        _audience == PromotionAudience.driver
+            ? AdminMainNav.driverRewards
+            : AdminMainNav.customerRewards,
+      );
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {
@@ -141,8 +159,8 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
       children: [
         Text(
           isAr
-              ? 'اكتب العرض بالعربية — يظهر للزبائن أو السائقين على الشاشة الرئيسية، وتتابع من يستحق المكافأة من تبويب العروض.'
-              : 'Write your offer — it shows on the home screen, and you can see who earns it under Rewards & promotions.',
+              ? 'يظهر في شريط Hello Rewards على الشاشة الرئيسية ويتحدّث فور تغييره. الخصم بالنسبة أو المبلغ، وتواريخ الحملة، والميزانية، والإيقاف المؤقت من تبويب قواعد المكافآت.'
+              : 'Shows on the Hello Rewards banner and updates as soon as you change it. Percent or fixed discounts, campaign dates, budget, and pause live under Reward rules.',
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AdminChrome.sidebarMuted),
         ),
         const SizedBox(height: 16),
@@ -168,6 +186,26 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
                 selected: {_audience},
                 onSelectionChanged: (s) => setState(() => _audience = s.first),
               ),
+              if (_audience == PromotionAudience.customer) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _segment,
+                  decoration: InputDecoration(
+                    labelText: isAr ? 'من يمكنه الحصول على العرض' : 'Who can earn this',
+                    border: const OutlineInputBorder(),
+                  ),
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل الزبائن' : 'All customers')),
+                    DropdownMenuItem(value: 'existing', child: Text(isAr ? 'الزبائن الحاليون' : 'Existing customers')),
+                    DropdownMenuItem(value: 'new', child: Text(isAr ? 'الزبائن الجدد' : 'New customers')),
+                    DropdownMenuItem(
+                      value: 'first_registered',
+                      child: Text(isAr ? 'أول المسجّلين' : 'First registered customers'),
+                    ),
+                  ],
+                  onChanged: (v) => setState(() => _segment = v ?? 'all'),
+                ),
+              ],
               const SizedBox(height: 16),
               Text(isAr ? 'نوع المكافأة' : 'Reward type', style: const TextStyle(fontWeight: FontWeight.w800)),
               const SizedBox(height: 8),
@@ -175,7 +213,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
                 spacing: 8,
                 children: [
                   ChoiceChip(
-                    label: Text(isAr ? 'مشوار مجاني كل N مشاوير' : 'Free ride every N rides'),
+                    label: Text(isAr ? 'مشوار مجاني بعد عدد المشاوير' : 'Free ride after N rides'),
                     selected: _kind == _QuickKind.freeRide,
                     onSelected: (_) => setState(() => _kind = _QuickKind.freeRide),
                   ),
@@ -226,6 +264,28 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
                   ),
                 ),
               ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: _maxCustomers,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: isAr
+                      ? (_segment == 'first_registered' && _audience == PromotionAudience.customer
+                          ? 'أول كم زبون مسجّل؟ (مثال: 200)'
+                          : 'حد الفائزين (مثال: 100 أو 200)')
+                      : (_segment == 'first_registered' && _audience == PromotionAudience.customer
+                          ? 'First how many registered customers? (e.g. 200)'
+                          : 'Winner limit (e.g. 100 or 200)'),
+                  helperText: isAr
+                      ? (_segment == 'first_registered'
+                          ? 'فقط أول هذا العدد من الحسابات المسجّلة يرى العرض.'
+                          : 'العرض يتوقف بعد هذا العدد من الفائزين. اتركه فارغاً بلا حد.')
+                      : (_segment == 'first_registered'
+                          ? 'Only the first this many registered accounts can see the offer.'
+                          : 'The offer stops after this many winners. Leave empty for no limit.'),
+                  border: const OutlineInputBorder(),
+                ),
+              ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
                 Text(_error!, style: const TextStyle(color: AdminChrome.danger)),

@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/home_banner_config.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -149,6 +150,7 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
     required List<Announcement> ads,
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> progressDocs,
     required bool isAr,
+    required HomeBannerSide theme,
   }) {
     final slides = <_OfferSlide>[];
     final usedPromo = <String>{};
@@ -190,6 +192,13 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       ));
     }
 
+    for (final ad in ads.where((ad) => (ad.promotionId ?? '').trim().isEmpty)) {
+      if (slides.length >= 6) break;
+      final title = ad.localizedTitle(isAr);
+      if (title.isEmpty) continue;
+      slides.add(_OfferSlide(title: title, body: ad.localizedBody(isAr)));
+    }
+
     for (final doc in progressDocs) {
       final data = doc.data();
       final promoId = '${data['promotionId'] ?? ''}';
@@ -209,6 +218,13 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
         toward: toward,
         target: target,
         remaining: remaining,
+      ));
+    }
+
+    if (slides.isEmpty) {
+      slides.add(_OfferSlide(
+        title: theme.title(isAr),
+        body: theme.body(isAr),
       ));
     }
 
@@ -233,7 +249,15 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
             return StreamBuilder<List<Announcement>>(
               stream: service.watchCustomerDashboardAnnouncements(),
               builder: (context, announcementSnap) {
-                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: FirebaseFirestore.instance
+                      .doc('config/homeBanners')
+                      .snapshots(),
+                  builder: (context, bannerSnap) {
+                    final theme = bannerSnap.hasError
+                        ? HomeBannerConfig.defaults().customer
+                        : HomeBannerConfig.fromMap(bannerSnap.data?.data()).customer;
+                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                   stream: user == null
                       ? null
                       : FirebaseFirestore.instance
@@ -253,11 +277,8 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                       ads: announcementSnap.data ?? const [],
                       progressDocs: progressDocs,
                       isAr: isAr,
+                      theme: theme,
                     );
-
-                    if (slides.isEmpty) {
-                      return const SizedBox.shrink();
-                    }
                     if (_lastSlideCount != slides.length) {
                       _lastSlideCount = slides.length;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -277,7 +298,11 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                               onPageChanged: (index) =>
                                   setState(() => _page = index),
                               itemBuilder: (context, index) {
-                                return _OfferCard(slide: slides[index], isAr: isAr);
+                                return _OfferCard(
+                                  slide: slides[index],
+                                  isAr: isAr,
+                                  theme: theme,
+                                );
                               },
                             ),
                           ),
@@ -306,6 +331,8 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                     );
                   },
                 );
+                  },
+                );
               },
             );
           },
@@ -316,10 +343,15 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
 }
 
 class _OfferCard extends StatelessWidget {
-  const _OfferCard({required this.slide, required this.isAr});
+  const _OfferCard({
+    required this.slide,
+    required this.isAr,
+    required this.theme,
+  });
 
   final _OfferSlide slide;
   final bool isAr;
+  final HomeBannerSide theme;
 
   @override
   Widget build(BuildContext context) {
@@ -327,12 +359,14 @@ class _OfferCard extends StatelessWidget {
         ? (slide.toward / slide.target).clamp(0.0, 1.0)
         : 0.0;
     final count = '${slide.toward} / ${slide.target}';
+    final track = Color.lerp(theme.background, Colors.white, 0.35) ?? theme.accent;
+    final image = theme.imageUrl.trim();
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.symmetric(horizontal: 4),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
       decoration: BoxDecoration(
-        color: const Color(0xFF0E8C7B),
+        color: theme.background,
         borderRadius: BorderRadius.circular(22),
       ),
       child: Column(
@@ -340,16 +374,32 @@ class _OfferCard extends StatelessWidget {
           Row(
             textDirection: TextDirection.ltr,
             children: [
-              Text(
-                isAr ? 'مكافآت هلو' : 'Hello Rewards',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
+              Expanded(
+                child: Text(
+                  theme.brand(isAr),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: theme.text,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-              const Spacer(),
-              const Icon(Icons.card_giftcard, color: Color(0xFFF2C14B), size: 28),
+              if (image.isNotEmpty)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    image,
+                    width: 36,
+                    height: 36,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) =>
+                        Icon(Icons.card_giftcard, color: theme.accent, size: 28),
+                  ),
+                )
+              else
+                Icon(Icons.card_giftcard, color: theme.accent, size: 28),
             ],
           ),
           const SizedBox(height: 8),
@@ -358,8 +408,8 @@ class _OfferCard extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFFF2C14B),
+            style: TextStyle(
+              color: theme.accent,
               fontSize: 22,
               fontWeight: FontWeight.w800,
               height: 1.2,
@@ -372,8 +422,8 @@ class _OfferCard extends StatelessWidget {
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: theme.text,
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 height: 1.3,
@@ -389,8 +439,8 @@ class _OfferCard extends StatelessWidget {
                 child: LinearProgressIndicator(
                   value: progress,
                   minHeight: 8,
-                  backgroundColor: const Color(0xFF8FCFC4),
-                  color: const Color(0xFFF2C14B),
+                  backgroundColor: track,
+                  color: theme.accent,
                 ),
               ),
             ),
@@ -404,8 +454,8 @@ class _OfferCard extends StatelessWidget {
                       : (isAr
                           ? 'باقيلك ${slide.remaining} مشوار'
                           : '${slide.remaining} rides left'),
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: theme.text,
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
@@ -413,8 +463,8 @@ class _OfferCard extends StatelessWidget {
                 const Spacer(),
                 Text(
                   count,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: theme.text,
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                   ),

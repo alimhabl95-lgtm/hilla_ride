@@ -4,6 +4,7 @@ import 'package:hilla_ride/core/models/admin_filter_models.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/admin_service.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -28,6 +29,14 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
   }
 
   bool _matchesCustomer(AppUser customer) {
+    final catalog = ServiceAreaCatalog.instance;
+    if (!_filters.matchesGeo(
+      provinceId: catalog.provinceIdForDistrict(customer.lastBookedDistrictId),
+      districtId: customer.lastBookedDistrictId,
+      subDistrictId: customer.lastBookedSubDistrictId,
+    )) {
+      return false;
+    }
     if (_filters.customerStatus == 'active' && customer.isBlocked) {
       return false;
     }
@@ -58,6 +67,9 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
           value: _filters,
           onChanged: (v) => setState(() => _filters = v),
           fields: const [
+            AdminFilterField.province,
+            AdminFilterField.district,
+            AdminFilterField.subDistrict,
             AdminFilterField.customerStatus,
             AdminFilterField.dateRange,
             AdminFilterField.search,
@@ -96,6 +108,12 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                 );
               }
 
+              final catalog = ServiceAreaCatalog.instance;
+              final withArea = customers
+                  .where((c) => c.lastBookedDistrictId.trim().isNotEmpty)
+                  .length;
+              final withoutArea = customers.length - withArea;
+
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -103,11 +121,38 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Text(
                       isAr
-                          ? '${customers.length} زبون (من ${all.length})'
-                          : '${customers.length} customers (of ${all.length})',
+                          ? '${customers.length} زبون (من ${all.length}) — ${withArea} بمنطقة حجز معروفة، ${withoutArea} بلا منطقة أو خارج الفلتر'
+                          : '${customers.length} customers (of ${all.length}) — $withArea with booking area, $withoutArea unknown/other',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
+                  if (!_filters.hasGeo && customers.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final entry in _districtCounts(customers).entries.take(12))
+                            FilterChip(
+                              label: Text(
+                                '${catalog.localizedDistrictName(entry.key, isAr: isAr)} (${entry.value})',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                              selected: _filters.districtId == entry.key,
+                              onSelected: (_) {
+                                setState(() {
+                                  _filters = _filters.copyWith(
+                                    districtId: entry.key,
+                                    provinceId: catalog.provinceIdForDistrict(entry.key),
+                                    clearSubDistrict: true,
+                                  );
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: ListView.separated(
                       padding: const EdgeInsets.all(16),
@@ -118,6 +163,7 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                         return _CustomerRow(
                           customer: customer,
                           title: _displayName(customer, isAr),
+                          bookingAreaLabel: _bookingAreaLabel(customer, isAr),
                           isAr: isAr,
                           dateFmt: dateFmt,
                           l10n: l10n,
@@ -176,12 +222,40 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
       );
     }
   }
+
+  Map<String, int> _districtCounts(List<AppUser> customers) {
+    final counts = <String, int>{};
+    for (final c in customers) {
+      final id = c.lastBookedDistrictId.trim();
+      if (id.isEmpty) continue;
+      counts[id] = (counts[id] ?? 0) + 1;
+    }
+    final entries = counts.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    return Map.fromEntries(entries);
+  }
+
+  String _bookingAreaLabel(AppUser customer, bool isAr) {
+    final catalog = ServiceAreaCatalog.instance;
+    final districtId = customer.lastBookedDistrictId.trim();
+    if (districtId.isEmpty) {
+      return isAr ? 'منطقة الحجز: غير معروفة' : 'Booking area: unknown';
+    }
+    final district = catalog.localizedDistrictName(districtId, isAr: isAr);
+    final subId = customer.lastBookedSubDistrictId.trim();
+    if (subId.isEmpty) {
+      return isAr ? 'منطقة الحجز: $district' : 'Booking area: $district';
+    }
+    final sub = catalog.localizedSubName(subId, isAr: isAr);
+    return isAr ? 'منطقة الحجز: $district — $sub' : 'Booking area: $district — $sub';
+  }
 }
 
 class _CustomerRow extends StatelessWidget {
   const _CustomerRow({
     required this.customer,
     required this.title,
+    required this.bookingAreaLabel,
     required this.isAr,
     required this.dateFmt,
     required this.l10n,
@@ -191,6 +265,7 @@ class _CustomerRow extends StatelessWidget {
 
   final AppUser customer;
   final String title;
+  final String bookingAreaLabel;
   final bool isAr;
   final DateFormat dateFmt;
   final AppLocalizations l10n;
@@ -200,6 +275,7 @@ class _CustomerRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sub = <String>[
+      bookingAreaLabel,
       if (customer.phone.trim().isNotEmpty) customer.phone.trim(),
       '${isAr ? 'مشاوير مكتملة' : 'Completed rides'}: ${customer.completedRidesCount}',
       '${l10n.cancelledRidesCount}: ${customer.cancelledRidesCount}',

@@ -2,13 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/home_banner_config.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/utils/announcement_icon.dart';
-import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
-import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 /// Android driver idle dashboard — announcement carousel (no admin label).
@@ -69,6 +69,13 @@ class _DriverDashboardAnnouncementsCardState
         return StreamBuilder<List<Announcement>>(
           stream: service.watchDriverDashboardAnnouncements(),
           builder: (context, snapshot) {
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance.doc('config/homeBanners').snapshots(),
+              builder: (context, bannerSnap) {
+            final theme = bannerSnap.hasError
+                ? HomeBannerConfig.defaults().driver
+                : HomeBannerConfig.fromMap(bannerSnap.data?.data()).driver;
+            final isAr = Localizations.localeOf(context).languageCode == 'ar';
             final items = snapshot.data ?? const [];
             final rewards = <Announcement>[
               if (driver != null && driver.homeRewardTitle.trim().isNotEmpty)
@@ -86,9 +93,16 @@ class _DriverDashboardAnnouncementsCardState
                 .take(3)
                 .toList();
             final slides = [...rewards, ...notices];
-        if (slides.isEmpty) {
-          return const SizedBox.shrink();
-        }
+            if (slides.isEmpty) {
+              slides.add(Announcement(
+                id: 'banner_default',
+                audience: 'drivers',
+                title: theme.title(isAr),
+                body: theme.body(isAr),
+                imageUrl: theme.imageUrl,
+                showOnDriverDashboard: true,
+              ));
+            }
         if (_lastSlideCount != slides.length) {
           _lastSlideCount = slides.length;
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -105,7 +119,7 @@ class _DriverDashboardAnnouncementsCardState
                 itemCount: slides.length,
                 onPageChanged: (index) => setState(() => _page = index),
                 itemBuilder: (context, index) {
-                  return _AnnouncementSlide(item: slides[index]);
+                  return _AnnouncementSlide(item: slides[index], theme: theme);
                 },
               ),
             ),
@@ -132,6 +146,8 @@ class _DriverDashboardAnnouncementsCardState
             ],
           ],
         );
+              },
+            );
           },
         );
       },
@@ -140,16 +156,18 @@ class _DriverDashboardAnnouncementsCardState
 }
 
 class _AnnouncementSlide extends StatelessWidget {
-  const _AnnouncementSlide({required this.item});
+  const _AnnouncementSlide({required this.item, required this.theme});
 
   final Announcement item;
+  final HomeBannerSide theme;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final textTheme = Theme.of(context);
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final imageUrl = item.imageUrl?.trim();
+    final imageUrl = (item.imageUrl ?? theme.imageUrl).trim();
     final hasText = item.title.trim().isNotEmpty || item.body.trim().isNotEmpty;
+    final end = theme.backgroundEnd ?? theme.background;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -161,27 +179,16 @@ class _AnnouncementSlide extends StatelessWidget {
       ),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.xl),
-        gradient: (item.promotionId ?? '').isNotEmpty || item.id == 'home_reward_snippet'
-            ? const LinearGradient(
-                colors: [Color(0xFF10243F), Color(0xFF1E3A5F)],
-              )
-            : LinearGradient(
-                begin: Alignment.centerLeft,
-                end: Alignment.centerRight,
-                colors: [
-                  const Color(0xFFFFF4E5),
-                  AppBrandAssets.brandGold.withValues(alpha: 0.22),
-                ],
-              ),
+        gradient: LinearGradient(colors: [theme.background, end]),
         boxShadow: AppShadows.card,
       ),
       child: Row(
         children: [
-          if (imageUrl != null && imageUrl!.isNotEmpty)
+          if (imageUrl.isNotEmpty)
             ClipRRect(
               borderRadius: BorderRadius.circular(AppRadii.md),
               child: Image.network(
-                imageUrl!,
+                imageUrl,
                 width: 88,
                 height: 88,
                 fit: BoxFit.cover,
@@ -197,27 +204,22 @@ class _AnnouncementSlide extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      if ((item.promotionId ?? '').isNotEmpty ||
-                          item.id == 'home_reward_snippet')
-                        Text(
-                          isAr ? 'مكافآت السائق' : 'Driver rewards',
-                          style: const TextStyle(
-                            color: Color(0xFFF2C14B),
-                            fontWeight: FontWeight.w800,
-                            fontSize: 12,
-                          ),
+                      Text(
+                        theme.brand(isAr),
+                        style: TextStyle(
+                          color: theme.accent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
                         ),
+                      ),
                       if (item.title.trim().isNotEmpty)
                         Text(
                           item.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(
+                          style: textTheme.textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w800,
-                            color: (item.promotionId ?? '').isNotEmpty ||
-                                    item.id == 'home_reward_snippet'
-                                ? Colors.white
-                                : AppBrandAssets.brandNavy,
+                            color: theme.text,
                           ),
                         ),
                       if (item.body.trim().isNotEmpty) ...[
@@ -226,11 +228,8 @@ class _AnnouncementSlide extends StatelessWidget {
                           item.body,
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: (item.promotionId ?? '').isNotEmpty ||
-                                    item.id == 'home_reward_snippet'
-                                ? const Color(0xFFE7EEF6)
-                                : AppBrandAssets.brandNavy.withValues(alpha: 0.85),
+                          style: textTheme.textTheme.bodySmall?.copyWith(
+                            color: theme.text.withValues(alpha: 0.9),
                             height: 1.3,
                           ),
                         ),
@@ -240,8 +239,8 @@ class _AnnouncementSlide extends StatelessWidget {
                           isAr
                               ? 'الهدف: ${item.ridesRequired} مشوار'
                               : 'Target: ${item.ridesRequired} rides',
-                          style: const TextStyle(
-                            color: Color(0xFFF2C14B),
+                          style: TextStyle(
+                            color: theme.accent,
                             fontWeight: FontWeight.w700,
                             fontSize: 12,
                           ),
@@ -257,30 +256,6 @@ class _AnnouncementSlide extends StatelessWidget {
               size: 28,
             ),
         ],
-      ),
-    );
-  }
-}
-
-class _DefaultAnnouncementCarousel extends StatelessWidget {
-  const _DefaultAnnouncementCarousel();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final isAr = l10n.localeName.startsWith('ar');
-    return SizedBox(
-      height: 132,
-      child: _AnnouncementSlide(
-        item: Announcement(
-          id: '_placeholder',
-          audience: 'drivers',
-          title: isAr ? 'تنبيهات مهمة' : 'Important updates',
-          body: isAr
-              ? 'ستظهر هنا الرسائل الجديدة عند نشرها.'
-              : 'New messages will show here when they are published.',
-          iconKey: 'campaign',
-        ),
       ),
     );
   }

@@ -29,7 +29,7 @@ class AdminHubSideNav extends StatelessWidget {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       width: collapsed ? 64 : width,
-      color: AdminChrome.sidebarBg,
+      decoration: const BoxDecoration(gradient: AdminChrome.sidebarGradient),
       child: Column(
         children: [
           Padding(
@@ -112,7 +112,7 @@ class _HubTile extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Material(
-            color: selected ? AppBrandAssets.brandTeal : Colors.transparent,
+            color: selected ? AdminChrome.sidebarAccent : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
             child: InkWell(
               onTap: onTap,
@@ -138,7 +138,7 @@ class _HubTile extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Material(
-        color: selected ? AppBrandAssets.brandTeal : Colors.transparent,
+        color: selected ? AdminChrome.sidebarAccent : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
