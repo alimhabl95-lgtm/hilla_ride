@@ -1,4 +1,5 @@
 import CoreLocation
+import FirebaseFirestore
 import Foundation
 
 enum UserRole: String, Codable, CaseIterable, Identifiable {
@@ -33,6 +34,7 @@ struct AppUser: Identifiable, Equatable {
     let referralCode: String
     let completedRidesCount: Int
     let loyaltyFreeRidesRemaining: Int
+    let createdAt: Date?
     let latitude: Double?
     let longitude: Double?
 
@@ -67,6 +69,7 @@ struct AppUser: Identifiable, Equatable {
         referralCode: String = "",
         completedRidesCount: Int = 0,
         loyaltyFreeRidesRemaining: Int = 0,
+        createdAt: Date? = nil,
         latitude: Double? = nil,
         longitude: Double? = nil
     ) {
@@ -85,6 +88,7 @@ struct AppUser: Identifiable, Equatable {
         self.referralCode = referralCode
         self.completedRidesCount = completedRidesCount
         self.loyaltyFreeRidesRemaining = loyaltyFreeRidesRemaining
+        self.createdAt = createdAt
         self.latitude = latitude
         self.longitude = longitude
     }
@@ -106,6 +110,7 @@ struct AppUser: Identifiable, Equatable {
         referralCode = data["referralCode"] as? String ?? ""
         completedRidesCount = (data["completedRidesCount"] as? NSNumber)?.intValue ?? 0
         loyaltyFreeRidesRemaining = (data["loyaltyFreeRidesRemaining"] as? NSNumber)?.intValue ?? 0
+        createdAt = (data["createdAt"] as? Timestamp)?.dateValue()
         latitude = (data["latitude"] as? NSNumber)?.doubleValue
         longitude = (data["longitude"] as? NSNumber)?.doubleValue
     }

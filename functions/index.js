@@ -130,8 +130,25 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     await admin.messaging().send(message);
     return true;
   } catch (error) {
-    functions.logger.error("FCM send failed", { token, soundName, error: error.message });
+    const messageText = String(error && error.message ? error.message : error);
+    functions.logger.error("FCM send failed", { token, soundName, error: messageText });
+    if (/not.?registered|registration-token-not-registered/i.test(messageText)) {
+      await forgetPushToken(token);
+    }
     return false;
+  }
+}
+
+async function forgetPushToken(token) {
+  const db = admin.firestore();
+  for (const name of ["users", "drivers"]) {
+    const snap = await db.collection(name).where("fcmToken", "==", token).limit(5).get();
+    for (const doc of snap.docs) {
+      await doc.ref.set(
+        { fcmToken: admin.firestore.FieldValue.delete(), fcmTokenInvalidAt: admin.firestore.FieldValue.serverTimestamp() },
+        { merge: true },
+      );
+    }
   }
 }
 

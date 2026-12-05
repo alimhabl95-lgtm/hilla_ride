@@ -4,7 +4,6 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
-import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/features/customer/widgets/saved_places_bar.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
@@ -85,8 +84,6 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                       ),
                     ),
                   ),
-                  const CustomerDashboardAdsBar(),
-                  const SizedBox(height: 12),
                   Text(
                     l10n.confirmRideTitle,
                     textAlign: TextAlign.center,

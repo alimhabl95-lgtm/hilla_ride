@@ -50,6 +50,7 @@ class _AnnouncementBannerState extends State<AnnouncementBanner> {
   Announcement? _pickBanner(List<Announcement> items) {
     for (final item in items) {
       if (item.title.trim().isEmpty) continue;
+      if ((item.promotionId ?? '').trim().isNotEmpty) continue;
       if (!_dismissedIds.contains(item.id)) return item;
     }
     return null;

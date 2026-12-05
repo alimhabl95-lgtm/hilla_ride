@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:hilla_ride/features/customer/widgets/android_customer_booking_sheet.dart';
 import 'package:hilla_ride/core/config/customer_feature_flags.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/customer/screens/customer_home_map_screen.dart';
 import 'package:hilla_ride/features/customer/screens/marketplace_home_screen.dart';
+import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/features/shared/widgets/announcement_banner.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
@@ -30,12 +30,11 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final useMobileBookingSheet = AndroidCustomerBookingSheet.isSupported;
     if (!CustomerFeatureFlags.storesTabEnabled) {
       return Column(
         children: [
-          if (!useMobileBookingSheet)
-            const AnnouncementBanner(audience: 'customers'),
+          const CustomerDashboardAdsBar(),
+          const AnnouncementBanner(audience: 'customers'),
           Expanded(
             child: CustomerHomeMapScreen(
               user: widget.user,
@@ -50,6 +49,7 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
     final isAr = AppLocalizations.of(context)!.localeName.startsWith('ar');
     return Column(
       children: [
+        const CustomerDashboardAdsBar(),
         const AnnouncementBanner(audience: 'customers'),
         Expanded(
           child: IndexedStack(

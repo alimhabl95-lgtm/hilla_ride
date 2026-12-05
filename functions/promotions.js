@@ -10,6 +10,13 @@
 
 const { promoConfigFromDoc } = require("./promo_math");
 
+const TYPE_ALIASES = {
+  freeRideEveryN: "free_ride_every_n",
+  rideCountCash: "ride_count_cash",
+  rideBonus: "ride_bonus",
+  promoCredit: "promo_credit",
+  commissionDiscount: "commission_discount",
+};
 const CUSTOMER_TYPES = new Set(["free_ride_every_n", "ride_count_cash", "discount"]);
 const DRIVER_TYPES = new Set(["ride_bonus", "promo_credit", "commission_discount"]);
 const RIDE_TYPES = new Set(["free_ride_every_n", "ride_count_cash", "ride_bonus"]);
@@ -98,7 +105,7 @@ function sanitizeRules(data = {}) {
 
 function sanitizePromotion(data = {}) {
   const audience = data.audience === "driver" ? "driver" : "customer";
-  const type = String(data.type || "").trim();
+  const type = TYPE_ALIASES[String(data.type || "").trim()] || String(data.type || "").trim();
   const allowed = audience === "driver" ? DRIVER_TYPES : CUSTOMER_TYPES;
   if (!allowed.has(type)) throw new Error("Invalid promotion type for this audience.");
 
@@ -181,6 +188,14 @@ function sanitizePromotion(data = {}) {
     minRating: audience === "driver" ? optionalNumber(e.minRating) : null,
   };
 
+  const audienceSegments = new Set(["all", "existing", "new", "first_registered"]);
+  const audienceSegment = audienceSegments.has(String(data.audienceSegment || ""))
+    ? String(data.audienceSegment)
+    : "all";
+  const firstRegisteredCount = audienceSegment === "first_registered"
+    ? Math.max(1, toInt(data.firstRegisteredCount, 0) || toInt(data.maxBeneficiaries, 0) || 1)
+    : null;
+
   const targetMode = APPLY_TYPES.has(type) && data.targetMode === "selected"
     ? "selected"
     : "all_eligible";
@@ -215,6 +230,8 @@ function sanitizePromotion(data = {}) {
     autoApplyNew: APPLY_TYPES.has(type) && targetMode === "all_eligible" && data.autoApplyNew === true,
     budgetIqd: optionalInt(data.budgetIqd),
     maxBeneficiaries: optionalInt(data.maxBeneficiaries),
+    audienceSegment,
+    firstRegisteredCount,
     maxRewardsPerUser: RIDE_TYPES.has(type) ? Math.max(1, toInt(data.maxRewardsPerUser, 1)) : 1,
     notify: data.notify !== false,
     homeAd,
@@ -229,13 +246,21 @@ function defaultHomeAdCopy(promo) {
   const nameEn = promo.titleEn || promo.titleAr || "Offer";
   const nameAr = promo.titleAr || promo.titleEn || "عرض";
   switch (promo.type) {
-    case "free_ride_every_n":
+    case "free_ride_every_n": {
+      const first = toInt(promo.firstRegisteredCount, 0);
       return {
-        titleEn: nameEn,
-        titleAr: nameAr,
-        bodyEn: `Complete ${n} paid rides and get ${free} free ride${free > 1 ? "s" : ""}.`,
-        bodyAr: `أكمل ${n} مشاوير مدفوعة واحصل على ${free} مشوار مجاني.`,
+        titleEn: `Every ${n} rides, one is on us!`,
+        titleAr: `كل ${n} مشاوير، مشوار علينا!`,
+        bodyEn: first > 0
+          ? `A special offer for the first ${first} customers who register.`
+          : `Complete ${n} paid rides and get ${free} free ride${free > 1 ? "s" : ""}.`,
+        bodyAr: first > 0
+          ? `عرض خاص لأول ${first} زبون يسجل بالتطبيق`
+          : `أكمل ${n} مشاوير مدفوعة واحصل على مشوار مجاني.`,
+        rewardValueEn: free > 1 ? `${free} free rides` : "1 free ride",
+        rewardValueAr: free > 1 ? `${free} مشاوير مجانية` : "مشوار مجاني",
       };
+    }
     case "ride_count_cash": {
       const monthly = promo.config?.window === "month";
       return {
@@ -247,6 +272,8 @@ function defaultHomeAdCopy(promo) {
         bodyAr: monthly
           ? `أكمل ${n} مشوار هذا الشهر واربح ${amount} د.ع.`
           : `أكمل ${n} مشوار واربح ${amount} د.ع.`,
+        rewardValueEn: `${amount} IQD`,
+        rewardValueAr: `${amount} د.ع`,
       };
     }
     case "discount": {
@@ -263,6 +290,8 @@ function defaultHomeAdCopy(promo) {
         titleAr: nameAr,
         bodyEn: `${offerEn} on your next ${rides} ride${rides > 1 ? "s" : ""}.`,
         bodyAr: `${offerAr} على مشاويرك الـ ${rides} القادمة.`,
+        rewardValueEn: offerEn,
+        rewardValueAr: offerAr,
       };
     }
     default:
@@ -290,8 +319,38 @@ function budgetRemaining(promo) {
 }
 
 /** Eligibility from a user (customers) or driver profile. */
-function profileEligible(eligibility = {}, profile = {}, { audience, districtId = "", priorRides = null } = {}) {
+function profileEligible(eligibility = {}, profile = {}, {
+  audience,
+  districtId = "",
+  priorRides = null,
+  audienceSegment = "all",
+  startAt = null,
+  firstRegisteredCount = null,
+  registrationCutoffAt = null,
+} = {}) {
   const rides = priorRides ?? toInt(profile.completedRidesCount, 0);
+  const created = toDate(profile.createdAt);
+  const campaignStart = toDate(startAt);
+  const segment = String(audienceSegment || "all");
+  if (segment === "existing") {
+    const alreadyRiding = rides > 0;
+    const registeredBefore = campaignStart && created && created < campaignStart;
+    if (!alreadyRiding && !registeredBefore) return "not_existing";
+  }
+  if (segment === "new") {
+    if (campaignStart) {
+      if (!created || created < campaignStart) return "not_new";
+    } else if (rides > 0) {
+      return "not_new";
+    }
+  }
+  if (segment === "first_registered") {
+    const max = toInt(firstRegisteredCount, 0);
+    const cutoff = toDate(registrationCutoffAt);
+    const rank = toInt(profile.registrationRank, 0);
+    if (rank > 0 && max > 0 && rank > max) return "not_in_first";
+    if (rank <= 0 && cutoff && (!created || created > cutoff)) return "not_in_first";
+  }
   if (rides < toInt(eligibility.minCompletedRides, 0)) return "min_rides";
   if (eligibility.maxCompletedRides != null && rides > eligibility.maxCompletedRides) return "max_rides";
   const joinedAfter = toDate(eligibility.joinedAfter);
@@ -514,10 +573,16 @@ function createPromotionsModule({
     const title = titleAr || titleEn;
     const body = bodyAr || bodyEn;
     if (!title) return;
+    const iconKey = isDriver
+      ? "directions_car"
+      : promo.type === "freeRideEveryN"
+        ? "emoji_events"
+        : "local_offer";
     const existing = await ref.get();
     await ref.set(
       {
         audience: isCustomer ? "customers" : "drivers",
+        iconKey,
         title,
         body,
         titleAr,
@@ -529,7 +594,13 @@ function createPromotionsModule({
         showOnDriverDashboard: isDriver,
         managedByPromotion: true,
         promotionId: promo.id,
+        ridesRequired: toInt(promo.config?.ridesRequired, 0),
         promotionType: promo.type,
+        audienceSegment: promo.audienceSegment || "all",
+        firstRegisteredCount: promo.firstRegisteredCount || null,
+        registrationCutoffAt: promo.registrationCutoffAt || null,
+        rewardValueAr: defaults.rewardValueAr || "",
+        rewardValueEn: defaults.rewardValueEn || "",
         startsAt: promo.startAt || null,
         expiresAt: promo.endAt || null,
         updatedAt: FieldValue.serverTimestamp(),
@@ -746,6 +817,10 @@ function createPromotionsModule({
           audience: promo.audience,
           districtId: String(ride.districtId || ""),
           priorRides: Math.max(0, toInt(profile.completedRidesCount, 0) - 1),
+          audienceSegment: promo.audienceSegment,
+          startAt: promo.startAt,
+          firstRegisteredCount: promo.firstRegisteredCount,
+          registrationCutoffAt: promo.registrationCutoffAt,
         });
         if (reason) {
           markProcessed();
@@ -825,6 +900,14 @@ function createPromotionsModule({
             promoPatch.budgetExhausted = true;
             promoPatch.budgetExhaustedAt = FieldValue.serverTimestamp();
           }
+          if (
+            firstReward &&
+            promo.maxBeneficiaries != null &&
+            toInt(stats.beneficiaries, 0) + 1 >= promo.maxBeneficiaries
+          ) {
+            promoPatch.budgetExhausted = true;
+            promoPatch.budgetExhaustedAt = FieldValue.serverTimestamp();
+          }
           if (kind === "free_ride") {
             tx.set(col("users").doc(userId), {
               loyaltyFreeRidesRemaining: FieldValue.increment(granted.freeRides),
@@ -873,6 +956,12 @@ function createPromotionsModule({
 
     if (!grant) return null;
     await deliverRideGrant(userId, grant);
+    if (grant.promo && grant.promo.budgetExhausted !== true) {
+      const fresh = await col("promotions").doc(grant.promo.id).get();
+      if (fresh.exists && fresh.data().budgetExhausted === true) {
+        await syncHomeAd({ id: grant.promo.id, ...fresh.data(), budgetExhausted: true });
+      }
+    }
     return grant;
   }
 
@@ -929,6 +1018,73 @@ function createPromotionsModule({
     }
   }
 
+  /** Writes Arabic/English progress text on user/driver for home-screen apps. */
+  async function refreshHomeRewardSnippet(userId, audience) {
+    if (!userId) return;
+    const collection = audience === "driver" ? "drivers" : "users";
+    const ref = col(collection).doc(userId);
+    const promos = await loadLiveRidePromotions(audience);
+    if (!promos.length) {
+      await ref.set({ homeRewardSnippet: FieldValue.delete() }, { merge: true });
+      return;
+    }
+    let pick = null;
+    for (const promo of promos) {
+      if (!RIDE_TYPES.has(promo.type)) continue;
+      const target = Math.max(1, toInt(promo.config?.ridesRequired, 1));
+      const progSnap = await col("promotionProgress").doc(`${promo.id}_${userId}`).get();
+      const windowRides = progSnap.exists ? toInt(progSnap.data().windowRides, 0) : 0;
+      let toward = windowRides % target;
+      if (toward === 0 && windowRides > 0) toward = target;
+      const remaining = toward >= target ? 0 : Math.max(0, target - toward);
+      const defaults = defaultHomeAdCopy(promo);
+      const ad = promo.homeAd || {};
+      const titleAr = String(ad.titleAr || "").trim() || defaults.titleAr;
+      const titleEn = String(ad.titleEn || "").trim() || defaults.titleEn;
+      const bodyAr =
+        remaining > 0
+          ? `أكملت ${toward} من ${target} مشوار — باقي ${remaining} للمكافأة`
+          : String(ad.bodyAr || "").trim() || defaults.bodyAr;
+      const bodyEn =
+        remaining > 0
+          ? `${toward} of ${target} rides — ${remaining} to go`
+          : defaults.bodyEn;
+      const candidate = {
+        titleAr,
+        titleEn,
+        bodyAr,
+        bodyEn,
+        remaining,
+        toward,
+        target,
+        promotionId: promo.id,
+      };
+      if (!pick || candidate.remaining < pick.remaining) pick = candidate;
+    }
+    if (!pick) {
+      await ref.set({ homeRewardSnippet: FieldValue.delete() }, { merge: true });
+      return;
+    }
+    await ref.set(
+      {
+        homeRewardSnippet: {
+          title: pick.titleAr || pick.titleEn,
+          body: pick.bodyAr || pick.bodyEn,
+          titleAr: pick.titleAr,
+          titleEn: pick.titleEn,
+          bodyAr: pick.bodyAr,
+          bodyEn: pick.bodyEn,
+          toward: pick.toward,
+          target: pick.target,
+          remaining: pick.remaining,
+          promotionId: pick.promotionId,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+      },
+      { merge: true },
+    );
+  }
+
   /**
    * Called from onRideUpdated once earnings are applied.
    * Returns the fraud verdict so driver campaigns only count qualifying trips.
@@ -971,6 +1127,12 @@ function createPromotionsModule({
           functions.logger.error("driver promotion failed", { rideId, promotionId: promo.id, message: error.message }),
         );
       }
+    }
+    if (customerId && customerPromos.length > 0) {
+      await refreshHomeRewardSnippet(customerId, "customer").catch(() => {});
+    }
+    if (driverId && driverPromos.length > 0) {
+      await refreshHomeRewardSnippet(driverId, "driver").catch(() => {});
     }
     return verdict;
   }
@@ -1228,7 +1390,13 @@ function createPromotionsModule({
         complete = false;
         break;
       }
-      const reason = profileEligible(promo.eligibility, profile, { audience: promo.audience });
+      const reason = profileEligible(promo.eligibility, profile, {
+        audience: promo.audience,
+        audienceSegment: promo.audienceSegment,
+        startAt: promo.startAt,
+        firstRegisteredCount: promo.firstRegisteredCount,
+        registrationCutoffAt: promo.registrationCutoffAt,
+      });
       if (reason) {
         bump(reason);
         continue;
@@ -1256,7 +1424,13 @@ function createPromotionsModule({
     for await (const { profile } of candidateProfiles(promo)) {
       if (Date.now() - started > limitMs) return { eligible, scanned, complete: false };
       scanned += 1;
-      if (profileEligible(promo.eligibility, profile, { audience: promo.audience })) continue;
+      if (profileEligible(promo.eligibility, profile, {
+        audience: promo.audience,
+        audienceSegment: promo.audienceSegment,
+        startAt: promo.startAt,
+        firstRegisteredCount: promo.firstRegisteredCount,
+        registrationCutoffAt: promo.registrationCutoffAt,
+      })) continue;
       if (promo.type === "discount" && hasActivePromo(profile) && promo.config?.replaceActivePromo !== true) continue;
       eligible += 1;
     }
@@ -1275,6 +1449,23 @@ function createPromotionsModule({
         payload = sanitizePromotion(data || {});
       } catch (error) {
         throw httpsError("invalid-argument", error.message);
+      }
+      if (payload.audienceSegment === "first_registered") {
+        const n = Math.max(1, toInt(payload.firstRegisteredCount, 1));
+        try {
+          const ranked = await db().collection("users")
+            .where("role", "==", "customer")
+            .orderBy("createdAt")
+            .limit(n)
+            .get();
+          const last = ranked.docs[ranked.docs.length - 1];
+          payload.registrationCutoffAt = last ? (last.data().createdAt || null) : null;
+        } catch (error) {
+          functions.logger.warn("registration cutoff skipped", { message: error.message });
+          payload.registrationCutoffAt = null;
+        }
+      } else {
+        payload.registrationCutoffAt = null;
       }
       const idRaw = String(data.id || "").trim();
       const isCreate = !idRaw;

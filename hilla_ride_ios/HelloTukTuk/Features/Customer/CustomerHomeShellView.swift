@@ -20,7 +20,8 @@ struct CustomerHomeShellView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            AnnouncementBannerView(audience: "customers")
+            CustomerOffersBarView()
+            CustomerAdminAnnouncementView()
             Group {
                 if CustomerFeatureFlags.storesTabEnabled, selectedTab == 1 {
                     MarketplaceHomeView()
