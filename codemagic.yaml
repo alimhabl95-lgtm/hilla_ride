@@ -21,7 +21,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.0"
-        BUILD_NUMBER: "141"
+        BUILD_NUMBER: "142"
       flutter: stable
       # App Store Connect requires the iOS 27 SDK (Xcode 27+) from April 2027 (ITMS-90725).
       xcode: "27.2"
@@ -119,34 +119,29 @@ workflows:
       - name: Upload IPA to App Store Connect
         script: |
           set +e
-          set +o pipefail
-          # A failed tool upgrade must not hide the upload. Xcode 27 also
-          # prints a cleanup ERROR after UPLOAD SUCCEEDED; that is still success.
-          python3 -m pip install --user --upgrade 'codemagic-cli-tools>=0.70.1'
-          export PATH="$HOME/Library/Python/3.9/bin:$HOME/Library/Python/3.11/bin:$HOME/Library/Python/3.12/bin:$HOME/Library/Python/3.13/bin:$PATH"
-          hash -r
-          echo "Publisher: $(app-store-connect --version 2>&1)"
+          # Use the preinstalled publisher. A pip upgrade was replacing it and
+          # exiting before Apple received the IPA.
+          PUBLISHER=$(command -v app-store-connect)
+          echo "Publisher: $PUBLISHER"
+          "$PUBLISHER" --version
           IPA=$(ls "$CM_BUILD_DIR"/build/ios/ipa/*.ipa | head -1)
           echo "Publishing $IPA"
-          app-store-connect publish --path "$IPA" --altool-verbose-logging > /tmp/asc-publish.log 2>&1
+          echo "API key id present: $([ -n "$APP_STORE_CONNECT_KEY_IDENTIFIER" ] && echo yes || echo no)"
+          echo "API issuer present: $([ -n "$APP_STORE_CONNECT_ISSUER_ID" ] && echo yes || echo no)"
+          "$PUBLISHER" publish --path "$IPA" > /tmp/asc-publish.log 2>&1
           STATUS=$?
           cat /tmp/asc-publish.log
           if grep -E -q "UPLOAD SUCCEEDED|No errors uploading" /tmp/asc-publish.log; then
-            echo "App Store Connect accepted the IPA"
+            echo "ASC_UPLOAD_RESULT=success"
             exit 0
           fi
-          echo "UPLOAD_ERROR status=$STATUS"
-          LOG_DIR="$HOME/Library/Logs/ContentDelivery"
-          if [ -d "$LOG_DIR" ]; then
-            LATEST=$(find "$LOG_DIR" -type f \( -name '*.log' -o -name '*.txt' \) -print | xargs ls -t 2>/dev/null | head -1)
-            if [ -n "$LATEST" ]; then
-              echo "----- $LATEST -----"
-              tail -n 160 "$LATEST"
-            fi
-          fi
+          echo "ASC_UPLOAD_RESULT=failed status=$STATUS"
+          echo "----- upload log tail -----"
+          tail -n 80 /tmp/asc-publish.log
           exit 1
     artifacts:
       - build/ios/ipa/*.ipa
+      - /tmp/asc-publish.log
       - /tmp/xcodebuild_logs/*.log
 
   hello-tuk-tuk-native-ios:
