@@ -10,15 +10,20 @@ function normalizeAppLocale(value) {
 
 function ridePushCopy(locale, kind) {
   const ar = normalizeAppLocale(locale) === "ar";
-  if (kind === "driver_offer") {
+  if (kind === "driver_offer" || kind === "driver_offer_covered") {
+    const covered = kind === "driver_offer_covered";
     return ar
       ? {
           title: "طلب مشوار جديد",
-          body: "لديك طلب مشوار جديد، اضغط لعرض التفاصيل.",
+          body: covered
+            ? "مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk. اضغط لعرض التفاصيل."
+            : "لديك طلب مشوار جديد، اضغط لعرض التفاصيل.",
         }
       : {
           title: "New ride request",
-          body: "You have a new ride request. Tap to view the details.",
+          body: covered
+            ? "This ride is free for the customer and covered by Hello Tuk-Tuk. Tap to view the details."
+            : "You have a new ride request. Tap to view the details.",
         };
   }
   return ar

@@ -168,6 +168,7 @@ class PromotionHomeAd {
     this.titleAr = '',
     this.bodyEn = '',
     this.bodyAr = '',
+    this.imageUrl = '',
   });
 
   final bool enabled;
@@ -175,6 +176,7 @@ class PromotionHomeAd {
   final String titleAr;
   final String bodyEn;
   final String bodyAr;
+  final String imageUrl;
 
   factory PromotionHomeAd.fromMap(Map<String, dynamic> m) => PromotionHomeAd(
         enabled: m['enabled'] == true,
@@ -182,6 +184,7 @@ class PromotionHomeAd {
         titleAr: '${m['titleAr'] ?? ''}',
         bodyEn: '${m['bodyEn'] ?? ''}',
         bodyAr: '${m['bodyAr'] ?? ''}',
+        imageUrl: '${m['imageUrl'] ?? ''}',
       );
 
   Map<String, dynamic> toPayload() => {
@@ -190,6 +193,7 @@ class PromotionHomeAd {
         'titleAr': titleAr,
         'bodyEn': bodyEn,
         'bodyAr': bodyAr,
+        'imageUrl': imageUrl,
       };
 }
 

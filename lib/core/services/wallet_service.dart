@@ -231,11 +231,15 @@ class WalletService {
     required String driverId,
     required int amountIqd,
     required String note,
+    bool promotional = false,
+    String idempotencyKey = '',
   }) async {
     await _functions.httpsCallable('adjustDriverWallet').call({
       'driverId': driverId,
       'amountIqd': amountIqd,
       'note': note.trim(),
+      if (promotional) 'promotional': true,
+      if (idempotencyKey.trim().isNotEmpty) 'idempotencyKey': idempotencyKey.trim(),
     });
   }
 

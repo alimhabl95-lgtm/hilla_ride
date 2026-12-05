@@ -39,6 +39,7 @@ function authAdminCallable(handler) {
 })();
 
 const { normalizeAppLocale, ridePushCopy } = require("./notification_copy");
+const { driverFreeRideCompensationIqd } = require("./promotions");
 
 const {
   createSendWhatsAppOtp,
@@ -259,7 +260,10 @@ async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
     const userDoc = await admin.firestore().collection("users").doc(String(driverId)).get();
     locale = userDoc.data() && userDoc.data().appLocale;
   }
-  const copy = ridePushCopy(locale, "driver_offer");
+  const coveredByCompany =
+    ride?.loyaltyFreeRide === true ||
+    String(ride?.promoCode || "").toUpperCase() === "LOYALTY";
+  const copy = ridePushCopy(locale, coveredByCompany ? "driver_offer_covered" : "driver_offer");
   const sent = await sendToToken(
     token,
     copy.title,
@@ -964,7 +968,8 @@ exports.onRideUpdated = functions.firestore
           );
       }
 
-      // Platform pays the driver the full original fare for loyalty free rides.
+      // Hello Tuk-Tuk pays the quoted fare into the withdrawable balance.
+      // The credit is not promotional lock, and the idempotency key blocks a second payment.
       const isLoyaltyFree =
         after.loyaltyFreeRide === true ||
         String(after.promoCode || "").toUpperCase() === "LOYALTY";
@@ -974,29 +979,28 @@ exports.onRideUpdated = functions.firestore
         after.loyaltyCompApplied !== true &&
         after.driverId
       ) {
-        const originalFare = Math.max(
-          0,
-          Math.trunc(Number(after.originalFareIqd) || 0),
-        );
-        const discountFallback = Math.max(
-          0,
-          Math.trunc(Number(after.promoDiscountIqd) || 0),
-        );
-        const creditIqd = originalFare > 0 ? originalFare : discountFallback;
+        const creditIqd = driverFreeRideCompensationIqd(after);
         if (creditIqd > 0) {
           try {
-            await applyWalletDelta({
+            const credit = await applyWalletDelta({
               driverId: String(after.driverId),
               amountIqd: creditIqd,
               type: "bonus",
               createdBy: "system",
               note: "Free Ride Compensation",
-              description: "Free Ride Compensation",
+              description: "Hello Tuk-Tuk free ride compensation",
               rideId,
               referenceId: `LOYALTY-COMP-${rideId}`,
               idempotencyKey: `LOYALTY-COMP-${rideId}`,
+              lockPromotional: false,
             });
             loyaltyCompIqd = creditIqd;
+            if (credit?.duplicate === true) {
+              await change.after.ref.set(
+                { loyaltyCompApplied: true, loyaltyCompIqd: creditIqd },
+                { merge: true },
+              );
+            } else {
             await change.after.ref.set(
               {
                 loyaltyCompApplied: true,
@@ -1021,18 +1025,19 @@ exports.onRideUpdated = functions.firestore
                 null;
               await sendToToken(
                 token,
-                "Loyalty ride paid",
-                `You received ${creditIqd} IQD for a loyalty free ride`,
+                "Free ride covered",
+                `Hello Tuk-Tuk added ${creditIqd} IQD to your withdrawable balance`,
                 {
                   type: "driver_loyalty_comp",
                   rideId,
                   amountIqd: String(creditIqd),
-                  titleAr: "تعويض مشوار الولاء",
-                  bodyAr: `حصلت على ${creditIqd} د.ع تعويضاً لمشوار ولاء مجاني`,
+                  titleAr: "تعويض المشوار المجاني",
+                  bodyAr: `أضافت Hello Tuk-Tuk ${creditIqd} د.ع إلى رصيدك القابل للسحب`,
                 },
                 "default",
               );
             } catch (_) {}
+            }
           } catch (error) {
             functions.logger.error("loyalty compensation failed", {
               rideId,

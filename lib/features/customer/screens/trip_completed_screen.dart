@@ -122,9 +122,19 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                             ),
                             child: Divider(height: 1),
                           ),
+                          if (ride.isLoyaltyFreeRide)
+                            Text(
+                              l10n.localeName.startsWith('ar')
+                                  ? 'رحلتك الحالية مجانية'
+                                  : 'Your current ride is free',
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppBrandAssets.brandGold,
+                                  ),
+                            ),
                           Text(
                             fareService.formatIqd(
-                              ride.fareAmountIqd,
+                              ride.isLoyaltyFreeRide ? 0 : ride.fareAmountIqd,
                               locale: l10n.localeName,
                             ),
                             style: Theme.of(context)

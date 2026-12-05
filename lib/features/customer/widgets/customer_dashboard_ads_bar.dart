@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/home_banner_config.dart';
+import 'package:hilla_ride/core/models/reward_progress.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -18,6 +19,8 @@ class _OfferSlide {
     this.target = 0,
     this.remaining = 0,
     this.earned = false,
+    this.imageUrl = '',
+    this.ready = false,
   });
 
   final String title;
@@ -27,6 +30,8 @@ class _OfferSlide {
   final int target;
   final int remaining;
   final bool earned;
+  final String imageUrl;
+  final bool ready;
 
   bool get hasProgress => target > 0;
 }
@@ -75,22 +80,18 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
     required List<QueryDocumentSnapshot<Map<String, dynamic>>> progressDocs,
     required bool isAr,
   }) {
-    var toward = 0;
+    var windowRides = 0;
     var target = ad.ridesRequired;
-    var remaining = target;
+    var rewardReady = false;
 
     final promoId = (ad.promotionId ?? '').trim();
     if (promoId.isNotEmpty) {
       for (final doc in progressDocs) {
         final data = doc.data();
         if ('${data['promotionId'] ?? ''}' != promoId) continue;
-        target = (data['target'] as num?)?.toInt() ?? target;
-        final windowRides = (data['windowRides'] as num?)?.toInt() ?? 0;
-        if (target > 0) {
-          toward = windowRides % target;
-          if (toward == 0 && windowRides > 0) toward = target;
-          remaining = toward >= target ? 0 : (target - toward);
-        }
+        windowRides = (data['windowRides'] as num?)?.toInt() ?? 0;
+        rewardReady = data['rewardReady'] == true;
+        if (target <= 0) target = (data['target'] as num?)?.toInt() ?? target;
         break;
       }
     }
@@ -102,21 +103,32 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       );
     }
 
-    final earned = target > 0 && remaining == 0 && toward > 0;
-    final n = target > 0 ? target : ad.ridesRequired;
     final type = ad.promotionType;
-    String title;
     final mentionsFree = ad.localizedReward(isAr).contains('مجاني') ||
         ad.localizedTitle(isAr).contains('مجاني') ||
         ad.localizedBody(isAr).contains('مجاني') ||
         ad.localizedReward(isAr).toLowerCase().contains('free');
-    if (n > 0 && (type == 'free_ride_every_n' || (type.isEmpty && mentionsFree))) {
-      title = isAr ? 'كل $n مشاوير، مشوار علينا!' : 'Every $n rides, one is on us!';
-    } else if (n > 0 && type == 'ride_count_cash') {
-      final reward = ad.localizedReward(isAr);
-      title = isAr
-          ? 'كل $n مشاوير، تربح $reward'
-          : 'Every $n rides, earn $reward';
+    final isFree = target > 0 && (type == 'free_ride_every_n' || (type.isEmpty && mentionsFree));
+    final isCash = target > 0 && (type == 'ride_count_cash' || type == 'ride_bonus');
+    final progress = rewardProgressView(
+      windowRides: windowRides,
+      target: target,
+      freeRidesRemaining: isFree ? (user?.loyaltyFreeRidesRemaining ?? 0) : 0,
+      rewardReady: isFree && rewardReady,
+    );
+    final toward = progress.toward;
+    final remaining = progress.remaining;
+    target = progress.target;
+    final earned = progress.ready && isFree;
+    String title;
+    if (earned) {
+      title = isAr ? 'مشوارك القادم مجاني' : 'Your next ride is free';
+    } else if (target > 0 && remaining > 0 && (isFree || isCash)) {
+      title = _remainingLine(
+        isAr: isAr,
+        remaining: remaining,
+        cash: isCash ? ad.localizedReward(isAr) : '',
+      );
     } else if (type == 'discount' && ad.localizedReward(isAr).isNotEmpty) {
       final reward = ad.localizedReward(isAr);
       title = isAr ? 'خصم $reward' : reward;
@@ -130,8 +142,8 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
           ? 'عرض خاص لأول $first زبون يسجل بالتطبيق'
           : 'A special offer for the first $first customers who register';
     }
-    if (earned && user != null && user.loyaltyFreeRidesRemaining > 0) {
-      body = isAr ? 'مكافأتك جاهزة للاستخدام.' : 'Your reward is ready to use.';
+    if (earned) {
+      body = isAr ? 'احجز الآن مجاناً' : 'Book now for free.';
     }
 
     return _OfferSlide(
@@ -141,8 +153,26 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       toward: toward,
       target: target,
       remaining: remaining,
-      earned: earned || (user != null && user.loyaltyFreeRidesRemaining > 0 && remaining == 0),
+      earned: earned,
+      imageUrl: (ad.imageUrl ?? '').trim(),
+      ready: earned && isFree,
     );
+  }
+
+  String _remainingLine({
+    required bool isAr,
+    required int remaining,
+    required String cash,
+  }) {
+    if (!isAr) {
+      final rides = remaining == 1 ? 'paid ride' : 'paid rides';
+      if (cash.isNotEmpty) return '$remaining more $rides to earn $cash';
+      return '$remaining more $rides for a free ride';
+    }
+    final rides = remaining == 1 ? 'مشوار' : 'مشاوير';
+    final left = remaining == 1 ? 'باقيلك مشوار واحد' : 'باقيلك $remaining $rides';
+    if (cash.isNotEmpty) return '$left وتحصل على $cash';
+    return '$left وتحصل على مشوار مجاني';
   }
 
   List<_OfferSlide> _slides({
@@ -155,20 +185,6 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
     final slides = <_OfferSlide>[];
     final usedPromo = <String>{};
 
-    if (user != null && user.loyaltyFreeRidesRemaining > 0) {
-      final n = user.loyaltyFreeRidesRemaining;
-      slides.add(_OfferSlide(
-        title: isAr ? 'مشوارك المجاني جاهز' : 'Your free ride is ready',
-        body: isAr
-            ? (n == 1
-                ? 'احجز الآن — هذه الرحلة مجانية.'
-                : 'لديك $n مشاوير مجانية. احجز الآن.')
-            : (n == 1
-                ? 'Book now — this trip is free.'
-                : 'You have $n free rides. Book now.'),
-      ));
-    }
-
     for (final ad in ads.where((ad) => (ad.promotionId ?? '').trim().isNotEmpty)) {
       if (user != null &&
           !ad.visibleToCustomer(user.createdAt, user.completedRidesCount)) {
@@ -177,47 +193,41 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       if (slides.length >= 6) break;
       final promoId = (ad.promotionId ?? '').trim();
       usedPromo.add(promoId);
-      slides.add(_progressFor(
+      final slide = _progressFor(
         ad: ad,
         user: user,
         progressDocs: progressDocs,
         isAr: isAr,
-      ));
+      );
+      slides.add(slide);
     }
 
-    if (slides.isEmpty && user != null && user.homeRewardTitle.trim().isNotEmpty) {
-      slides.add(_OfferSlide(
-        title: user.homeRewardTitle.trim(),
-        body: user.homeRewardBody.trim(),
-      ));
+    final readySlides = slides.where((slide) => slide.ready).toList();
+    if (readySlides.isNotEmpty) {
+      slides.removeWhere((slide) => slide.ready);
+      slides.insert(0, readySlides.first);
+    }
+    final hasReady = readySlides.isNotEmpty;
+    if (!hasReady && user != null && user.loyaltyFreeRidesRemaining > 0) {
+      slides.insert(
+        0,
+        _OfferSlide(
+          title: isAr ? 'مشوارك القادم مجاني' : 'Your next ride is free',
+          body: isAr ? 'احجز الآن مجاناً' : 'Book now for free.',
+          ready: true,
+          earned: true,
+        ),
+      );
     }
 
     for (final ad in ads.where((ad) => (ad.promotionId ?? '').trim().isEmpty)) {
       if (slides.length >= 6) break;
       final title = ad.localizedTitle(isAr);
       if (title.isEmpty) continue;
-      slides.add(_OfferSlide(title: title, body: ad.localizedBody(isAr)));
-    }
-
-    for (final doc in progressDocs) {
-      final data = doc.data();
-      final promoId = '${data['promotionId'] ?? ''}';
-      if (promoId.isNotEmpty && usedPromo.contains(promoId)) continue;
-      final target = (data['target'] as num?)?.toInt() ?? 0;
-      if (target <= 0) continue;
-      final windowRides = (data['windowRides'] as num?)?.toInt() ?? 0;
-      var toward = windowRides % target;
-      if (toward == 0 && windowRides > 0) toward = target;
-      final remaining = toward >= target ? 0 : (target - toward);
-      if (remaining <= 0) continue;
       slides.add(_OfferSlide(
-        title: isAr ? 'عرض الإدارة' : 'Management offer',
-        body: isAr
-            ? 'أكملت $toward من $target مشوار — باقي $remaining'
-            : '$toward of $target rides — $remaining left',
-        toward: toward,
-        target: target,
-        remaining: remaining,
+        title: title,
+        body: ad.localizedBody(isAr),
+        imageUrl: (ad.imageUrl ?? '').trim(),
       ));
     }
 
@@ -349,7 +359,9 @@ class _OfferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final image = theme.imageUrl.trim();
+    final image = slide.imageUrl.trim().isNotEmpty
+        ? slide.imageUrl.trim()
+        : theme.imageUrl.trim();
     final gold = slide.title.trim().isNotEmpty ? slide.title.trim() : slide.body.trim();
     final detail = slide.title.trim().isNotEmpty &&
             slide.body.trim().isNotEmpty &&
@@ -358,7 +370,7 @@ class _OfferCard extends StatelessWidget {
         : '';
     final end = Color.lerp(theme.background, const Color(0xFF06382C), 0.28) ??
         theme.background;
-    return Container(
+    final card = Container(
       margin: const EdgeInsets.symmetric(horizontal: 2),
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -414,16 +426,31 @@ class _OfferCard extends StatelessWidget {
                       height: 1.2,
                     ),
                   ),
-                  if (detail.isNotEmpty || slide.hasProgress) ...[
+                  if (slide.hasProgress) ...[
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        minHeight: 5,
+                        value: (slide.toward / slide.target).clamp(0, 1),
+                        backgroundColor: Colors.white24,
+                        color: theme.accent,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${slide.toward}/${slide.target}',
+                      style: TextStyle(
+                        color: theme.text.withValues(alpha: 0.9),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                  if (detail.isNotEmpty && (slide.ready || !slide.hasProgress)) ...[
                     const SizedBox(height: 4),
                     Text(
-                      slide.hasProgress
-                          ? (slide.earned
-                              ? (isAr ? 'مكافأتك جاهزة' : 'Reward ready')
-                              : (isAr
-                                  ? 'باقيلك ${slide.remaining} مشوار · ${slide.toward}/${slide.target}'
-                                  : '${slide.remaining} rides left · ${slide.toward}/${slide.target}'))
-                          : detail,
+                      detail,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -442,6 +469,29 @@ class _OfferCard extends StatelessWidget {
           const SizedBox(width: 4),
         ],
       ),
+    );
+    if (!slide.ready) return card;
+    return GestureDetector(
+      onTap: () {
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(slide.title),
+            content: Text(
+              isAr
+                  ? 'مشوارك القادم مجاني. عند الحجز تظهر رحلتك الحالية مجانية والسعر صفر دينار. بعد الإكمال تصل أجرة السائق إلى رصيده القابل للسحب، وتتحملها Hello Tuk-Tuk.'
+                  : 'Your next ride is free. The fare is 0 IQD. After the trip, Hello Tuk-Tuk pays the driver into their withdrawable balance.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(isAr ? 'حسناً' : 'OK'),
+              ),
+            ],
+          ),
+        );
+      },
+      child: card,
     );
   }
 }

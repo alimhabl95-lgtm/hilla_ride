@@ -125,6 +125,7 @@ class WalletConfig {
     this.withdrawalsEnabled = true,
     /// Auto-credited to driver wallet on approve. 0 disables.
     this.registrationBonusIqd = 0,
+    this.welcomeCreditEnabled = true,
     this.companySuperQiNumber = '',
     this.companySuperQiName = 'Hello Tuk-Tuk',
     /// WhatsApp number drivers use to send SuperQi / payment receipts.
@@ -143,6 +144,7 @@ class WalletConfig {
   final int maxWithdrawalIqd;
   final bool withdrawalsEnabled;
   final int registrationBonusIqd;
+  final bool welcomeCreditEnabled;
   final String companySuperQiNumber;
   final String companySuperQiName;
   final String managerWhatsappNumber;
@@ -161,6 +163,8 @@ class WalletConfig {
       withdrawalsEnabled: data['withdrawalsEnabled'] as bool? ?? true,
       registrationBonusIqd:
           (data['registrationBonusIqd'] as num?)?.toInt() ?? 0,
+      welcomeCreditEnabled: data['welcomeCreditEnabled'] as bool? ??
+          ((data['registrationBonusIqd'] as num?)?.toInt() ?? 0) > 0,
       companySuperQiNumber: data['companySuperQiNumber'] as String? ?? '',
       companySuperQiName:
           data['companySuperQiName'] as String? ?? 'Hello Tuk-Tuk',
@@ -183,6 +187,7 @@ class WalletConfig {
         'maxWithdrawalIqd': maxWithdrawalIqd,
         'withdrawalsEnabled': withdrawalsEnabled,
         'registrationBonusIqd': registrationBonusIqd,
+        'welcomeCreditEnabled': welcomeCreditEnabled,
         'companySuperQiNumber': companySuperQiNumber,
         'companySuperQiName': companySuperQiName,
         'managerWhatsappNumber': managerWhatsappNumber,

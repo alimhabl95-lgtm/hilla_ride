@@ -563,6 +563,7 @@ class Ride {
     this.originalFareIqd = 0,
     this.promoDiscountIqd = 0,
     this.promoCode = '',
+    this.loyaltyFreeRide = false,
     this.offeredDriverIds = const [],
     this.rideNumber = '',
   });
@@ -595,9 +596,17 @@ class Ride {
   final int originalFareIqd;
   final int promoDiscountIqd;
   final String promoCode;
+  final bool loyaltyFreeRide;
   final String rideNumber;
 
   bool get isCashPaymentComplete => cashCollectedByDriver;
+
+  bool get isLoyaltyFreeRide =>
+      loyaltyFreeRide || promoCode.toUpperCase() == 'LOYALTY';
+
+  /// Fare Hello Tuk-Tuk pays the driver when the customer rides for free.
+  int get coveredFareIqd =>
+      originalFareIqd > 0 ? originalFareIqd : fareAmountIqd;
 
   factory Ride.fromMap(String id, Map<String, dynamic> data) {
     String asText(dynamic value, [String fallback = '']) {
@@ -642,6 +651,7 @@ class Ride {
       originalFareIqd: (data['originalFareIqd'] as num?)?.toInt() ?? 0,
       promoDiscountIqd: (data['promoDiscountIqd'] as num?)?.toInt() ?? 0,
       promoCode: asText(data['promoCode']),
+      loyaltyFreeRide: data['loyaltyFreeRide'] as bool? ?? false,
       offeredDriverIds: (data['offeredDriverIds'] as List<dynamic>?)
               ?.map((value) => value.toString())
               .where((value) => value.isNotEmpty)
@@ -681,6 +691,7 @@ class Ride {
       if (originalFareIqd > 0) 'originalFareIqd': originalFareIqd,
       if (promoDiscountIqd > 0) 'promoDiscountIqd': promoDiscountIqd,
       if (promoCode.isNotEmpty) 'promoCode': promoCode,
+      if (loyaltyFreeRide) 'loyaltyFreeRide': true,
       if (rideNumber.isNotEmpty) 'rideNumber': rideNumber,
     };
   }

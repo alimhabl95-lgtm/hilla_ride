@@ -22,6 +22,14 @@ test("customer accept copy matches the required Arabic notification", () => {
   assert.equal(copy.body, "تم قبول طلبك من قبل السائق، السائق في طريقه إليك.");
 });
 
+test("a covered free ride tells the driver Hello Tuk-Tuk pays", () => {
+  const copy = ridePushCopy("ar", "driver_offer_covered");
+  assert.equal(copy.title, "طلب مشوار جديد");
+  assert.match(copy.body, /Hello Tuk-Tuk/);
+  const english = ridePushCopy("en", "driver_offer_covered");
+  assert.match(english.body, /covered by Hello Tuk-Tuk/);
+});
+
 test("english accounts get english ride copy", () => {
   const driver = ridePushCopy("en", "driver_offer");
   const customer = ridePushCopy("en", "customer_accepted");

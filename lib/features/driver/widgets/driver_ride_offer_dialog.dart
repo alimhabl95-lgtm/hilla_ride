@@ -259,7 +259,9 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
                     children: [
                       Text(
                         _fare.formatIqd(
-                          ride.fareAmountIqd,
+                          ride.isLoyaltyFreeRide
+                              ? ride.coveredFareIqd
+                              : ride.fareAmountIqd,
                           locale: l10n.localeName,
                         ),
                         textAlign: TextAlign.center,
@@ -268,6 +270,18 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
                               color: AppBrandAssets.brandTealDark,
                             ),
                       ),
+                      if (ride.isLoyaltyFreeRide) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          isAr
+                              ? 'مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk'
+                              : 'Free for the customer. Covered by Hello Tuk-Tuk',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.md),
                       Text(
                         '${l10n.pickup}: ${ride.pickupLabel}',

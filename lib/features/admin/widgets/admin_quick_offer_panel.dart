@@ -79,6 +79,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
       if (_kind == _QuickKind.freeRide) {
         config['ridesRequired'] = rides;
         config['freeRides'] = 1;
+        config['repeats'] = true;
       } else {
         final amt = int.tryParse(_amount.text.trim()) ?? 0;
         if (amt <= 0) throw StateError(isAr ? 'المبلغ مطلوب' : 'Amount is required');
@@ -105,7 +106,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
                 maxCustomers > 0
             ? maxCustomers
             : null,
-        'maxRewardsPerUser': 1,
+        'maxRewardsPerUser': _kind == _QuickKind.freeRide ? 100 : 1,
         'homeAd': {
           'enabled': true,
           'titleAr': title,
@@ -135,11 +136,7 @@ class _AdminQuickOfferPanelState extends State<AdminQuickOfferPanel> {
       );
       _titleAr.clear();
       _bodyAr.clear();
-      widget.onNavigate?.call(
-        _audience == PromotionAudience.driver
-            ? AdminMainNav.driverRewards
-            : AdminMainNav.customerRewards,
-      );
+      widget.onNavigate?.call(AdminMainNav.rewards);
     } catch (e) {
       if (mounted) setState(() => _error = '$e');
     } finally {

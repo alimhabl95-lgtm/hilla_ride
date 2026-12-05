@@ -77,8 +77,9 @@ class _DriverDashboardAnnouncementsCardState
                 : HomeBannerConfig.fromMap(bannerSnap.data?.data()).driver;
             final isAr = Localizations.localeOf(context).languageCode == 'ar';
             final items = snapshot.data ?? const [];
+            final livePromo = items.any((item) => (item.promotionId ?? '').trim().isNotEmpty);
             final rewards = <Announcement>[
-              if (driver != null && driver.homeRewardTitle.trim().isNotEmpty)
+              if (livePromo && driver != null && driver.homeRewardTitle.trim().isNotEmpty)
                 Announcement(
                   id: 'home_reward_snippet',
                   audience: 'drivers',

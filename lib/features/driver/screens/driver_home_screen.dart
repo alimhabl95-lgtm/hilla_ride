@@ -1050,6 +1050,16 @@ class _ActiveRidePanel extends StatelessWidget {
                                           color: AppBrandAssets.brandMuted,
                                         ),
                                   ),
+                                if (ride.isLoyaltyFreeRide)
+                                  Text(
+                                    l10n.localeName.startsWith('ar')
+                                        ? 'مشوار مجاني وتتحمله Hello Tuk-Tuk'
+                                        : 'Free ride covered by Hello Tuk-Tuk',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
                               ],
                             ),
                           ),
@@ -1066,7 +1076,9 @@ class _ActiveRidePanel extends StatelessWidget {
                             ),
                             child: Text(
                               fareService.formatIqd(
-                                ride.fareAmountIqd,
+                                ride.isLoyaltyFreeRide
+                                    ? ride.coveredFareIqd
+                                    : ride.fareAmountIqd,
                                 locale: l10n.localeName,
                               ),
                               style: Theme.of(context)
@@ -1163,7 +1175,11 @@ class _ActiveRidePanel extends StatelessWidget {
                     actionButton(
                       rideId: ride.id,
                       action: 'cash',
-                      label: l10n.cashCollected,
+                      label: ride.isLoyaltyFreeRide
+                          ? (l10n.localeName.startsWith('ar')
+                              ? 'تأكيد المشوار المجاني'
+                              : 'Confirm free ride')
+                          : l10n.cashCollected,
                       icon: Icons.payments_outlined,
                       onPressed: () => onConfirmCash(ride),
                     ),

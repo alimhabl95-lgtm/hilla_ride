@@ -204,9 +204,13 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                         const SizedBox(width: AppSpacing.md),
                         Expanded(
                           child: AppStatCard(
-                            label: l10n.cashFare,
+                            label: ride.isLoyaltyFreeRide
+                                ? (l10n.localeName.startsWith('ar')
+                                    ? 'رحلتك الحالية مجانية'
+                                    : 'Your current ride is free')
+                                : l10n.cashFare,
                             value: _fareService.formatIqd(
-                              ride.fareAmountIqd,
+                              ride.isLoyaltyFreeRide ? 0 : ride.fareAmountIqd,
                               locale: l10n.localeName,
                             ),
                             icon: Icons.payments_outlined,

@@ -1737,6 +1737,7 @@ extension RideCopy on Ride {
     int? driverRating,
     String? driverFeedback,
     DateTime? ratedAt,
+    bool? loyaltyFreeRide,
   }) {
     return Ride(
       id: id,
@@ -1764,6 +1765,13 @@ extension RideCopy on Ride {
       driverRating: driverRating ?? this.driverRating,
       driverFeedback: driverFeedback ?? this.driverFeedback,
       ratedAt: ratedAt ?? this.ratedAt,
+      districtId: districtId,
+      subDistrictId: subDistrictId,
+      originalFareIqd: originalFareIqd,
+      promoDiscountIqd: promoDiscountIqd,
+      promoCode: promoCode,
+      loyaltyFreeRide: loyaltyFreeRide ?? this.loyaltyFreeRide,
+      rideNumber: rideNumber,
     );
   }
 }

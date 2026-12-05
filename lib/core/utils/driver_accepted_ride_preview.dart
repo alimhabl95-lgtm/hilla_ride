@@ -30,6 +30,7 @@ Ride driverAcceptedRidePreview(Ride ride, String driverId) {
     originalFareIqd: ride.originalFareIqd,
     promoDiscountIqd: ride.promoDiscountIqd,
     promoCode: ride.promoCode,
+    loyaltyFreeRide: ride.loyaltyFreeRide,
     offeredDriverIds: ride.offeredDriverIds,
     rideNumber: ride.rideNumber,
   );

@@ -131,6 +131,7 @@ function sanitizePromotion(data = {}) {
     case "free_ride_every_n":
       config.ridesRequired = positive(raw.ridesRequired, "Rides required");
       config.freeRides = Math.max(1, toInt(raw.freeRides, 1));
+      config.repeats = raw.repeats !== false;
       break;
     case "ride_count_cash":
     case "ride_bonus":
@@ -210,6 +211,7 @@ function sanitizePromotion(data = {}) {
       titleAr: String(ad.titleAr || "").trim(),
       bodyEn: String(ad.bodyEn || "").trim(),
       bodyAr: String(ad.bodyAr || "").trim(),
+      imageUrl: String(ad.imageUrl || "").trim(),
     };
   }
 
@@ -316,6 +318,95 @@ function promotionIsLive(promo, now = new Date()) {
 function budgetRemaining(promo) {
   if (promo.budgetIqd == null) return Infinity;
   return promo.budgetIqd - toInt(promo.stats?.spentIqd, 0);
+}
+
+/** Only a finished paid trip advances a reward. Cancelled and free rides do not. */
+function rideCountsTowardReward(ride) {
+  if (!ride) return false;
+  if (String(ride.status || "") !== "completed") return false;
+  if (ride.loyaltyFreeRide === true) return false;
+  if (String(ride.promoCode || "").toUpperCase() === "LOYALTY") return false;
+  return toInt(ride.fareAmountIqd, 0) > 0;
+}
+
+/**
+ * How many times one customer can be granted this promotion.
+ * A free-ride campaign repeats unless the admin turns repeats off or sets a cap above 1.
+ * The stored default of 1 is the old editor default, not an intentional one-time campaign.
+ */
+function rewardGrantCap(promo) {
+  const configured = Math.max(0, toInt(promo?.maxRewardsPerUser, 0));
+  const recurring = promo?.type === "free_ride_every_n" && promo?.config?.repeats !== false;
+  if (recurring && configured <= 1) return 1000;
+  return Math.max(1, configured || 1);
+}
+
+/** After a free ride is used, the next cycle keeps only the leftover paid rides. */
+function restartRewardCycle({ windowRides = 0, target = 1 } = {}) {
+  const n = Math.max(1, toInt(target, 1));
+  const rides = Math.max(0, toInt(windowRides, 0));
+  const toward = rides % n;
+  return {
+    windowRides: toward,
+    toward,
+    remaining: n - toward,
+    target: n,
+    ready: false,
+  };
+}
+
+/** Quoted trip fare Hello Tuk-Tuk pays into the driver's withdrawable balance. */
+function driverFreeRideCompensationIqd(ride) {
+  if (!ride) return 0;
+  if (String(ride.status || "") === "cancelled") return 0;
+  const isLoyalty =
+    ride.loyaltyFreeRide === true ||
+    String(ride.promoCode || "").toUpperCase() === "LOYALTY";
+  if (!isLoyalty) return 0;
+  const original = Math.max(0, toInt(ride.originalFareIqd, 0));
+  const discount = Math.max(0, toInt(ride.promoDiscountIqd, 0));
+  return original > 0 ? original : discount;
+}
+
+/**
+ * Banner copy generated on the server so the app only displays it.
+ * `remaining` is the paid rides still needed. `ready` means the free ride
+ * is already granted and waiting to be used.
+ */
+function rewardProgressCopy({
+  type = "",
+  remaining = 0,
+  target = 0,
+  amountIqd = 0,
+  ready = false,
+} = {}) {
+  const left = Math.max(0, toInt(remaining, 0));
+  const ridesAr = left === 1 ? "مشوار" : "مشاوير";
+  const ridesEn = left === 1 ? "paid ride" : "paid rides";
+  const leftAr = left === 1 ? "باقيلك مشوار واحد" : `باقيلك ${left} ${ridesAr}`;
+  if (ready) {
+    return {
+      titleAr: "مشوارك القادم مجاني",
+      titleEn: "Your next ride is free",
+      bodyAr: "احجز الآن مجاناً",
+      bodyEn: "Book now for free.",
+    };
+  }
+  if (type === "ride_count_cash" || type === "ride_bonus") {
+    const amount = Math.max(0, toInt(amountIqd, 0));
+    return {
+      titleAr: `${leftAr} وتحصل على ${amount} د.ع`,
+      titleEn: `${left} more ${ridesEn} to earn ${amount} IQD`,
+      bodyAr: target > 0 ? `المطلوب ${target} مشاوير مدفوعة.` : "",
+      bodyEn: target > 0 ? `${target} paid rides required.` : "",
+    };
+  }
+  return {
+    titleAr: `${leftAr} وتحصل على مشوار مجاني`,
+    titleEn: `${left} more ${ridesEn} for a free ride`,
+    bodyAr: target > 0 ? `المطلوب ${target} مشاوير مدفوعة.` : "",
+    bodyEn: target > 0 ? `${target} paid rides required.` : "",
+  };
 }
 
 /** Eligibility from a user (customers) or driver profile. */
@@ -601,6 +692,7 @@ function createPromotionsModule({
         registrationCutoffAt: promo.registrationCutoffAt || null,
         rewardValueAr: defaults.rewardValueAr || "",
         rewardValueEn: defaults.rewardValueEn || "",
+        imageUrl: String(ad.imageUrl || "").trim(),
         startsAt: promo.startAt || null,
         expiresAt: promo.endAt || null,
         updatedAt: FieldValue.serverTimestamp(),
@@ -759,16 +851,20 @@ function createPromotionsModule({
     const markerRef = col("promotionRides").doc(rideId);
     const queueRef = col("promotionFreeRideQueue").doc(customerId);
     const value = Math.max(0, Math.trunc(Number(valueIqd) || 0));
-    await db().runTransaction(async (tx) => {
+    const recorded = await db().runTransaction(async (tx) => {
       const [marker, queue] = await Promise.all([tx.get(markerRef), tx.get(queueRef)]);
-      if (marker.data()?.freeRideRecorded === true) return;
+      if (marker.data()?.freeRideRecorded === true) return false;
       const items = Array.isArray(queue.data()?.items) ? queue.data().items : [];
-      tx.set(markerRef, { freeRideRecorded: true, freeRideValueIqd: value }, { merge: true });
       if (items.length === 0) {
+        tx.set(markerRef, { freeRideRecorded: true, freeRideValueIqd: value }, { merge: true });
         addExpense(tx, "legacyLoyaltyIqd", value);
-        return;
+        return true;
       }
       const [first, ...rest] = items;
+      const promoRef = col("promotions").doc(first.promotionId);
+      const progressRef = col("promotionProgress").doc(`${first.promotionId}_${customerId}`);
+      const [promoSnap, progressSnap] = await Promise.all([tx.get(promoRef), tx.get(progressRef)]);
+      tx.set(markerRef, { freeRideRecorded: true, freeRideValueIqd: value }, { merge: true });
       tx.set(queueRef, { items: rest, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       tx.set(col("promotionGrants").doc(first.grantId), {
         status: "redeemed",
@@ -776,7 +872,7 @@ function createPromotionsModule({
         valueIqd: FieldValue.increment(value),
         redeemedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
-      const promoRef = col("promotions").doc(first.promotionId);
+      const required = Math.max(1, toInt(promoSnap.data()?.config?.ridesRequired, 1));
       const reservedRelease = Math.max(0, Math.trunc(Number(ride.loyaltyReservedIqd) || 0));
       tx.set(promoRef, {
         stats: {
@@ -785,8 +881,24 @@ function createPromotionsModule({
           ...(reservedRelease > 0 ? { reservedIqd: FieldValue.increment(-reservedRelease) } : {}),
         },
       }, { merge: true });
+      if (progressSnap.exists) {
+        const cycle = restartRewardCycle({
+          windowRides: progressSnap.data().windowRides,
+          target: required,
+        });
+        tx.set(progressRef, {
+          windowRides: cycle.windowRides,
+          target: required,
+          rewardReady: rest.length > 0,
+          updatedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+      }
       addExpense(tx, "customerFreeRidesIqd", value);
+      return true;
     });
+    if (recorded) {
+      await refreshHomeRewardSnippet(customerId, "customer").catch(() => {});
+    }
   }
 
   async function loadLiveRidePromotions(audience) {
@@ -858,7 +970,8 @@ function createPromotionsModule({
         windowRides,
         rewardsInWindow,
       });
-      if (reached && rewardsCount < Math.max(1, toInt(promo.maxRewardsPerUser, 1))) {
+      const grantCap = rewardGrantCap(promo);
+      if (reached && rewardsCount < grantCap) {
         const firstReward = rewardsCount === 0;
         const beneficiariesFull =
           firstReward &&
@@ -949,6 +1062,7 @@ function createPromotionsModule({
         rewardsInWindow: rewardsInWindow + (granted ? 1 : 0),
         rewardsCount: rewardsCount + (granted ? 1 : 0),
         target: toInt(promo.config?.ridesRequired, 0),
+        rewardReady: granted?.kind === "free_ride" ? true : progress.rewardReady === true,
         lastRideId: rideId,
         updatedAt: FieldValue.serverTimestamp(),
         ...(progressSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
@@ -1039,27 +1153,30 @@ function createPromotionsModule({
       if (!RIDE_TYPES.has(promo.type)) continue;
       const target = Math.max(1, toInt(promo.config?.ridesRequired, 1));
       const progSnap = await col("promotionProgress").doc(`${promo.id}_${userId}`).get();
-      const windowRides = progSnap.exists ? toInt(progSnap.data().windowRides, 0) : 0;
+      const progress = progSnap.exists ? progSnap.data() || {} : {};
+      const windowRides = toInt(progress.windowRides, 0);
+      const rewardReady = progress.rewardReady === true;
       let toward = windowRides % target;
-      if (toward === 0 && windowRides > 0) toward = target;
+      if (!rewardReady && toward === 0 && windowRides > 0) toward = target;
+      if (rewardReady) toward = target;
       const remaining = toward >= target ? 0 : Math.max(0, target - toward);
       const defaults = defaultHomeAdCopy(promo);
       const ad = promo.homeAd || {};
       const titleAr = String(ad.titleAr || "").trim() || defaults.titleAr;
       const titleEn = String(ad.titleEn || "").trim() || defaults.titleEn;
-      const bodyAr =
-        remaining > 0
-          ? `أكملت ${toward} من ${target} مشوار — باقي ${remaining} للمكافأة`
-          : String(ad.bodyAr || "").trim() || defaults.bodyAr;
-      const bodyEn =
-        remaining > 0
-          ? `${toward} of ${target} rides — ${remaining} to go`
-          : defaults.bodyEn;
+      const ready = remaining <= 0 && toward > 0;
+      const copy = rewardProgressCopy({
+        type: promo.type,
+        remaining,
+        target,
+        amountIqd: toInt(promo.config?.amountIqd, 0),
+        ready,
+      });
       const candidate = {
-        titleAr,
-        titleEn,
-        bodyAr,
-        bodyEn,
+        titleAr: copy.titleAr || titleAr,
+        titleEn: copy.titleEn || titleEn,
+        bodyAr: copy.bodyAr || String(ad.bodyAr || "").trim(),
+        bodyEn: copy.bodyEn || String(ad.bodyEn || "").trim(),
         remaining,
         toward,
         target,
@@ -1105,14 +1222,13 @@ function createPromotionsModule({
         functions.logger.warn("promotion free ride record failed", { rideId, message: error.message }),
       );
     }
-    if (!verdict.qualified) return verdict;
 
     const customerId = String(ride.customerId || "");
     const driverId = String(ride.driverId || "");
-    const paid = toInt(ride.fareAmountIqd, 0) > 0 && ride.loyaltyFreeRide !== true;
+    const paid = rideCountsTowardReward(ride);
     const [customerPromos, driverPromos] = await Promise.all([
       customerId && paid ? loadLiveRidePromotions("customer") : [],
-      driverId ? loadLiveRidePromotions("driver") : [],
+      driverId && verdict.qualified ? loadLiveRidePromotions("driver") : [],
     ]);
     if (customerPromos.length > 0) {
       const profile = (await col("users").doc(customerId).get()).data() || {};
@@ -1805,6 +1921,11 @@ module.exports = {
   profileEligible,
   evaluateTrip,
   rideRewardReached,
+  rideCountsTowardReward,
+  rewardProgressCopy,
+  rewardGrantCap,
+  restartRewardCycle,
+  driverFreeRideCompensationIqd,
   dayKey,
   monthKey,
   DEFAULT_RULES,

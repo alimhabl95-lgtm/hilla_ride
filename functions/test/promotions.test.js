@@ -84,6 +84,63 @@ test("monthly cash reward is granted once per month", () => {
   assert.strictEqual(reached(200, 1), false);
 });
 
+test("only completed paid rides count toward a reward", () => {
+  const { rideCountsTowardReward } = require("../promotions");
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "completed" }), true);
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "cancelled" }), false);
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "inProgress" }), false);
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 0, loyaltyFreeRide: true, status: "completed" }), false);
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, promoCode: "LOYALTY", status: "completed" }), false);
+  assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 0, status: "completed" }), false);
+});
+
+test("banner copy shows remaining paid rides and a ready free ride", () => {
+  const { rewardProgressCopy } = require("../promotions");
+  const progress = rewardProgressCopy({ type: "free_ride_every_n", remaining: 7, target: 10 });
+  assert.strictEqual(progress.titleAr, "باقيلك 7 مشاوير وتحصل على مشوار مجاني");
+  const one = rewardProgressCopy({ type: "free_ride_every_n", remaining: 1, target: 10 });
+  assert.strictEqual(one.titleAr, "باقيلك مشوار واحد وتحصل على مشوار مجاني");
+  const ready = rewardProgressCopy({ type: "free_ride_every_n", remaining: 0, ready: true });
+  assert.strictEqual(ready.titleAr, "مشوارك القادم مجاني");
+  assert.strictEqual(ready.bodyAr, "احجز الآن مجاناً");
+});
+
+test("a recurring free-ride campaign restarts after the free ride is used", () => {
+  const {
+    restartRewardCycle,
+    rewardGrantCap,
+    driverFreeRideCompensationIqd,
+  } = require("../promotions");
+  const finished = restartRewardCycle({ windowRides: 7, target: 7 });
+  assert.strictEqual(finished.windowRides, 0);
+  assert.strictEqual(finished.remaining, 7);
+  assert.strictEqual(finished.ready, false);
+  const leftover = restartRewardCycle({ windowRides: 9, target: 7 });
+  assert.strictEqual(leftover.windowRides, 2);
+  assert.strictEqual(leftover.remaining, 5);
+
+  assert.strictEqual(rewardGrantCap({ type: "free_ride_every_n", maxRewardsPerUser: 1, config: {} }), 1000);
+  assert.strictEqual(rewardGrantCap({ type: "free_ride_every_n", maxRewardsPerUser: 4, config: { repeats: true } }), 4);
+  assert.strictEqual(rewardGrantCap({ type: "free_ride_every_n", maxRewardsPerUser: 1, config: { repeats: false } }), 1);
+
+  assert.strictEqual(driverFreeRideCompensationIqd({
+    status: "completed",
+    loyaltyFreeRide: true,
+    originalFareIqd: 3500,
+    fareAmountIqd: 0,
+  }), 3500);
+  assert.strictEqual(driverFreeRideCompensationIqd({
+    status: "cancelled",
+    loyaltyFreeRide: true,
+    originalFareIqd: 3500,
+  }), 0);
+  assert.strictEqual(driverFreeRideCompensationIqd({
+    status: "completed",
+    fareAmountIqd: 3500,
+    originalFareIqd: 3500,
+  }), 0);
+});
+
 test("sanitizePromotion validates each type", () => {
   const free = sanitizePromotion({
     audience: "customer",

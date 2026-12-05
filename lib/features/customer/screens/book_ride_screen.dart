@@ -341,7 +341,22 @@ class _BookRideScreenState extends State<BookRideScreen> {
                                   ?.copyWith(color: AppBrandAssets.brandMuted),
                             ),
                             const SizedBox(height: AppSpacing.sm),
-                            if (promo?.hasDiscount == true) ...[
+                            if (promo?.promoCode == 'LOYALTY') ...[
+                              Text(
+                                l10n.localeName.startsWith('ar')
+                                    ? 'رحلتك الحالية مجانية'
+                                    : 'Your current ride is free',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: AppBrandAssets.brandGold,
+                                    ),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                            ] else if (promo?.hasDiscount == true) ...[
                               Text(
                                 pricing.formatIqd(
                                   quote.fareIqd!,

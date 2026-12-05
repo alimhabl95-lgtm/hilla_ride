@@ -259,6 +259,7 @@ class AdminService {
     required String body,
     required bool isActive,
     String iconKey = 'local_offer',
+    String? imageUrl,
     DateTime? startsAt,
     DateTime? expiresAt,
   }) async {
@@ -274,6 +275,7 @@ class AdminService {
       'isActive': isActive,
       'createdBy': uid,
       'createdAt': FieldValue.serverTimestamp(),
+      if (imageUrl != null && imageUrl.trim().isNotEmpty) 'imageUrl': imageUrl.trim(),
       if (startsAt != null) 'startsAt': Timestamp.fromDate(startsAt),
       if (expiresAt != null) 'expiresAt': Timestamp.fromDate(expiresAt),
     });
@@ -286,6 +288,7 @@ class AdminService {
     required String body,
     required bool isActive,
     String? iconKey,
+    String? imageUrl,
     DateTime? startsAt,
     DateTime? expiresAt,
     bool clearStartsAt = false,
@@ -301,6 +304,13 @@ class AdminService {
     };
     if (iconKey != null && iconKey.isNotEmpty) {
       payload['iconKey'] = iconKey;
+    }
+    if (imageUrl != null) {
+      if (imageUrl.trim().isEmpty) {
+        payload['imageUrl'] = FieldValue.delete();
+      } else {
+        payload['imageUrl'] = imageUrl.trim();
+      }
     }
     if (clearStartsAt) {
       payload['startsAt'] = FieldValue.delete();

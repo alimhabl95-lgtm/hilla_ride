@@ -274,7 +274,9 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
                                     const SizedBox(height: AppSpacing.md),
                                     Text(
                                       _fareService.formatIqd(
-                                        ride.fareAmountIqd,
+                                        ride.isLoyaltyFreeRide
+                                            ? ride.coveredFareIqd
+                                            : ride.fareAmountIqd,
                                         locale: l10n.localeName,
                                       ),
                                       textAlign: TextAlign.center,
@@ -286,6 +288,16 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
                                             color: AppBrandAssets.brandTealDark,
                                           ),
                                     ),
+                                    if (ride.isLoyaltyFreeRide) ...[
+                                      const SizedBox(height: AppSpacing.sm),
+                                      Text(
+                                        l10n.localeName.startsWith('ar')
+                                            ? 'مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk'
+                                            : 'Free for the customer. Covered by Hello Tuk-Tuk',
+                                        textAlign: TextAlign.center,
+                                        style: const TextStyle(fontWeight: FontWeight.w700),
+                                      ),
+                                    ],
                                     const SizedBox(height: AppSpacing.md),
                                     _Line(
                                       icon: Icons.trip_origin,

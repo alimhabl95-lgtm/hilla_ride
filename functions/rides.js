@@ -997,6 +997,20 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     const commissionDoc = await db().collection("config").doc("commission").get();
     const defaultCommissionPercent = Number(commissionDoc.data()?.platformPercent) || 15;
     const loyaltyConfig = await getLoyaltyConfig();
+    let campaignOwnsFreeRides = false;
+    try {
+      const activePromos = await db()
+        .collection("promotions")
+        .where("status", "==", "active")
+        .limit(40)
+        .get();
+      campaignOwnsFreeRides = activePromos.docs.some((doc) => {
+        const promo = doc.data() || {};
+        return promo.audience === "customer" && promo.type === "free_ride_every_n";
+      });
+    } catch (error) {
+      functions.logger.warn("loyalty campaign lookup failed", { message: error.message });
+    }
 
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(rideRef);
@@ -1098,6 +1112,17 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
           customerUpdate.promoRidesUsed = admin.firestore.FieldValue.increment(1);
         }
 
+        const storedPaid = customer.eligiblePaidRidesCount;
+        const paidBase = storedPaid == null
+          ? Math.max(
+              0,
+              Math.trunc(Number(customer.completedRidesCount) || 0) -
+                Math.trunc(Number(customer.loyaltyFreeRidesRedeemed) || 0),
+            )
+          : Math.trunc(Number(storedPaid) || 0);
+        const nextPaid = isLoyaltyFree ? paidBase : paidBase + 1;
+        customerUpdate.eligiblePaidRidesCount = nextPaid;
+
         if (isLoyaltyFree) {
           const remaining = Math.max(
             0,
@@ -1106,10 +1131,12 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
           customerUpdate.loyaltyFreeRidesRemaining = remaining;
           customerUpdate.loyaltyFreeRidesRedeemed =
             admin.firestore.FieldValue.increment(1);
-        } else if (loyaltyConfig.enabled) {
+        } else if (loyaltyConfig.enabled && !campaignOwnsFreeRides) {
+          // A live admin free-ride campaign counts paid rides itself.
+          // The old counter must not grant a second free ride.
           if (
             shouldGrantLoyaltyFreeRide(
-              nextCompleted,
+              nextPaid,
               loyaltyConfig.ridesRequired,
               loyaltyConfig.repeats,
             )

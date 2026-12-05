@@ -136,7 +136,11 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                           Text('${l10n.rideFrom}: ${ride.pickupLabel}'),
                           Text('${l10n.rideTo}: ${ride.destinationLabel}'),
                           Text(
-                            '${l10n.cashFare}: ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}',
+                            ride.isLoyaltyFreeRide
+                                ? (l10n.localeName.startsWith('ar')
+                                    ? 'رحلتك الحالية مجانية • ${_fareService.formatIqd(0, locale: l10n.localeName)}'
+                                    : 'Your current ride is free • ${_fareService.formatIqd(0, locale: l10n.localeName)}')
+                                : '${l10n.cashFare}: ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}',
                           ),
                           Text(l10n.paymentMethodCash),
                           if (driver != null) ...[

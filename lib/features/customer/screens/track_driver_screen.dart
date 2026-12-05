@@ -544,8 +544,11 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                             ],
                             const SizedBox(height: AppSpacing.md),
                             AppBanner(
-                              message:
-                                  '${l10n.cashFare}: ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)} • ${l10n.paymentMethodCash}',
+                              message: ride.isLoyaltyFreeRide
+                                  ? (isArabic
+                                      ? 'رحلتك الحالية مجانية • ${_fareService.formatIqd(0, locale: l10n.localeName)}'
+                                      : 'Your current ride is free • ${_fareService.formatIqd(0, locale: l10n.localeName)}')
+                                  : '${l10n.cashFare}: ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)} • ${l10n.paymentMethodCash}',
                               icon: Icons.payments_outlined,
                               tone: AppBannerTone.info,
                             ),
