@@ -23,6 +23,17 @@ class _RideAlertOverlayState extends State<RideAlertOverlay> {
   void initState() {
     super.initState();
     _subscription = NotificationService.rideAlertStream.listen(_onAlert);
+    NotificationService.pendingDriverOfferId.addListener(_openPendingDriverOffer);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _openPendingDriverOffer();
+    });
+  }
+
+  void _openPendingDriverOffer() {
+    if (!mounted) return;
+    final rideId = NotificationService.pendingDriverOfferId.value;
+    if (rideId == null || rideId.isEmpty) return;
+    unawaited(_showDriverOfferDialog(rideId));
   }
 
   void _onAlert(RideAlertEvent event) {
@@ -96,6 +107,8 @@ class _RideAlertOverlayState extends State<RideAlertOverlay> {
 
   @override
   void dispose() {
+    NotificationService.pendingDriverOfferId
+        .removeListener(_openPendingDriverOffer);
     unawaited(_subscription?.cancel());
     NotificationService.stopAlertSound();
     super.dispose();

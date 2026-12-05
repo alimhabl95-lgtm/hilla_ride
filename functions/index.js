@@ -38,6 +38,8 @@ function authAdminCallable(handler) {
   }
 })();
 
+const { normalizeAppLocale, ridePushCopy } = require("./notification_copy");
+
 const {
   createSendWhatsAppOtp,
   createVerifyWhatsAppOtp,
@@ -109,7 +111,9 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
                 alert: { title, body },
                 sound: isBroadcast ? "default" : `${soundName}.wav`,
                 badge: 1,
-                ...(isDriverAlert ? { "interruption-level": "time-sensitive" } : {}),
+                ...(isDriverAlert || isCustomerAlert
+                  ? { "interruption-level": "time-sensitive" }
+                  : {}),
               },
         },
       },
@@ -122,9 +126,10 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
         sound: androidSound,
         defaultSound: isBroadcast,
         defaultVibrateTimings: false,
-        vibrateTimingsMillis: isDriverAlert
-          ? [0, 400, 120, 400, 120, 400, 120, 600]
-          : [0, 250, 120, 250],
+        vibrateTimingsMillis:
+          isDriverAlert || isCustomerAlert
+            ? [0, 400, 120, 400, 120, 400, 120, 600]
+            : [0, 250, 120, 250],
         priority: "max",
         visibility: "public",
         ticker: title,
@@ -182,28 +187,61 @@ async function resolveDriverPushToken(driverId, driverData) {
 
 async function claimRideOfferNotification(rideId, driverId) {
   const rideRef = admin.firestore().collection("rides").doc(String(rideId));
-  const snap = await rideRef.get();
-  if (!snap.exists) return false;
-  const data = snap.data() || {};
-  if (String(data.status || "") !== "matched") return false;
-  if (String(data.driverId || "").trim()) return false;
-  const offered = (Array.isArray(data.offeredDriverIds) ? data.offeredDriverIds : []).map(String);
-  if (!offered.includes(String(driverId))) return false;
-  const rejected = (Array.isArray(data.rejectedDriverIds) ? data.rejectedDriverIds : []).map(String);
-  if (rejected.includes(String(driverId))) return false;
-  const notified = (Array.isArray(data.notifiedDriverIds) ? data.notifiedDriverIds : []).map(String);
-  if (notified.includes(String(driverId))) return false;
-  const matchedAt = data.matchedAt;
-  if (matchedAt && typeof matchedAt.toMillis === "function") {
-    if (Date.now() - matchedAt.toMillis() > 3 * 60 * 1000) return false;
+  const driverKey = String(driverId);
+  try {
+    return await admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) return false;
+      const data = snap.data() || {};
+      if (String(data.status || "") !== "matched") return false;
+      if (String(data.driverId || "").trim()) return false;
+      const offered = (Array.isArray(data.offeredDriverIds) ? data.offeredDriverIds : []).map(String);
+      if (!offered.includes(driverKey)) return false;
+      const rejected = (Array.isArray(data.rejectedDriverIds) ? data.rejectedDriverIds : []).map(String);
+      if (rejected.includes(driverKey)) return false;
+      const notified = (Array.isArray(data.notifiedDriverIds) ? data.notifiedDriverIds : []).map(String);
+      if (notified.includes(driverKey)) return false;
+      const matchedAt = data.matchedAt;
+      if (matchedAt && typeof matchedAt.toMillis === "function") {
+        if (Date.now() - matchedAt.toMillis() > 3 * 60 * 1000) return false;
+      }
+      tx.set(
+        rideRef,
+        { notifiedDriverIds: admin.firestore.FieldValue.arrayUnion(driverKey) },
+        { merge: true },
+      );
+      return true;
+    });
+  } catch (error) {
+    functions.logger.error("claimRideOfferNotification failed", { rideId, driverId, error: String(error) });
+    return false;
   }
-  await rideRef.set(
-    {
-      notifiedDriverIds: admin.firestore.FieldValue.arrayUnion(String(driverId)),
-    },
-    { merge: true },
-  );
-  return true;
+}
+
+async function claimCustomerAcceptPush(rideId) {
+  const rideRef = admin.firestore().collection("rides").doc(String(rideId));
+  try {
+    return await admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) return false;
+      const data = snap.data() || {};
+      if (data.customerAcceptPushSent === true) return false;
+      if (String(data.status || "") !== "accepted") return false;
+      if (!String(data.driverId || "").trim()) return false;
+      tx.set(
+        rideRef,
+        {
+          customerAcceptPushSent: true,
+          customerAcceptPushAt: admin.firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return true;
+    });
+  } catch (error) {
+    functions.logger.error("claimCustomerAcceptPush failed", { rideId, error: String(error) });
+    return false;
+  }
 }
 
 async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
@@ -216,14 +254,22 @@ async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
   const claimed = await claimRideOfferNotification(rideId, driverId);
   if (!claimed) return false;
   const offerExpiresAt = Date.now() + RIDE_OFFER_TTL_MS;
+  let locale = driverData && driverData.appLocale;
+  if (!locale) {
+    const userDoc = await admin.firestore().collection("users").doc(String(driverId)).get();
+    locale = userDoc.data() && userDoc.data().appLocale;
+  }
+  const copy = ridePushCopy(locale, "driver_offer");
   const sent = await sendToToken(
     token,
-    "New ride request",
-    `${ride.pickupLabel || ""} → ${ride.destinationLabel || ""}`,
+    copy.title,
+    copy.body,
     {
       rideId,
       type: "ride_matched",
       offerExpiresAt,
+      title: copy.title,
+      body: copy.body,
     },
     "driver_ride_request",
     {
@@ -591,14 +637,44 @@ exports.onRideUpdated = functions.firestore
 
     if ((becameAccepted || notifyCustomerFlag) && after.customerId) {
       const customerDoc = await admin.firestore().collection("users").doc(after.customerId).get();
-      const token = customerDoc.data()?.fcmToken;
-      await sendToToken(
-        token,
-        "Driver accepted",
-        "Your driver is on the way",
-        { rideId, type: "ride_accepted" },
-        "customer_ride_accepted",
-      );
+      const customer = customerDoc.data() || {};
+      const token = String(customer.fcmToken || "").trim();
+      if (!token) {
+        functions.logger.warn("customer accept push skipped, missing FCM token", {
+          rideId,
+          customerId: after.customerId,
+        });
+      } else {
+        const claimed = await claimCustomerAcceptPush(rideId);
+        if (claimed) {
+          const copy = ridePushCopy(
+            normalizeAppLocale(customer.appLocale),
+            "customer_accepted",
+          );
+          const sent = await sendToToken(
+            token,
+            copy.title,
+            copy.body,
+            {
+              rideId,
+              type: "ride_accepted",
+              title: copy.title,
+              body: copy.body,
+            },
+            "customer_ride_accepted",
+            {
+              ttlMs: 60 * 60 * 1000,
+              collapseKey: `ride_accepted_${rideId}`,
+            },
+          );
+          if (!sent) {
+            await admin.firestore().collection("rides").doc(String(rideId)).set(
+              { customerAcceptPushSent: false },
+              { merge: true },
+            );
+          }
+        }
+      }
     }
 
     if (before.status !== after.status) {
@@ -2097,7 +2173,8 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
         Math.trunc(Number(walletConfig.registrationBonusIqd) || 0),
       );
       const alreadyGranted = Boolean(existingData.registrationBonusGrantedAt);
-      if (registrationBonusIqd > 0 && !alreadyGranted) {
+      const welcomeOn = walletConfig.welcomeCreditEnabled !== false;
+      if (welcomeOn && registrationBonusIqd > 0 && !alreadyGranted) {
         await applyWalletDelta({
           driverId,
           amountIqd: registrationBonusIqd,
@@ -3403,6 +3480,7 @@ async function getWalletConfig() {
     minWithdrawalIqd: Math.max(1000, Number(data.minWithdrawalIqd) || 5000),
     maxWithdrawalIqd: Math.max(0, Number(data.maxWithdrawalIqd) || 0),
     withdrawalsEnabled: data.withdrawalsEnabled !== false,
+    welcomeCreditEnabled: data.welcomeCreditEnabled !== false,
     registrationBonusIqd: Math.max(
       0,
       Math.trunc(
@@ -3486,6 +3564,7 @@ async function applyWalletDelta({
   referenceId = "",
   status = "posted",
   idempotencyKey = "",
+  lockPromotional = false,
 }) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
@@ -3533,6 +3612,8 @@ async function applyWalletDelta({
     if (amountIqd < 0) {
       const debit = -amountIqd;
       welcomeLocked = Math.max(0, welcomeLocked - debit);
+    } else if (lockPromotional) {
+      welcomeLocked += amountIqd;
     }
     const walletStatus = deriveWalletStatus(
       next,
@@ -3544,7 +3625,8 @@ async function applyWalletDelta({
       walletStatus,
       walletUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-    if (welcomeLocked !== Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0))) {
+    const previousLocked = Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0));
+    if (welcomeLocked !== previousLocked || lockPromotional) {
       driverPatch.walletWelcomeLockedIqd = welcomeLocked;
     }
     tx.update(driverRef, driverPatch);
@@ -3606,6 +3688,7 @@ exports.saveWalletConfig = functions.https.onCall(async (data, context) => {
       minWithdrawalIqd,
       maxWithdrawalIqd,
       withdrawalsEnabled,
+      welcomeCreditEnabled: data.welcomeCreditEnabled !== false,
       registrationBonusIqd,
       companySuperQiNumber: String(data.companySuperQiNumber || "").trim(),
       companySuperQiName:
@@ -3889,6 +3972,8 @@ exports.adjustDriverWallet = functions.https.onCall(async (data, context) => {
   const driverId = String(data.driverId || "").trim();
   const amountIqd = Math.trunc(Number(data.amountIqd));
   const note = String(data.note || "").trim();
+  const promotional = data.promotional === true && amountIqd > 0;
+  const idempotencyKey = String(data.idempotencyKey || "").trim();
   if (!driverId || !Number.isFinite(amountIqd) || amountIqd === 0) {
     throw new functions.https.HttpsError("invalid-argument", "Invalid adjustment.");
   }
@@ -3898,11 +3983,13 @@ exports.adjustDriverWallet = functions.https.onCall(async (data, context) => {
   const result = await applyWalletDelta({
     driverId,
     amountIqd,
-    type: amountIqd > 0 ? "adjustment" : "penalty",
+    type: promotional ? "bonus" : (amountIqd > 0 ? "adjustment" : "penalty"),
     createdBy: context.auth.uid,
     note,
-    description: note,
-    referenceId: `ADJ-${Date.now()}`,
+    description: promotional ? "Promotional credit" : note,
+    referenceId: idempotencyKey || `ADJ-${driverId}`,
+    idempotencyKey,
+    lockPromotional: promotional,
   });
   await writeAdminAuditLog({
     adminId: context.auth.uid,

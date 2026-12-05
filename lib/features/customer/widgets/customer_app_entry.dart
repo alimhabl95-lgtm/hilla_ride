@@ -24,6 +24,10 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
   @override
   void initState() {
     super.initState();
+    final pending = CustomerRideNavigation.pendingRideId;
+    if (pending != null && pending.isNotEmpty) {
+      _sessionRideId = pending;
+    }
     CustomerRideNavigation.openActiveRideSession = (rideId) {
       if (!mounted) return;
       setState(() {

@@ -11,6 +11,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/driver_ride_alert_settings.dart';
+import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -192,7 +193,15 @@ class NotificationService {
   static void _onLocalNotificationResponse(NotificationResponse response) {
     final payload = response.payload?.trim();
     if (payload == null || payload.isEmpty) return;
-    unawaited(_openOfferIfInArea(payload));
+    if (payload.startsWith('customer:')) {
+      CustomerRideNavigation.openSession(payload.substring('customer:'.length));
+      unawaited(stopAlertSound());
+      return;
+    }
+    final rideId = payload.startsWith('driver:')
+        ? payload.substring('driver:'.length)
+        : payload;
+    unawaited(_openOfferIfInArea(rideId));
     unawaited(stopAlertSound());
   }
 
@@ -369,9 +378,18 @@ class NotificationService {
     required String token,
   }) async {
     final collection = role == UserRole.driver ? 'drivers' : 'users';
+    var localeCode = 'ar';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('app_locale_code');
+      if (saved != null && saved.trim().isNotEmpty) {
+        localeCode = saved.trim();
+      }
+    } catch (_) {}
     final payload = {
       'fcmToken': token,
       'fcmUpdatedAt': FieldValue.serverTimestamp(),
+      'appLocale': localeCode,
     };
     await firestore.collection(collection).doc(uid).set(
       payload,
@@ -545,15 +563,18 @@ class NotificationService {
 
   static void notifyCustomerRideAccepted(Ride ride) {
     if (ride.status != RideStatus.accepted ||
-        _notifiedCustomerAcceptedRideIds.contains(ride.id)) {
+        !_notifiedCustomerAcceptedRideIds.add(ride.id)) {
       return;
     }
-    _notifiedCustomerAcceptedRideIds.add(ride.id);
-    unawaited(_triggerRideAlert(
-      type: RideAlertType.customerRideAccepted,
-      title: 'Driver accepted',
-      body: 'Your driver is on the way',
-    ));
+    unawaited(() async {
+      final copy = await _ridePushCopy(RideAlertType.customerRideAccepted);
+      await _triggerRideAlert(
+        type: RideAlertType.customerRideAccepted,
+        title: copy.title,
+        body: copy.body,
+        rideId: ride.id,
+      );
+    }());
   }
 
   static bool _markRideAlerted(String rideId) {
@@ -617,12 +638,46 @@ class NotificationService {
 
     setPendingDriverOffer(ride);
     unawaited(unlockAudioIfNeeded());
-    unawaited(_triggerRideAlert(
-      type: RideAlertType.driverRideRequest,
-      title: 'New ride request',
-      body: '${ride.pickupLabel} → ${ride.destinationLabel}',
-      rideId: ride.id,
-    ));
+    unawaited(() async {
+      final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
+      await _triggerRideAlert(
+        type: RideAlertType.driverRideRequest,
+        title: copy.title,
+        body: copy.body,
+        rideId: ride.id,
+      );
+    }());
+  }
+
+  static Future<({String title, String body})> _ridePushCopy(
+    RideAlertType type,
+  ) async {
+    var arabic = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final code = (prefs.getString('app_locale_code') ?? 'ar').toLowerCase();
+      arabic = !code.startsWith('en');
+    } catch (_) {}
+    if (type == RideAlertType.driverRideRequest) {
+      return arabic
+          ? (
+              title: 'طلب مشوار جديد',
+              body: 'لديك طلب مشوار جديد، اضغط لعرض التفاصيل.',
+            )
+          : (
+              title: 'New ride request',
+              body: 'You have a new ride request. Tap to view the details.',
+            );
+    }
+    return arabic
+        ? (
+            title: 'تم قبول مشوارك',
+            body: 'تم قبول طلبك من قبل السائق، السائق في طريقه إليك.',
+          )
+        : (
+            title: 'Your ride was accepted',
+            body: 'The driver accepted your request and is on the way to you.',
+          );
   }
 
   static Future<void> _startDriverOfferWatch(
@@ -903,12 +958,13 @@ class NotificationService {
         return;
       }
       setPendingDriverOffer(ride);
+      final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
       await _triggerRideAlert(
         type: RideAlertType.driverRideRequest,
         title: message.data['title'] ??
             message.notification?.title ??
-            'New ride request',
-        body: message.data['body'] ?? message.notification?.body ?? '',
+            copy.title,
+        body: message.data['body'] ?? message.notification?.body ?? copy.body,
         playInAppSound: playInAppSound,
         showLocalNotification: message.notification == null && !openedFromTap,
         rideId: rideId,
@@ -917,15 +973,30 @@ class NotificationService {
     }
 
     if (type == 'ride_accepted') {
+      final rideId = (message.data['rideId'] as String?)?.trim() ?? '';
+      if (openedFromTap) {
+        if (rideId.isNotEmpty) {
+          _notifiedCustomerAcceptedRideIds.add(rideId);
+          CustomerRideNavigation.openSession(rideId);
+        }
+        return;
+      }
+      if (rideId.isNotEmpty &&
+          !_notifiedCustomerAcceptedRideIds.add(rideId)) {
+        return;
+      }
+      final copy = await _ridePushCopy(RideAlertType.customerRideAccepted);
       await _triggerRideAlert(
         type: RideAlertType.customerRideAccepted,
         title: message.data['title'] ??
             message.notification?.title ??
-            'Driver accepted',
+            copy.title,
         body: message.data['body'] ??
             message.notification?.body ??
-            'Your driver is on the way',
+            copy.body,
         playInAppSound: playInAppSound,
+        showLocalNotification: message.notification == null,
+        rideId: rideId.isEmpty ? null : rideId,
       );
       return;
     }
@@ -1081,11 +1152,19 @@ class NotificationService {
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
-          sound: '$androidSound.wav',
+          sound: isDriver
+              ? 'driver_ride_request.wav'
+              : isChat
+                  ? 'chat_message.wav'
+                  : 'customer_ride_accepted.wav',
           interruptionLevel: InterruptionLevel.timeSensitive,
         ),
       ),
-      payload: isDriver && rideId != null && rideId.isNotEmpty ? rideId : null,
+      payload: rideId == null || rideId.isEmpty
+          ? null
+          : isDriver
+              ? rideId
+              : 'customer:$rideId',
     );
   }
 
@@ -1212,10 +1291,13 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final ride = await NotificationService._rideIfInDriverArea(rideId);
     if (ride == null) return;
     if (!await NotificationService.claimBackgroundRideAlert(rideId)) return;
+    final copy = await NotificationService._ridePushCopy(
+      RideAlertType.driverRideRequest,
+    );
     await NotificationService._triggerRideAlert(
       type: RideAlertType.driverRideRequest,
-      title: message.data['title'] ?? 'New ride request',
-      body: message.data['body'] ?? '',
+      title: message.data['title'] ?? copy.title,
+      body: message.data['body'] ?? copy.body,
       playInAppSound: NotificationService.isAndroid,
       showLocalNotification: true,
       rideId: rideId,
@@ -1224,12 +1306,20 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
 
   if (type == 'ride_accepted') {
+    // The system notification already sounded. Showing another one here
+    // duplicates it. Tapping the system notification opens the active ride.
+    if (hasSystemNotification) return;
+    final rideId = (message.data['rideId'] as String?)?.trim() ?? '';
+    final copy = await NotificationService._ridePushCopy(
+      RideAlertType.customerRideAccepted,
+    );
     await NotificationService._triggerRideAlert(
       type: RideAlertType.customerRideAccepted,
-      title: message.data['title'] ?? 'Driver accepted',
-      body: message.data['body'] ?? 'Your driver is on the way',
+      title: message.data['title'] ?? copy.title,
+      body: message.data['body'] ?? copy.body,
       playInAppSound: NotificationService.isAndroid,
-      showLocalNotification: !hasSystemNotification,
+      showLocalNotification: true,
+      rideId: rideId.isEmpty ? null : rideId,
     );
     return;
   }

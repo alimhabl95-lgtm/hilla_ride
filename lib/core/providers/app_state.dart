@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/services/announcement_service.dart';
 import 'package:hilla_ride/core/services/broadcast_service.dart';
@@ -180,6 +182,25 @@ class LocaleProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefsKey, locale.languageCode);
+    } catch (_) {}
+    try {
+      final uid = FirebaseAuth.instance.currentUser?.uid;
+      if (uid == null || uid.isEmpty) return;
+      final firestore = FirebaseFirestore.instance;
+      final userRef = firestore.collection('users').doc(uid);
+      final userSnap = await userRef.get();
+      if (!userSnap.exists) return;
+      final payload = {
+        'appLocale': locale.languageCode,
+        'appLocaleUpdatedAt': FieldValue.serverTimestamp(),
+      };
+      await userRef.set(payload, SetOptions(merge: true));
+      if (userSnap.data()?['role'] == 'driver') {
+        await firestore.collection('drivers').doc(uid).set(
+          payload,
+          SetOptions(merge: true),
+        );
+      }
     } catch (_) {}
   }
 }
