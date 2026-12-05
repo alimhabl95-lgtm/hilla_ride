@@ -531,6 +531,7 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     let loyaltyFreeRide =
       data.loyaltyFreeRide === true ||
       promoCode.toUpperCase() === "LOYALTY";
+    let loyaltyCompensationIqd = 0;
 
     if (
       !pickupLabel ||
@@ -565,6 +566,12 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
       fareAmountIqd = 0;
       promoCode = "LOYALTY";
       loyaltyFreeRide = true;
+      const loyaltySnap = await db().collection("config").doc("loyalty").get();
+      const configured = Math.max(
+        0,
+        Math.trunc(Number(loyaltySnap.data()?.compensationIqd) || 0),
+      );
+      loyaltyCompensationIqd = configured > 0 ? configured : originalFareIqd;
     } else if (fareAmountIqd <= 0) {
       throw new functions.https.HttpsError("invalid-argument", "Invalid ride payload.");
     }
@@ -686,6 +693,7 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
         ...(promoDiscountIqd > 0 ? { promoDiscountIqd } : {}),
         ...(promoCode ? { promoCode } : {}),
         ...(loyaltyFreeRide ? { loyaltyFreeRide: true } : {}),
+        ...(loyaltyCompensationIqd > 0 ? { loyaltyCompensationIqd } : {}),
         ...(loyaltyPromotionId
           ? { loyaltyPromotionId, loyaltyReservedIqd }
           : {}),

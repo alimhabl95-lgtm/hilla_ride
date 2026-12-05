@@ -348,7 +348,7 @@ class AdminFreeRideCompensationPanel extends StatelessWidget {
       color: AdminChrome.contentBg,
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
-            .collection('walletLedger')
+            .collection('freeRideCompensations')
             .orderBy('createdAt', descending: true)
             .limit(80)
             .snapshots(),
@@ -359,14 +359,7 @@ class AdminFreeRideCompensationPanel extends StatelessWidget {
           if (!snap.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
-          final rows = snap.data!.docs.where((doc) {
-            final data = doc.data();
-            final blob = '${data['referenceId']} ${data['description']} ${data['note']} ${doc.id}'
-                .toLowerCase();
-            return blob.contains('loyalty-comp') ||
-                blob.contains('free ride compensation') ||
-                blob.contains('تعويض');
-          }).toList();
+          final rows = snap.data!.docs;
           return ListView(
             padding: const EdgeInsets.all(20),
             children: [
@@ -379,8 +372,8 @@ class AdminFreeRideCompensationPanel extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 isAr
-                    ? 'يُضاف أجر المشوار المكتمل إلى الرصيد القابل للسحب. الإلغاء لا يُعوَّض.'
-                    : 'A completed free ride pays the driver into the withdrawable balance. Cancelled rides are not paid.',
+                    ? 'يُضاف تعويض المشوار المكتمل إلى الرصيد القابل للسحب. الإلغاء لا يُعوَّض.'
+                    : 'A completed free ride pays the configured amount into the withdrawable balance. Cancelled rides are not paid.',
                 style: const TextStyle(color: Color(0xFF667085)),
               ),
               const SizedBox(height: 16),
@@ -388,8 +381,8 @@ class AdminFreeRideCompensationPanel extends StatelessWidget {
                 AdminSurfaceCard(
                   child: Text(
                     isAr
-                        ? 'لا توجد تعويضات في آخر العمليات.'
-                        : 'No compensation entries in the latest ledger activity.',
+                        ? 'لا توجد تعويضات بعد.'
+                        : 'No compensation entries yet.',
                   ),
                 )
               else
@@ -424,6 +417,11 @@ class _CompensationRow extends StatelessWidget {
     final amount = (data['amountIqd'] as num?)?.toInt() ?? 0;
     final created = data['createdAt'];
     final when = created is Timestamp ? created.toDate() : null;
+    final driverName = '${data['driverName'] ?? ''}'.trim();
+    final driver = driverName.isEmpty ? '${data['driverId'] ?? ''}' : driverName;
+    final rideNumber = '${data['rideNumber'] ?? ''}'.trim();
+    final ride = rideNumber.isEmpty ? '${data['rideId'] ?? '—'}' : rideNumber;
+    final area = '${data['serviceArea'] ?? ''}'.trim();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -432,8 +430,9 @@ class _CompensationRow extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
         ),
         const SizedBox(height: 4),
-        Text(isAr ? 'سائق: ${data['driverId'] ?? ''}' : 'Driver: ${data['driverId'] ?? ''}'),
-        Text(isAr ? 'مشوار: ${data['rideId'] ?? '—'}' : 'Ride: ${data['rideId'] ?? '—'}'),
+        Text(isAr ? 'السائق: $driver' : 'Driver: $driver'),
+        Text(isAr ? 'المشوار: $ride' : 'Ride: $ride'),
+        Text(isAr ? 'منطقة الخدمة: ${area.isEmpty ? '—' : area}' : 'Service area: ${area.isEmpty ? '—' : area}'),
         if (when != null)
           Text(DateFormat.yMMMd().add_jm().format(when.toLocal())),
       ],

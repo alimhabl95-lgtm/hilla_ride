@@ -67,14 +67,10 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     const channelId = isBroadcast
       ? "admin_announcements"
       : isDriverAlert
-        ? "driver_ride_requests_v11_tone1"
-        : "customer_ride_updates_v4";
-    const androidSound =
-      isBroadcast
-        ? "default"
-        : isDriverAlert || isCustomerAlert
-          ? "ride_alert_loud"
-          : soundName;
+        ? "driver_ride_requests_v14_default"
+        : isCustomerAlert
+          ? "customer_ride_updates_v7_default"
+          : "general_updates_v1";
     const payloadData = Object.fromEntries(
       Object.entries({ ...data, title, body }).map(([key, value]) => [
         key,
@@ -110,11 +106,8 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
             ? { "content-available": 1 }
             : {
                 alert: { title, body },
-                sound: isBroadcast ? "default" : `${soundName}.wav`,
+                sound: "default",
                 badge: 1,
-                ...(isDriverAlert || isCustomerAlert
-                  ? { "interruption-level": "time-sensitive" }
-                  : {}),
               },
         },
       },
@@ -124,13 +117,9 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       message.notification = { title, body };
       message.android.notification = {
         channelId,
-        sound: androidSound,
-        defaultSound: isBroadcast,
-        defaultVibrateTimings: false,
-        vibrateTimingsMillis:
-          isDriverAlert || isCustomerAlert
-            ? [0, 400, 120, 400, 120, 400, 120, 600]
-            : [0, 250, 120, 250],
+        sound: "default",
+        defaultSound: true,
+        defaultVibrateTimings: true,
         priority: "max",
         visibility: "public",
         ticker: title,
@@ -695,8 +684,8 @@ exports.onRideUpdated = functions.firestore
           .get();
         await sendToToken(
           customerDoc.data()?.fcmToken,
-          "Trip started",
-          "Your trip has started",
+          "بدأت الرحلة",
+          "بدأت رحلتك",
           { rideId, type: "ride_in_progress" },
           "customer_ride_accepted",
         );
@@ -711,8 +700,8 @@ exports.onRideUpdated = functions.firestore
             .get();
           await sendToToken(
             customerDoc.data()?.fcmToken,
-            "Trip completed",
-            "Your trip has been completed. Thank you for riding with us!",
+            "اكتملت الرحلة",
+            "اكتملت رحلتك. شكراً لاستخدامك Hello Tuk-Tuk.",
             { rideId, type: "ride_completed" },
             "customer_ride_accepted",
           );
@@ -732,8 +721,8 @@ exports.onRideUpdated = functions.firestore
             driverDoc.data()?.fcmToken || driverUser.data()?.fcmToken;
           await sendToToken(
             driverToken,
-            "Trip completed",
-            "Trip completed successfully",
+            "اكتملت الرحلة",
+            "اكتملت الرحلة بنجاح",
             { rideId, type: "ride_completed_driver" },
             "default",
           );
@@ -763,8 +752,8 @@ exports.onRideUpdated = functions.firestore
             .get();
           await sendToToken(
             customerDoc.data()?.fcmToken,
-            "Trip cancelled",
-            "Your trip was cancelled",
+            "أُلغيت الرحلة",
+            "تم إلغاء رحلتك",
             { rideId, type: "ride_cancelled" },
             "customer_ride_accepted",
           );
@@ -784,11 +773,11 @@ exports.onRideUpdated = functions.firestore
             driverDoc.data()?.fcmToken || driverUser.data()?.fcmToken;
           const driverBody =
             cancelledBy === "customer"
-              ? "The customer cancelled this trip"
-              : "This trip was cancelled";
+              ? "ألغى الزبون هذه الرحلة"
+              : "تم إلغاء هذه الرحلة";
           await sendToToken(
             driverToken,
-            "Trip cancelled",
+            "أُلغيت الرحلة",
             driverBody,
             { rideId, type: "ride_cancelled_driver", cancelledBy },
             "default",
@@ -975,6 +964,7 @@ exports.onRideUpdated = functions.firestore
         String(after.promoCode || "").toUpperCase() === "LOYALTY";
       let loyaltyCompIqd = null;
       if (
+        after.status === "completed" &&
         isLoyaltyFree &&
         after.loyaltyCompApplied !== true &&
         after.driverId
@@ -995,12 +985,6 @@ exports.onRideUpdated = functions.firestore
               lockPromotional: false,
             });
             loyaltyCompIqd = creditIqd;
-            if (credit?.duplicate === true) {
-              await change.after.ref.set(
-                { loyaltyCompApplied: true, loyaltyCompIqd: creditIqd },
-                { merge: true },
-              );
-            } else {
             await change.after.ref.set(
               {
                 loyaltyCompApplied: true,
@@ -1009,35 +993,62 @@ exports.onRideUpdated = functions.firestore
               { merge: true },
             );
             try {
-              const driverSnap = await admin
+              const compRef = admin
                 .firestore()
-                .collection("drivers")
-                .doc(String(after.driverId))
-                .get();
+                .collection("freeRideCompensations")
+                .doc(rideId);
+              const existingComp = await compRef.get();
               const userSnap = await admin
                 .firestore()
                 .collection("users")
                 .doc(String(after.driverId))
                 .get();
-              const token =
-                userSnap.data()?.fcmToken ||
-                driverSnap.data()?.fcmToken ||
-                null;
-              await sendToToken(
-                token,
-                "Free ride covered",
-                `Hello Tuk-Tuk added ${creditIqd} IQD to your withdrawable balance`,
-                {
-                  type: "driver_loyalty_comp",
+              const driverSnap = await admin
+                .firestore()
+                .collection("drivers")
+                .doc(String(after.driverId))
+                .get();
+              if (!existingComp.exists) {
+                const profile = userSnap.data() || {};
+                const driverName = String(
+                  profile.fullName || profile.name || profile.displayName || "",
+                ).trim();
+                const pickup = String(after.pickupLabel || "").trim();
+                const area = String(
+                  after.subDistrictId || after.districtId || "",
+                ).trim();
+                await compRef.set({
+                  driverId: String(after.driverId),
+                  driverName,
                   rideId,
-                  amountIqd: String(creditIqd),
-                  titleAr: "تعويض المشوار المجاني",
-                  bodyAr: `أضافت Hello Tuk-Tuk ${creditIqd} د.ع إلى رصيدك القابل للسحب`,
-                },
-                "default",
-              );
+                  rideNumber: String(after.rideNumber || ""),
+                  amountIqd: creditIqd,
+                  districtId: String(after.districtId || ""),
+                  subDistrictId: String(after.subDistrictId || ""),
+                  serviceArea: pickup || area,
+                  createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                });
+              }
+              if (credit?.duplicate !== true) {
+                const token =
+                  userSnap.data()?.fcmToken ||
+                  driverSnap.data()?.fcmToken ||
+                  null;
+                await sendToToken(
+                  token,
+                  "تعويض المشوار المجاني",
+                  `أضافت Hello Tuk-Tuk ${creditIqd} د.ع إلى رصيدك القابل للسحب`,
+                  {
+                    type: "driver_loyalty_comp",
+                    rideId,
+                    amountIqd: String(creditIqd),
+                    titleAr: "تعويض المشوار المجاني",
+                    bodyAr: `أضافت Hello Tuk-Tuk ${creditIqd} د.ع إلى رصيدك القابل للسحب`,
+                  },
+                  "default",
+                );
+              }
             } catch (_) {}
-            }
           } catch (error) {
             functions.logger.error("loyalty compensation failed", {
               rideId,
@@ -1084,7 +1095,8 @@ exports.onRideUpdated = functions.firestore
           await rewardsRuntime.mod.evaluateDriverCampaigns(
             String(after.driverId),
             {
-              tripIncrement: tripQualifies,
+              tripIncrement:
+                tripQualifies && String(after.status || "") === "completed",
               tripEarningsIqd: tripEarnings,
               trigger: "trip_completed",
             },
@@ -3720,18 +3732,23 @@ exports.saveLoyaltyConfig = functions.https.onCall(async (data, context) => {
     Math.trunc(Number(payload.ridesRequired) || 10),
   );
   const repeats = payload.repeats !== false;
+  const compensationIqd = Math.max(
+    0,
+    Math.trunc(Number(payload.compensationIqd) || 0),
+  );
 
   await admin.firestore().collection("config").doc("loyalty").set(
     {
       enabled,
       ridesRequired,
       repeats,
+      compensationIqd,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedBy: context.auth.uid,
     },
     { merge: true },
   );
-  return { ok: true, enabled, ridesRequired, repeats };
+  return { ok: true, enabled, ridesRequired, repeats, compensationIqd };
 });
 
 /** One-time / ops: create wallet fields on drivers that never received them. */
@@ -4793,6 +4810,8 @@ exports.saveRewardCampaign = rewardsRuntime.mod.saveRewardCampaign;
 exports.setRewardCampaignStatus = rewardsRuntime.mod.setRewardCampaignStatus;
 exports.deleteRewardCampaign = rewardsRuntime.mod.deleteRewardCampaign;
 exports.evaluateDriverRewards = rewardsRuntime.mod.evaluateDriverRewards;
+exports.approveRewardGrant = rewardsRuntime.mod.approveRewardGrant;
+exports.rejectRewardGrant = rewardsRuntime.mod.rejectRewardGrant;
 
 // --- Rewards & Promotions (customer + driver) ---
 const { createPromotionsModule } = require("./promotions");
@@ -4811,6 +4830,7 @@ exports.applyPromotionNow = promotionsRuntime.mod.applyPromotionNow;
 exports.previewPromotionAudience = promotionsRuntime.mod.previewPromotionAudience;
 exports.listPromotionStandings = promotionsRuntime.mod.listPromotionStandings;
 exports.updatePromotionPayout = promotionsRuntime.mod.updatePromotionPayout;
+exports.reviewDriverRewardGrant = promotionsRuntime.mod.reviewDriverRewardGrant;
 exports.savePromotionRules = promotionsRuntime.mod.savePromotionRules;
 exports.saveWelcomeCredit = promotionsRuntime.mod.saveWelcomeCredit;
 exports.promotionsMaintenance = promotionsRuntime.mod.promotionsMaintenance;

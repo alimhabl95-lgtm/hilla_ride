@@ -167,6 +167,7 @@ class RewardCampaign {
     this.endAt,
     this.priority = 0,
     this.notifyOnGrant = true,
+    this.eligibleDriverIds = const [],
     this.totalGrantedCount = 0,
     this.createdAt,
     this.updatedAt,
@@ -188,6 +189,7 @@ class RewardCampaign {
   final DateTime? endAt;
   final int priority;
   final bool notifyOnGrant;
+  final List<String> eligibleDriverIds;
   final int totalGrantedCount;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -228,6 +230,10 @@ class RewardCampaign {
       endAt: (data['endAt'] as Timestamp?)?.toDate(),
       priority: (data['priority'] as num?)?.toInt() ?? 0,
       notifyOnGrant: data['notifyOnGrant'] as bool? ?? true,
+      eligibleDriverIds: (data['eligibleDriverIds'] as List<dynamic>? ?? const [])
+          .map((id) => id.toString())
+          .where((id) => id.isNotEmpty)
+          .toList(),
       totalGrantedCount: (data['totalGrantedCount'] as num?)?.toInt() ?? 0,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
@@ -251,6 +257,7 @@ class RewardCampaign {
         'endAt': endAt?.toUtc().toIso8601String(),
         'priority': priority,
         'notifyOnGrant': notifyOnGrant,
+        'eligibleDriverIds': eligibleDriverIds,
       };
 }
 
@@ -263,6 +270,7 @@ class RewardGrant {
     this.campaignTitleEn = '',
     this.campaignTitleAr = '',
     this.amountIqd = 0,
+    this.status = 'posted',
     this.createdAt,
   });
 
@@ -273,6 +281,7 @@ class RewardGrant {
   final String campaignTitleEn;
   final String campaignTitleAr;
   final int amountIqd;
+  final String status;
   final DateTime? createdAt;
 
   String titleForLocale(bool isAr) =>
@@ -288,6 +297,7 @@ class RewardGrant {
       campaignTitleEn: data['campaignTitleEn'] as String? ?? '',
       campaignTitleAr: data['campaignTitleAr'] as String? ?? '',
       amountIqd: (data['amountIqd'] as num?)?.toInt() ?? 0,
+      status: data['status'] as String? ?? 'posted',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
@@ -302,6 +312,7 @@ class RewardProgress {
     this.totalEarningsIqd = 0,
     this.onlineSeconds = 0,
     this.grantsCount = 0,
+    this.baselineCompletedTrips = 0,
     this.lastGrantAt,
   });
 
@@ -312,7 +323,13 @@ class RewardProgress {
   final int totalEarningsIqd;
   final int onlineSeconds;
   final int grantsCount;
+  final int baselineCompletedTrips;
   final DateTime? lastGrantAt;
+
+  int get tripsTowardNext {
+    final count = completedTrips - baselineCompletedTrips;
+    return count < 0 ? 0 : count;
+  }
 
   factory RewardProgress.fromDoc(
     DocumentSnapshot<Map<String, dynamic>> doc,
@@ -326,6 +343,9 @@ class RewardProgress {
       totalEarningsIqd: (data['totalEarningsIqd'] as num?)?.toInt() ?? 0,
       onlineSeconds: (data['onlineSeconds'] as num?)?.toInt() ?? 0,
       grantsCount: (data['grantsCount'] as num?)?.toInt() ?? 0,
+      baselineCompletedTrips: data['baseline'] is Map
+          ? ((data['baseline'] as Map)['completedTrips'] as num?)?.toInt() ?? 0
+          : 0,
       lastGrantAt: (data['lastGrantAt'] as Timestamp?)?.toDate(),
     );
   }

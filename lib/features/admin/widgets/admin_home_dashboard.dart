@@ -128,7 +128,7 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
                 label: isAr ? 'طلبات المحفظة' : 'Wallet requests',
                 value: '$_walletQueue',
                 color: const Color(0xFF2563EB),
-                onTap: () => widget.onNavigate(AdminMainNav.wallets),
+                onTap: () => widget.onNavigate(AdminMainNav.finance),
               ),
             if (_can(AdminPermissions.complaints))
               _MetricCard(
@@ -161,7 +161,7 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
                       title: isAr ? 'إعلان للزبائن' : 'Customer home ad',
                       subtitle: isAr ? 'يظهر فوراً على التطبيق' : 'Live on app instantly',
                       icon: Icons.person_outline,
-                      onTap: () => widget.onNavigate(AdminMainNav.announcements),
+                      onTap: () => widget.onNavigate(AdminMainNav.rewards),
                     ),
                   ),
                 if (_can(AdminPermissions.notifications))
@@ -171,7 +171,7 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
                       title: isAr ? 'عرض للسائقين' : 'Driver home offer',
                       subtitle: isAr ? 'عروض خاصة للسائق' : 'Special driver offers',
                       icon: Icons.local_taxi_outlined,
-                      onTap: () => widget.onNavigate(AdminMainNav.driverRewards),
+                      onTap: () => widget.onNavigate(AdminMainNav.rewards),
                     ),
                   ),
                 if (_can(AdminPermissions.rewards))
@@ -181,7 +181,7 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
                       title: isAr ? 'عرض بعدد المشاوير' : 'Ride-count offer',
                       subtitle: isAr ? 'مثلاً 10 مشاوير = مكافأة' : 'e.g. 10 rides = reward',
                       icon: Icons.emoji_events_outlined,
-                      onTap: () => widget.onNavigate(AdminMainNav.customerRewards),
+                      onTap: () => widget.onNavigate(AdminMainNav.rewards),
                     ),
                   ),
                 if (_can(AdminPermissions.liveMap))

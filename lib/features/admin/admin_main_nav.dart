@@ -9,13 +9,8 @@ enum AdminMainNav {
   drivers,
   liveMap,
   trips,
-  customerRewards,
-  driverRewards,
-  announcements,
-  banner,
-  wallets,
-  compensation,
-  withdrawals,
+  rewards,
+  finance,
   pricing,
   serviceAreas,
   notifications,
@@ -34,14 +29,9 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
         return 'people';
-      case AdminMainNav.customerRewards:
-      case AdminMainNav.driverRewards:
-      case AdminMainNav.announcements:
-      case AdminMainNav.banner:
+      case AdminMainNav.rewards:
         return 'rewards';
-      case AdminMainNav.wallets:
-      case AdminMainNav.compensation:
-      case AdminMainNav.withdrawals:
+      case AdminMainNav.finance:
       case AdminMainNav.pricing:
       case AdminMainNav.reports:
         return 'money';
@@ -80,20 +70,10 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الخريطة المباشرة' : 'Live map';
       case AdminMainNav.trips:
         return isAr ? 'المشاوير' : 'Trips';
-      case AdminMainNav.customerRewards:
-        return isAr ? 'مكافآت الزبائن' : 'Customer rewards';
-      case AdminMainNav.driverRewards:
-        return isAr ? 'مكافآت السائقين' : 'Driver rewards';
-      case AdminMainNav.announcements:
-        return isAr ? 'الإعلانات' : 'Announcements';
-      case AdminMainNav.banner:
-        return isAr ? 'شريط الشاشة الرئيسية' : 'Home banner';
-      case AdminMainNav.wallets:
-        return isAr ? 'المحافظ والأرصدة' : 'Wallets & balances';
-      case AdminMainNav.compensation:
-        return isAr ? 'تعويض المشوار المجاني' : 'Free-ride compensation';
-      case AdminMainNav.withdrawals:
-        return isAr ? 'طلبات السحب' : 'Withdrawals';
+      case AdminMainNav.rewards:
+        return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
+      case AdminMainNav.finance:
+        return isAr ? 'المالية' : 'Finance';
       case AdminMainNav.pricing:
         return isAr ? 'الأسعار والعمولة' : 'Prices & commission';
       case AdminMainNav.serviceAreas:
@@ -121,20 +101,10 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.map_outlined;
       case AdminMainNav.trips:
         return Icons.route_outlined;
-      case AdminMainNav.customerRewards:
+      case AdminMainNav.rewards:
         return Icons.card_giftcard_outlined;
-      case AdminMainNav.driverRewards:
-        return Icons.emoji_events_outlined;
-      case AdminMainNav.announcements:
-        return Icons.campaign_outlined;
-      case AdminMainNav.banner:
-        return Icons.view_carousel_outlined;
-      case AdminMainNav.wallets:
+      case AdminMainNav.finance:
         return Icons.account_balance_wallet_outlined;
-      case AdminMainNav.compensation:
-        return Icons.volunteer_activism_outlined;
-      case AdminMainNav.withdrawals:
-        return Icons.payments_outlined;
       case AdminMainNav.pricing:
         return Icons.sell_outlined;
       case AdminMainNav.serviceAreas:
@@ -165,25 +135,15 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.trips:
         return can(AdminPermissions.activeRides) ||
             can(AdminPermissions.rideHistory);
-      case AdminMainNav.customerRewards:
-        return can(AdminPermissions.rewards) || can(AdminPermissions.promoCodes);
-      case AdminMainNav.driverRewards:
+      case AdminMainNav.rewards:
         return can(AdminPermissions.rewards) ||
-            can(AdminPermissions.wallet) ||
-            can(AdminPermissions.earnings);
-      case AdminMainNav.announcements:
+            can(AdminPermissions.promoCodes) ||
+            can(AdminPermissions.notifications) ||
+            can(AdminPermissions.appSettings);
       case AdminMainNav.notifications:
         return can(AdminPermissions.notifications);
-      case AdminMainNav.banner:
-        return can(AdminPermissions.notifications) ||
-            can(AdminPermissions.appSettings);
-      case AdminMainNav.wallets:
-      case AdminMainNav.withdrawals:
+      case AdminMainNav.finance:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
-      case AdminMainNav.compensation:
-        return can(AdminPermissions.wallet) ||
-            can(AdminPermissions.earnings) ||
-            can(AdminPermissions.rewards);
       case AdminMainNav.pricing:
         return can(AdminPermissions.pricing);
       case AdminMainNav.serviceAreas:

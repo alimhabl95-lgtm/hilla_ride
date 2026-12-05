@@ -2,7 +2,6 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/admin/admin_main_nav.dart';
-import 'package:hilla_ride/core/models/promotion_models.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_broadcast_actions.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_console_pages.dart';
@@ -15,12 +14,12 @@ import 'package:hilla_ride/features/admin/widgets/admin_notifications_center_pan
 import 'package:hilla_ride/features/admin/widgets/admin_people_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_promotions_hub_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_rides_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_areas_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_workspace.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_wallet_panel.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
 
@@ -76,26 +75,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminLiveMapPanel();
       case AdminMainNav.trips:
         return AdminRidesWorkspace(adminUser: user, tripsOnly: true);
-      case AdminMainNav.customerRewards:
-        return AdminPromotionsHubPanel(
-          adminUser: user,
-          focusAudience: PromotionAudience.customer,
-        );
-      case AdminMainNav.driverRewards:
-        return AdminPromotionsHubPanel(
-          adminUser: user,
-          focusAudience: PromotionAudience.driver,
-        );
-      case AdminMainNav.announcements:
-        return const AdminAnnouncementsWorkspace();
-      case AdminMainNav.banner:
-        return const AdminBannerEditor();
-      case AdminMainNav.wallets:
-        return const AdminWalletPanel();
-      case AdminMainNav.compensation:
-        return const AdminFreeRideCompensationPanel();
-      case AdminMainNav.withdrawals:
-        return const AdminWalletPanel(initialTab: 1);
+      case AdminMainNav.rewards:
+        return const AdminSimpleRewardsPage();
+      case AdminMainNav.finance:
+        return const AdminSimpleFinancePage();
       case AdminMainNav.pricing:
         return const AdminPricingPanel();
       case AdminMainNav.serviceAreas:

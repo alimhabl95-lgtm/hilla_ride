@@ -182,11 +182,15 @@ class LoyaltyConfig {
     this.enabled = false,
     this.ridesRequired = 10,
     this.repeats = true,
+    this.compensationIqd = 0,
   });
 
   final bool enabled;
   final int ridesRequired;
   final bool repeats;
+
+  /// Driver payout for a free ride. Zero means the quoted trip fare.
+  final int compensationIqd;
 
   factory LoyaltyConfig.fromMap(Map<String, dynamic>? data) {
     if (data == null) return const LoyaltyConfig();
@@ -194,6 +198,7 @@ class LoyaltyConfig {
       enabled: data['enabled'] as bool? ?? false,
       ridesRequired: (data['ridesRequired'] as num?)?.toInt() ?? 10,
       repeats: data['repeats'] as bool? ?? true,
+      compensationIqd: (data['compensationIqd'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -201,6 +206,7 @@ class LoyaltyConfig {
         'enabled': enabled,
         'ridesRequired': ridesRequired < 1 ? 1 : ridesRequired,
         'repeats': repeats,
+        'compensationIqd': compensationIqd < 0 ? 0 : compensationIqd,
       };
 
   String summary(bool isAr) {

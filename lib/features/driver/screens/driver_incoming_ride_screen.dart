@@ -275,7 +275,7 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
                                     Text(
                                       _fareService.formatIqd(
                                         ride.isLoyaltyFreeRide
-                                            ? ride.coveredFareIqd
+                                            ? ride.platformCompensationIqd
                                             : ride.fareAmountIqd,
                                         locale: l10n.localeName,
                                       ),
@@ -292,8 +292,8 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
                                       const SizedBox(height: AppSpacing.sm),
                                       Text(
                                         l10n.localeName.startsWith('ar')
-                                            ? 'مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk'
-                                            : 'Free for the customer. Covered by Hello Tuk-Tuk',
+                                            ? 'مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk. تعويضك ${_fareService.formatIqd(ride.platformCompensationIqd, locale: l10n.localeName)}'
+                                            : 'Free for the customer. Covered by Hello Tuk-Tuk. Your compensation is ${_fareService.formatIqd(ride.platformCompensationIqd, locale: l10n.localeName)}',
                                         textAlign: TextAlign.center,
                                         style: const TextStyle(fontWeight: FontWeight.w700),
                                       ),

@@ -37,7 +37,7 @@ class _RideAlertOverlayState extends State<RideAlertOverlay> {
   }
 
   void _onAlert(RideAlertEvent event) {
-    if (!mounted) return;
+    if (!mounted || !event.showInApp) return;
 
     if (event.type == RideAlertType.driverRideRequest) {
       final rideId = event.rideId ??

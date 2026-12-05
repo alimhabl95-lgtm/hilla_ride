@@ -96,6 +96,16 @@ class RewardService {
     await callable.call({'id': id});
   }
 
+  Future<void> approveGrant(String grantId) async {
+    final callable = _functions.httpsCallable('approveRewardGrant');
+    await callable.call({'grantId': grantId});
+  }
+
+  Future<void> rejectGrant(String grantId) async {
+    final callable = _functions.httpsCallable('rejectRewardGrant');
+    await callable.call({'grantId': grantId});
+  }
+
   Future<Map<String, dynamic>> evaluateDriver(String driverId) async {
     final callable = _functions.httpsCallable('evaluateDriverRewards');
     final result = await callable.call({'driverId': driverId});

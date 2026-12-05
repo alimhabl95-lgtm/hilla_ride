@@ -564,6 +564,7 @@ class Ride {
     this.promoDiscountIqd = 0,
     this.promoCode = '',
     this.loyaltyFreeRide = false,
+    this.loyaltyCompensationIqd = 0,
     this.offeredDriverIds = const [],
     this.rideNumber = '',
   });
@@ -597,6 +598,7 @@ class Ride {
   final int promoDiscountIqd;
   final String promoCode;
   final bool loyaltyFreeRide;
+  final int loyaltyCompensationIqd;
   final String rideNumber;
 
   bool get isCashPaymentComplete => cashCollectedByDriver;
@@ -604,7 +606,10 @@ class Ride {
   bool get isLoyaltyFreeRide =>
       loyaltyFreeRide || promoCode.toUpperCase() == 'LOYALTY';
 
-  /// Fare Hello Tuk-Tuk pays the driver when the customer rides for free.
+  /// Amount Hello Tuk-Tuk pays the driver. Admin snapshot, otherwise the quoted fare.
+  int get platformCompensationIqd =>
+      loyaltyCompensationIqd > 0 ? loyaltyCompensationIqd : coveredFareIqd;
+
   int get coveredFareIqd =>
       originalFareIqd > 0 ? originalFareIqd : fareAmountIqd;
 
@@ -652,6 +657,8 @@ class Ride {
       promoDiscountIqd: (data['promoDiscountIqd'] as num?)?.toInt() ?? 0,
       promoCode: asText(data['promoCode']),
       loyaltyFreeRide: data['loyaltyFreeRide'] as bool? ?? false,
+      loyaltyCompensationIqd:
+          (data['loyaltyCompensationIqd'] as num?)?.toInt() ?? 0,
       offeredDriverIds: (data['offeredDriverIds'] as List<dynamic>?)
               ?.map((value) => value.toString())
               .where((value) => value.isNotEmpty)
@@ -692,6 +699,8 @@ class Ride {
       if (promoDiscountIqd > 0) 'promoDiscountIqd': promoDiscountIqd,
       if (promoCode.isNotEmpty) 'promoCode': promoCode,
       if (loyaltyFreeRide) 'loyaltyFreeRide': true,
+      if (loyaltyCompensationIqd > 0)
+        'loyaltyCompensationIqd': loyaltyCompensationIqd,
       if (rideNumber.isNotEmpty) 'rideNumber': rideNumber,
     };
   }

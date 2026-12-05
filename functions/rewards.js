@@ -166,6 +166,16 @@ function sanitizeCampaignPayload(data, { isCreate }) {
     if (!Number.isNaN(d.getTime())) endAt = d;
   }
 
+  const eligibleDriverIds = Array.isArray(data.eligibleDriverIds)
+    ? [
+        ...new Set(
+          data.eligibleDriverIds
+            .map((id) => String(id || "").trim())
+            .filter(Boolean),
+        ),
+      ].slice(0, 500)
+    : [];
+
   return {
     titleEn: titleEn || titleAr,
     titleAr: titleAr || titleEn,
@@ -183,7 +193,26 @@ function sanitizeCampaignPayload(data, { isCreate }) {
     endAt,
     priority: Math.trunc(toNumber(data.priority, 0)),
     notifyOnGrant: data.notifyOnGrant !== false,
+    eligibleDriverIds,
   };
+}
+
+/**
+ * Wallet rewards stay pending until an admin approves them.
+ * posted is already paid. paying is a retry of the same payment.
+ */
+function nextRewardReview(currentStatus, action) {
+  const status = String(currentStatus || "");
+  if (action === "approve") {
+    if (status === "posted") return "duplicate";
+    if (status === "pending" || status === "paying") return "pay";
+    return "blocked";
+  }
+  if (action === "reject") {
+    if (status === "pending") return "reject";
+    return "blocked";
+  }
+  return "blocked";
 }
 
 function campaignIsLive(campaign, now = new Date()) {
@@ -541,27 +570,10 @@ function createRewardsModule({
     const grantRef = db().collection("rewardGrants").doc(grantId);
     const titleEn = campaign.titleEn || "Reward";
     const titleAr = campaign.titleAr || titleEn;
-    let walletResult = null;
 
+    const awaitsApproval = isWallet && amountIqd > 0;
     try {
-      if (isWallet && amountIqd > 0) {
-        walletResult = await applyWalletDelta({
-          driverId,
-          amountIqd,
-          type: "reward",
-          createdBy: actorUid,
-          note: `Reward: ${titleEn} (${campaign.id})`,
-          description: `Reward: ${titleEn}`,
-          rewardCampaignId: campaign.id,
-          rewardGrantId: grantId,
-          referenceId: grantId,
-          status: "posted",
-          idempotencyKey: `REWARD-${grantId}`,
-        });
-        if (typeof onExpense === "function") {
-          await onExpense("driverBonusIqd", amountIqd);
-        }
-      } else {
+      if (!awaitsApproval && !isWallet) {
         await applyNonWalletReward({ driverId, campaign, grantId });
       }
     } catch (error) {
@@ -574,8 +586,8 @@ function createRewardsModule({
 
     await grantRef.set(
       {
-        status: "posted",
-        walletBalanceAfterIqd: walletResult?.balanceAfterIqd ?? null,
+        status: awaitsApproval ? "pending" : "posted",
+        walletBalanceAfterIqd: null,
         trigger,
         createdBy: actorUid,
       },
@@ -583,7 +595,7 @@ function createRewardsModule({
     );
 
     await writeAudit({
-      action: "reward_granted",
+      action: awaitsApproval ? "reward_pending" : "reward_granted",
       actorUid,
       campaignId: campaign.id,
       driverId,
@@ -601,24 +613,22 @@ function createRewardsModule({
         const driverSnap = await db().collection("drivers").doc(driverId).get();
         const token =
           userSnap.data()?.fcmToken || driverSnap.data()?.fcmToken || null;
-        const bodyEn =
-          isWallet && amountIqd > 0
-            ? `You earned ${amountIqd} IQD: ${titleEn}`
-            : `You unlocked a reward: ${titleEn}`;
-        const bodyAr =
-          isWallet && amountIqd > 0
-            ? `حصلت على ${amountIqd} د.ع: ${titleAr}`
-            : `فتحت مكافأة: ${titleAr}`;
+        const title = "تم تحقيق المكافأة";
+        const bodyAr = awaitsApproval
+          ? `أكملت الهدف. مكافأة ${amountIqd} د.ع بانتظار موافقة الإدارة.`
+          : `فتحت مكافأة: ${titleAr}`;
         await sendToToken(
           token,
-          "Reward unlocked",
-          bodyEn,
+          title,
+          bodyAr,
           {
-            type: "driver_reward_credited",
+            type: awaitsApproval
+              ? "driver_reward_pending"
+              : "driver_reward_credited",
             campaignId: campaign.id,
             grantId,
             amountIqd: String(isWallet ? amountIqd : 0),
-            titleAr,
+            titleAr: title,
             bodyAr,
           },
           "default",
@@ -632,7 +642,7 @@ function createRewardsModule({
       }
     }
 
-    return { granted: true, grantId, walletResult };
+    return { granted: true, grantId, status: awaitsApproval ? "pending" : "posted" };
   }
 
   async function evaluateDriverCampaigns(driverId, {
@@ -650,6 +660,12 @@ function createRewardsModule({
     const campaigns = await loadActiveCampaigns();
     let granted = 0;
     for (const campaign of campaigns) {
+      const allowed = Array.isArray(campaign.eligibleDriverIds)
+        ? campaign.eligibleDriverIds.map((id) => String(id))
+        : [];
+      if (allowed.length > 0 && !allowed.includes(String(driverId))) {
+        continue;
+      }
       const progressRef = db()
         .collection("rewardProgress")
         .doc(progressDocId(campaign.id, driverId));
@@ -999,6 +1015,181 @@ function createRewardsModule({
     return { ok: true };
   });
 
+  async function notifyRewardDecision({ driverId, title, body, grantId, amountIqd, type }) {
+    try {
+      const userSnap = await db().collection("users").doc(driverId).get();
+      const driverSnap = await db().collection("drivers").doc(driverId).get();
+      const token =
+        userSnap.data()?.fcmToken || driverSnap.data()?.fcmToken || null;
+      await sendToToken(
+        token,
+        title,
+        body,
+        {
+          type,
+          grantId,
+          amountIqd: String(amountIqd || 0),
+          titleAr: title,
+          bodyAr: body,
+        },
+        "default",
+      );
+    } catch (error) {
+      functions.logger.warn("reward decision notify failed", {
+        driverId,
+        grantId,
+        message: error.message,
+      });
+    }
+  }
+
+  async function reviewRewardGrant(grantId, action, context) {
+    await assertAdminPermissionAny(context, ["rewards", "wallet", "earnings"]);
+    const id = String(grantId || "").trim();
+    if (!id) {
+      throw new functions.https.HttpsError("invalid-argument", "grantId required.");
+    }
+    const grantRef = db().collection("rewardGrants").doc(id);
+    const claim = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(grantRef);
+      if (!snap.exists) return { ok: false, reason: "missing" };
+      const data = snap.data() || {};
+      const decision = nextRewardReview(data.status, action);
+      if (decision === "duplicate") {
+        return { ok: true, duplicate: true, data };
+      }
+      if (decision !== "pay" && decision !== "reject") {
+        return { ok: false, reason: "not_pending", status: data.status || "" };
+      }
+      if (data.status === "pending") {
+        tx.set(
+          grantRef,
+          {
+            status: action === "approve" ? "paying" : "rejected",
+            reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+            reviewedBy: context.auth?.uid || "admin",
+          },
+          { merge: true },
+        );
+      }
+      return { ok: true, data };
+    });
+    if (!claim.ok) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        claim.reason || "not_pending",
+      );
+    }
+    const data = claim.data || {};
+    if (claim.duplicate) {
+      return { ok: true, duplicate: true, status: "posted" };
+    }
+    const amountIqd = Math.max(0, Math.trunc(Number(data.amountIqd) || 0));
+    const driverId = String(data.driverId || "");
+    if (action === "reject") {
+      if (amountIqd > 0 && data.campaignId) {
+        await db()
+          .collection("rewardCampaigns")
+          .doc(String(data.campaignId))
+          .set(
+            {
+              totalSpentIqd: admin.firestore.FieldValue.increment(-amountIqd),
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+      }
+      await writeAudit({
+        action: "reward_rejected",
+        actorUid: context.auth?.uid || "admin",
+        campaignId: data.campaignId || "",
+        driverId,
+        grantId: id,
+        details: { amountIqd },
+      });
+      await notifyRewardDecision({
+        driverId,
+        title: "لم تتم الموافقة على المكافأة",
+        body: "راجعت الإدارة المكافأة ولم تتم إضافتها إلى رصيدك.",
+        grantId: id,
+        amountIqd,
+        type: "driver_reward_rejected",
+      });
+      return { ok: true, status: "rejected" };
+    }
+
+    try {
+      const walletResult = await applyWalletDelta({
+        driverId,
+        amountIqd,
+        type: "reward",
+        createdBy: context.auth?.uid || "admin",
+        note: `Reward approved (${data.campaignId || id})`,
+        description: "Approved driver reward",
+        rewardCampaignId: data.campaignId || "",
+        rewardGrantId: id,
+        referenceId: id,
+        idempotencyKey: `REWARD-${id}`,
+        lockPromotional: false,
+      });
+      await grantRef.set(
+        {
+          status: "posted",
+          walletBalanceAfterIqd: walletResult?.balanceAfterIqd ?? null,
+          approvedAt: admin.firestore.FieldValue.serverTimestamp(),
+          approvedBy: context.auth?.uid || "admin",
+        },
+        { merge: true },
+      );
+      if (typeof onExpense === "function" && walletResult?.duplicate !== true) {
+        await onExpense("driverBonusIqd", amountIqd);
+      }
+      await writeAudit({
+        action: "reward_approved",
+        actorUid: context.auth?.uid || "admin",
+        campaignId: data.campaignId || "",
+        driverId,
+        grantId: id,
+        details: { amountIqd, duplicate: walletResult?.duplicate === true },
+      });
+      await notifyRewardDecision({
+        driverId,
+        title: "تمت الموافقة على المكافأة",
+        body: `أُضيفت ${amountIqd} د.ع إلى رصيدك القابل للسحب.`,
+        grantId: id,
+        amountIqd,
+        type: "driver_reward_approved",
+      });
+      return { ok: true, status: "posted", amountIqd, duplicate: walletResult?.duplicate === true };
+    } catch (error) {
+      await grantRef.set(
+        { status: "pending", error: String(error.message || "") },
+        { merge: true },
+      );
+      functions.logger.error("reward approval credit failed", {
+        grantId: id,
+        driverId,
+        message: error.message,
+      });
+      throw new functions.https.HttpsError("internal", "reward_credit_failed");
+    }
+  }
+
+  function callablePayload(data) {
+    if (data && typeof data === "object" && data.data && typeof data.data === "object") {
+      return data.data;
+    }
+    return data && typeof data === "object" ? data : {};
+  }
+
+  const approveRewardGrant = functions.https.onCall(async (data, context) => {
+    return reviewRewardGrant(callablePayload(data).grantId, "approve", context);
+  });
+
+  const rejectRewardGrant = functions.https.onCall(async (data, context) => {
+    return reviewRewardGrant(callablePayload(data).grantId, "reject", context);
+  });
+
   const evaluateDriverRewards = functions.https.onCall(async (data, context) => {
     await assertAdminPermissionAny(context, ["rewards", "wallet", "earnings"]);
     const driverId = String(data.driverId || "").trim();
@@ -1017,6 +1208,8 @@ function createRewardsModule({
     setRewardCampaignStatus,
     deleteRewardCampaign,
     evaluateDriverRewards,
+    approveRewardGrant,
+    rejectRewardGrant,
     evaluateDriverCampaigns,
     resolveEffectiveCommission,
     accumulateOnlineSeconds,
@@ -1029,4 +1222,5 @@ module.exports = {
   createRewardsModule,
   CONDITION_TYPES,
   REWARD_TYPES,
+  nextRewardReview,
 };

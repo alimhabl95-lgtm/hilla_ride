@@ -187,6 +187,7 @@ function sanitizePromotion(data = {}) {
     maxCompletedRides: optionalInt(e.maxCompletedRides),
     joinedAfter: toDate(e.joinedAfter),
     minRating: audience === "driver" ? optionalNumber(e.minRating) : null,
+    eligibleUserIds: stringList(e.eligibleUserIds).slice(0, 500),
   };
 
   const audienceSegments = new Set(["all", "existing", "new", "first_registered"]);
@@ -363,6 +364,9 @@ function driverFreeRideCompensationIqd(ride) {
     ride.loyaltyFreeRide === true ||
     String(ride.promoCode || "").toUpperCase() === "LOYALTY";
   if (!isLoyalty) return 0;
+  // Admin amount snapshotted onto the ride. Zero keeps the quoted fare.
+  const configured = Math.max(0, toInt(ride.loyaltyCompensationIqd, 0));
+  if (configured > 0) return configured;
   const original = Math.max(0, toInt(ride.originalFareIqd, 0));
   const discount = Math.max(0, toInt(ride.promoDiscountIqd, 0));
   return original > 0 ? original : discount;
@@ -418,7 +422,15 @@ function profileEligible(eligibility = {}, profile = {}, {
   startAt = null,
   firstRegisteredCount = null,
   registrationCutoffAt = null,
+  userId = "",
 } = {}) {
+  const allowed = Array.isArray(eligibility.eligibleUserIds)
+    ? eligibility.eligibleUserIds.map((id) => String(id))
+    : [];
+  if (allowed.length > 0) {
+    const uid = String(userId || profile.uid || profile.id || "");
+    if (!uid || !allowed.includes(uid)) return "not_selected";
+  }
   const rides = priorRides ?? toInt(profile.completedRidesCount, 0);
   const created = toDate(profile.createdAt);
   const campaignStart = toDate(startAt);
@@ -629,6 +641,31 @@ function createPromotionsModule({
    * Publish / hide the customer "Management updates" ad for this promotion.
    * Uses the existing announcements collection the published apps already watch.
    */
+  /** Drops the saved home-screen sentence for this campaign. Earned rides stay. */
+  async function clearHomeRewardSnippet(promotionId, audience) {
+    const id = String(promotionId || "").trim();
+    if (!id) return;
+    const collection = audience === "driver" ? "drivers" : "users";
+    try {
+      const snap = await db()
+        .collection(collection)
+        .where("homeRewardSnippet.promotionId", "==", id)
+        .limit(300)
+        .get();
+      if (snap.empty) return;
+      const batch = db().batch();
+      for (const doc of snap.docs) {
+        batch.set(doc.ref, { homeRewardSnippet: FieldValue.delete() }, { merge: true });
+      }
+      await batch.commit();
+    } catch (error) {
+      functions.logger.warn("clear home reward snippet failed", {
+        promotionId: id,
+        message: error.message,
+      });
+    }
+  }
+
   async function syncHomeAd(promo) {
     if (!promo?.id) return;
     const isCustomer = promo.audience === "customer";
@@ -640,6 +677,7 @@ function createPromotionsModule({
       ad.enabled === true &&
       promotionIsLive(promo) &&
       promo.budgetExhausted !== true;
+    await clearHomeRewardSnippet(promo.id, promo.audience);
     if (!live) {
       const existing = await ref.get();
       if (existing.exists) {
@@ -939,6 +977,7 @@ function createPromotionsModule({
           startAt: promo.startAt,
           firstRegisteredCount: promo.firstRegisteredCount,
           registrationCutoffAt: promo.registrationCutoffAt,
+          userId,
         });
         if (reason) {
           markProcessed();
@@ -1007,7 +1046,7 @@ function createPromotionsModule({
             amountIqd: amount,
             freeRides: granted.freeRides,
             valueIqd: 0,
-            status: kind === "free_ride" ? "available" : kind === "cash_payout" ? "pending" : "processing",
+            status: kind === "free_ride" ? "available" : "pending",
             rideId,
             windowKey,
             createdAt: FieldValue.serverTimestamp(),
@@ -1043,8 +1082,6 @@ function createPromotionsModule({
             }, { merge: true });
           } else if (kind === "cash_payout") {
             addExpense(tx, "customerCashIqd", amount);
-          } else {
-            addExpense(tx, "driverBonusIqd", amount);
           }
         }
       }
@@ -1063,6 +1100,11 @@ function createPromotionsModule({
         rewardsCount: rewardsCount + (granted ? 1 : 0),
         target: toInt(promo.config?.ridesRequired, 0),
         rewardReady: granted?.kind === "free_ride" ? true : progress.rewardReady === true,
+        rewardAmountIqd: toInt(promo.config?.amountIqd, 0),
+        titleAr: promo.titleAr || promo.titleEn || "",
+        ...(granted?.kind === "wallet_credit"
+          ? { pendingRewardIqd: amount }
+          : {}),
         lastRideId: rideId,
         updatedAt: FieldValue.serverTimestamp(),
         ...(progressSnap.exists ? {} : { createdAt: FieldValue.serverTimestamp() }),
@@ -1088,27 +1130,7 @@ function createPromotionsModule({
   async function deliverRideGrant(userId, grant) {
     const { promo, grantId, kind, amountIqd, freeRides } = grant;
     if (kind === "wallet_credit") {
-      try {
-        await applyWalletDelta({
-          driverId: userId,
-          amountIqd,
-          type: "reward",
-          createdBy: "system",
-          note: `Promotion: ${promo.titleEn} (${promo.id})`,
-          description: `Promotion: ${promo.titleEn}`,
-          rewardCampaignId: promo.id,
-          rewardGrantId: grantId,
-          referenceId: grantId,
-          idempotencyKey: `PROMO-${grantId}`,
-        });
-        await col("promotionGrants").doc(grantId).set({ status: "posted" }, { merge: true });
-      } catch (error) {
-        functions.logger.error("promotion wallet credit failed", { grantId, message: error.message });
-        await col("promotionGrants").doc(grantId).set(
-          { status: "failed", error: String(error.message || "") },
-          { merge: true },
-        );
-      }
+      await col("promotionGrants").doc(grantId).set({ status: "pending" }, { merge: true });
     }
     if (promo.notify === false) return;
     if (kind === "free_ride") {
@@ -1129,11 +1151,11 @@ function createPromotionsModule({
       });
     } else {
       await notify(userId, {
-        title: "Reward unlocked",
-        body: `You earned ${amountIqd} IQD: ${promo.titleEn}`,
-        titleAr: "مكافأة جديدة",
-        bodyAr: `حصلت على ${amountIqd} د.ع: ${promo.titleAr}`,
-        data: { type: "driver_reward_credited", campaignId: promo.id, grantId, amountIqd: String(amountIqd) },
+        title: "تم تحقيق المكافأة",
+        body: `أكملت الهدف. مكافأة ${amountIqd} د.ع بانتظار موافقة الإدارة.`,
+        titleAr: "تم تحقيق المكافأة",
+        bodyAr: `أكملت الهدف. مكافأة ${amountIqd} د.ع بانتظار موافقة الإدارة.`,
+        data: { type: "driver_reward_pending", campaignId: promo.id, grantId, amountIqd: String(amountIqd) },
       });
     }
   }
@@ -1518,6 +1540,7 @@ function createPromotionsModule({
         startAt: promo.startAt,
         firstRegisteredCount: promo.firstRegisteredCount,
         registrationCutoffAt: promo.registrationCutoffAt,
+        userId: id,
       });
       if (reason) {
         bump(reason);
@@ -1543,7 +1566,7 @@ function createPromotionsModule({
     const started = Date.now();
     let eligible = 0;
     let scanned = 0;
-    for await (const { profile } of candidateProfiles(promo)) {
+    for await (const { id, profile } of candidateProfiles(promo)) {
       if (Date.now() - started > limitMs) return { eligible, scanned, complete: false };
       scanned += 1;
       if (profileEligible(promo.eligibility, profile, {
@@ -1552,6 +1575,7 @@ function createPromotionsModule({
         startAt: promo.startAt,
         firstRegisteredCount: promo.firstRegisteredCount,
         registrationCutoffAt: promo.registrationCutoffAt,
+        userId: id,
       })) continue;
       if (promo.type === "discount" && hasActivePromo(profile) && promo.config?.replaceActivePromo !== true) continue;
       eligible += 1;
@@ -1764,6 +1788,99 @@ function createPromotionsModule({
     };
   });
 
+  const reviewDriverRewardGrant = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, DRIVER_PERMS);
+    const grantId = String(data?.grantId || "").trim();
+    const action = String(data?.action || "").trim();
+    if (!grantId || !["approve", "reject"].includes(action)) {
+      throw httpsError("invalid-argument", "grantId and action are required.");
+    }
+    const grantRef = col("promotionGrants").doc(grantId);
+    const claim = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(grantRef);
+      if (!snap.exists) throw httpsError("not-found", "Reward not found.");
+      const grant = snap.data() || {};
+      if (grant.rewardKind !== "wallet_credit" || grant.audience !== "driver") {
+        throw httpsError("failed-precondition", "not_driver_reward");
+      }
+      if (grant.status === "posted") return { duplicate: true, grant };
+      if (grant.status === "paying" && action === "approve") return { grant };
+      if (grant.status !== "pending") {
+        throw httpsError("failed-precondition", "not_pending");
+      }
+      tx.set(grantRef, {
+        status: action === "approve" ? "paying" : "rejected",
+        reviewedAt: FieldValue.serverTimestamp(),
+        reviewedBy: context.auth.uid,
+      }, { merge: true });
+      return { grant };
+    });
+    if (claim.duplicate) return { ok: true, duplicate: true, status: "posted" };
+    const grant = claim.grant || {};
+    const amountIqd = Math.max(0, toInt(grant.amountIqd, 0));
+    const driverId = String(grant.userId || "");
+    if (action === "reject") {
+      if (amountIqd > 0 && grant.promotionId) {
+        await col("promotions").doc(String(grant.promotionId)).set({
+          stats: { spentIqd: FieldValue.increment(-amountIqd) },
+        }, { merge: true });
+      }
+      if (grant.promotionId && driverId) {
+        await col("promotionProgress").doc(`${grant.promotionId}_${driverId}`).set({
+          pendingRewardIqd: 0,
+        }, { merge: true });
+      }
+      await notify(driverId, {
+        title: "لم تتم الموافقة على المكافأة",
+        body: "راجعت الإدارة المكافأة ولم تتم إضافتها إلى رصيدك.",
+        titleAr: "لم تتم الموافقة على المكافأة",
+        bodyAr: "راجعت الإدارة المكافأة ولم تتم إضافتها إلى رصيدك.",
+        data: { type: "driver_reward_rejected", grantId },
+      });
+      return { ok: true, status: "rejected" };
+    }
+    try {
+      const walletResult = await applyWalletDelta({
+        driverId,
+        amountIqd,
+        type: "reward",
+        createdBy: context.auth.uid,
+        note: `Reward approved (${grant.promotionId || grantId})`,
+        description: "Approved driver reward",
+        rewardCampaignId: grant.promotionId || "",
+        rewardGrantId: grantId,
+        referenceId: grantId,
+        idempotencyKey: `PROMO-${grantId}`,
+        lockPromotional: false,
+      });
+      await grantRef.set({
+        status: "posted",
+        approvedAt: FieldValue.serverTimestamp(),
+        approvedBy: context.auth.uid,
+      }, { merge: true });
+      if (walletResult?.duplicate !== true) {
+        await recordExpense("driverBonusIqd", amountIqd);
+      }
+      if (grant.promotionId && driverId) {
+        await col("promotionProgress").doc(`${grant.promotionId}_${driverId}`).set({
+          pendingRewardIqd: 0,
+        }, { merge: true });
+      }
+      await notify(driverId, {
+        title: "تمت الموافقة على المكافأة",
+        body: `أُضيفت ${amountIqd} د.ع إلى رصيدك القابل للسحب.`,
+        titleAr: "تمت الموافقة على المكافأة",
+        bodyAr: `أُضيفت ${amountIqd} د.ع إلى رصيدك القابل للسحب.`,
+        data: { type: "driver_reward_approved", grantId, amountIqd: String(amountIqd) },
+      });
+      return { ok: true, status: "posted", amountIqd };
+    } catch (error) {
+      await grantRef.set({ status: "pending", error: String(error.message || "") }, { merge: true });
+      functions.logger.error("driver reward approval failed", { grantId, message: error.message });
+      throw httpsError("internal", "reward_credit_failed");
+    }
+  });
+
   const updatePromotionPayout = functions.https.onCall(async (data, context) => {
     await assertAdminPermissionAny(context, CUSTOMER_PERMS);
     const grantId = String(data?.grantId || "").trim();
@@ -1906,6 +2023,7 @@ function createPromotionsModule({
     previewPromotionAudience,
     listPromotionStandings,
     updatePromotionPayout,
+    reviewDriverRewardGrant,
     savePromotionRules,
     saveWelcomeCredit,
     promotionsMaintenance,

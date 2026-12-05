@@ -1,8 +1,6 @@
 package com.hillaride.hilla_ride
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Bundle
 import android.provider.Settings
@@ -28,9 +26,7 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "playLoudAlarm" -> {
-                        val tone = call.argument<String>("tone") ?: "tone1"
-                        val volume = call.argument<Double>("volume") ?: 1.0
-                        playLoudAlarm(tone, volume.toFloat())
+                        stopLoudAlarm()
                         result.success(null)
                     }
                     "stopLoudAlarm" -> {
@@ -54,33 +50,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun playLoudAlarm(tone: String, volume: Float) {
-        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        val level = volume.coerceIn(0.2f, 1f)
-        raiseStream(audioManager, AudioManager.STREAM_ALARM, level)
-        raiseStream(audioManager, AudioManager.STREAM_NOTIFICATION, level)
-        raiseStream(audioManager, AudioManager.STREAM_RING, level)
-        stopLoudAlarm()
-        val soundName = if (tone == "tone2") "ride_alert_chord" else "ride_alert_loud"
-        val resId = resources.getIdentifier(soundName, "raw", packageName)
-        if (resId == 0) return
-        val player = MediaPlayer()
-        player.setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build(),
-        )
-        val descriptor = resources.openRawResourceFd(resId)
-        player.setDataSource(descriptor.fileDescriptor, descriptor.startOffset, descriptor.length)
-        descriptor.close()
-        player.isLooping = true
-        player.setVolume(level, level)
-        player.prepare()
-        player.start()
-        alarmPlayer = player
-    }
-
     private fun stopLoudAlarm() {
         val player = alarmPlayer ?: return
         alarmPlayer = null
@@ -89,15 +58,5 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
         }
         player.release()
-    }
-
-    private fun raiseStream(audioManager: AudioManager, stream: Int, level: Float) {
-        try {
-            val max = audioManager.getStreamMaxVolume(stream)
-            if (max <= 0) return
-            val target = (max * level).toInt().coerceAtLeast(1)
-            audioManager.setStreamVolume(stream, target, 0)
-        } catch (_: Exception) {
-        }
     }
 }

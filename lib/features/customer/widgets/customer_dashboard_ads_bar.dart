@@ -60,6 +60,20 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
     super.dispose();
   }
 
+  /// Progress cards need the badge, two title lines, the bar, and the counter,
+  /// with room under the counter when several offers share the carousel.
+  double _cardHeight(BuildContext context, List<_OfferSlide> slides) {
+    if (!slides.any((slide) => slide.hasProgress)) return 128;
+    final scaler = MediaQuery.textScalerOf(context);
+    final badge = scaler.scale(14) + 22;
+    final title = scaler.scale(18) * 1.35 * 2;
+    final counter = scaler.scale(12) * 1.45;
+    final height = 12 + badge + 8 + title + 8 + 5 + 8 + counter + 22;
+    if (height < 188) return 188;
+    if (height > 280) return 280;
+    return height;
+  }
+
   void _scheduleAutoAdvance(int count) {
     _autoAdvance?.cancel();
     if (count <= 1) return;
@@ -94,13 +108,6 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
         if (target <= 0) target = (data['target'] as num?)?.toInt() ?? target;
         break;
       }
-    }
-
-    if (target <= 0 && user != null && user.homeRewardBody.trim().isNotEmpty) {
-      return _OfferSlide(
-        title: ad.title.trim().isNotEmpty ? ad.title.trim() : user.homeRewardTitle,
-        body: user.homeRewardBody,
-      );
     }
 
     final type = ad.promotionType;
@@ -287,8 +294,14 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                     );
                     if (_lastSlideCount != slides.length) {
                       _lastSlideCount = slides.length;
+                      if (_page >= slides.length) _page = 0;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (mounted) _scheduleAutoAdvance(slides.length);
+                        if (!mounted) return;
+                        if (_pageController.hasClients &&
+                            _pageController.page?.round() != _page) {
+                          _pageController.jumpToPage(_page);
+                        }
+                        _scheduleAutoAdvance(slides.length);
                       });
                     }
 
@@ -297,7 +310,7 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                       child: Column(
                         children: [
                           SizedBox(
-                            height: 118,
+                            height: _cardHeight(context, slides),
                             child: PageView.builder(
                               controller: _pageController,
                               itemCount: slides.length,
@@ -392,9 +405,10 @@ class _OfferCard extends StatelessWidget {
         children: [
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 20),
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -437,13 +451,15 @@ class _OfferCard extends StatelessWidget {
                         color: theme.accent,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 6),
                     Text(
                       '${slide.toward}/${slide.target}',
+                      maxLines: 1,
                       style: TextStyle(
                         color: theme.text.withValues(alpha: 0.9),
-                        fontSize: 11,
+                        fontSize: 12,
                         fontWeight: FontWeight.w700,
+                        height: 1.2,
                       ),
                     ),
                   ],

@@ -335,16 +335,72 @@ class _GrantsTab extends StatelessWidget {
             final when = g.createdAt == null
                 ? ''
                 : g.createdAt!.toLocal().toString().substring(0, 16);
-            return ListTile(
-              leading: const Icon(Icons.card_giftcard),
-              title: Text(g.titleForLocale(isAr)),
-              subtitle: Text(
-                [
-                  g.driverId,
-                  g.rewardType,
-                  if (g.amountIqd > 0) fare.formatIqd(g.amountIqd),
-                  when,
-                ].where((e) => e.toString().isNotEmpty).join(' • '),
+            final statusLabel = switch (g.status) {
+              'pending' => isAr ? 'بانتظار الموافقة' : 'Pending',
+              'rejected' => isAr ? 'مرفوض' : 'Rejected',
+              'posted' => isAr ? 'تم التحويل' : 'Paid',
+              _ => g.status,
+            };
+            return Card(
+              margin: const EdgeInsets.only(bottom: 8),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      g.titleForLocale(isAr),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      [
+                        g.driverId,
+                        g.rewardType,
+                        if (g.amountIqd > 0) fare.formatIqd(g.amountIqd),
+                        statusLabel,
+                        when,
+                      ].where((e) => e.toString().isNotEmpty).join(' • '),
+                    ),
+                    if (g.status == 'pending')
+                      Row(
+                        children: [
+                          TextButton(
+                            onPressed: () async {
+                              try {
+                                await context
+                                    .read<AppState>()
+                                    .rewardService
+                                    .approveGrant(g.id);
+                              } catch (error) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$error')),
+                                );
+                              }
+                            },
+                            child: Text(isAr ? 'موافقة' : 'Approve'),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              try {
+                                await context
+                                    .read<AppState>()
+                                    .rewardService
+                                    .rejectGrant(g.id);
+                              } catch (error) {
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text('$error')),
+                                );
+                              }
+                            },
+                            child: Text(isAr ? 'رفض' : 'Reject'),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
               ),
             );
           },
@@ -442,6 +498,9 @@ class _CampaignEditorDialogState extends State<_CampaignEditorDialog> {
   late final TextEditingController _maxTotal;
   late final TextEditingController _cooldown;
   late final TextEditingController _priority;
+  late final TextEditingController _startAt;
+  late final TextEditingController _endAt;
+  late final TextEditingController _eligibleDrivers;
   late final TextEditingController _customKey;
   late final TextEditingController _conditionValue;
 
@@ -484,6 +543,17 @@ class _CampaignEditorDialogState extends State<_CampaignEditorDialog> {
       text: (e?.cooldownHours ?? 0).toString(),
     );
     _priority = TextEditingController(text: (e?.priority ?? 0).toString());
+    _startAt = TextEditingController(
+      text: e?.startAt == null
+          ? ''
+          : e!.startAt!.toIso8601String().substring(0, 10),
+    );
+    _endAt = TextEditingController(
+      text: e?.endAt == null ? '' : e!.endAt!.toIso8601String().substring(0, 10),
+    );
+    _eligibleDrivers = TextEditingController(
+      text: e?.eligibleDriverIds.join(', ') ?? '',
+    );
     _customKey = TextEditingController();
     _conditionValue = TextEditingController(text: '10');
     _status = e?.status ?? RewardCampaignStatus.draft;
@@ -519,9 +589,23 @@ class _CampaignEditorDialogState extends State<_CampaignEditorDialog> {
     _maxTotal.dispose();
     _cooldown.dispose();
     _priority.dispose();
+    _startAt.dispose();
+    _endAt.dispose();
+    _eligibleDrivers.dispose();
     _customKey.dispose();
     _conditionValue.dispose();
     super.dispose();
+  }
+
+  DateTime? _campaignDate(String raw, {required bool endOfDay}) {
+    final text = raw.trim();
+    if (text.isEmpty) return null;
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null) return null;
+    if (endOfDay && text.length <= 10) {
+      return DateTime(parsed.year, parsed.month, parsed.day, 23, 59, 59);
+    }
+    return parsed;
   }
 
   @override
@@ -830,6 +914,29 @@ class _CampaignEditorDialogState extends State<_CampaignEditorDialog> {
                   ),
                 ],
               ),
+              TextField(
+                controller: _startAt,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'بداية الحملة' : 'Campaign start',
+                  helperText: 'YYYY-MM-DD',
+                ),
+              ),
+              TextField(
+                controller: _endAt,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'نهاية الحملة' : 'Campaign end',
+                  helperText: 'YYYY-MM-DD',
+                ),
+              ),
+              TextField(
+                controller: _eligibleDrivers,
+                decoration: InputDecoration(
+                  labelText: isAr ? 'السائقون المؤهلون' : 'Eligible drivers',
+                  helperText: isAr
+                      ? 'فارغ = كل السائقين. المعرّفات مفصولة بفاصلة.'
+                      : 'Empty = every driver. Separate ids with commas.',
+                ),
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
@@ -886,8 +993,13 @@ class _CampaignEditorDialogState extends State<_CampaignEditorDialog> {
               cooldownHours: int.tryParse(_cooldown.text.trim()) ?? 0,
               priority: int.tryParse(_priority.text.trim()) ?? 0,
               notifyOnGrant: _notifyOnGrant,
-              startAt: widget.existing?.startAt,
-              endAt: widget.existing?.endAt,
+              startAt: _campaignDate(_startAt.text, endOfDay: false),
+              endAt: _campaignDate(_endAt.text, endOfDay: true),
+              eligibleDriverIds: _eligibleDrivers.text
+                  .split(RegExp(r'[\s,]+'))
+                  .map((id) => id.trim())
+                  .where((id) => id.isNotEmpty)
+                  .toList(),
             );
             Navigator.pop(context, campaign);
           },

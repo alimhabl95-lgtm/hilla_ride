@@ -24,6 +24,7 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
   final _minRidesController = TextEditingController(text: '0');
   final _districtIdsController = TextEditingController();
   final _loyaltyRidesController = TextEditingController(text: '10');
+  final _loyaltyCompensationController = TextEditingController(text: '0');
   var _enabled = true;
   var _autoAssign = true;
   var _kind = 'both';
@@ -57,6 +58,7 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
     _minRidesController.dispose();
     _districtIdsController.dispose();
     _loyaltyRidesController.dispose();
+    _loyaltyCompensationController.dispose();
     super.dispose();
   }
 
@@ -76,6 +78,7 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
         _loyaltyEnabled = config.enabled;
         _loyaltyRepeats = config.repeats;
         _loyaltyRidesController.text = '${config.ridesRequired}';
+        _loyaltyCompensationController.text = '${config.compensationIqd}';
         _loyaltyLoaded = true;
       });
     });
@@ -179,11 +182,14 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
     try {
       final ridesRequired =
           parseIntInput(_loyaltyRidesController.text) ?? 10;
+      final compensation =
+          parseIntInput(_loyaltyCompensationController.text) ?? 0;
       await context.read<AppState>().promoService.saveLoyaltyConfig(
             LoyaltyConfig(
               enabled: _loyaltyEnabled,
               ridesRequired: ridesRequired < 1 ? 1 : ridesRequired,
               repeats: _loyaltyRepeats,
+              compensationIqd: compensation < 0 ? 0 : compensation,
             ),
           );
       if (!mounted) return;
@@ -233,8 +239,8 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
                 const SizedBox(height: 4),
                 Text(
                   isAr
-                      ? 'بعد عدد محدد من الرحلات المكتملة يحصل العميل على مشوار مجاني، ويُحوَّل مبلغ الرحلة لمحفظة السائق.'
-                      : 'After a set number of completed rides, the customer gets a free ride and the trip cost is credited to the driver’s wallet.',
+                      ? 'بعد عدد محدد من الرحلات المكتملة يحصل العميل على مشوار مجاني. تعويض السائق يُضاف للرصيد القابل للسحب بعد اكتمال المشوار. اترك التعويض 0 ليُستخدم أجر المشوار.'
+                      : 'After a set number of completed rides the customer rides free. The driver compensation is added to the withdrawable balance after completion. Leave compensation at 0 to use the quoted fare.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
                 const SizedBox(height: 12),
@@ -253,6 +259,18 @@ class _AdminPromoPanelState extends State<AdminPromoPanel> {
                     labelText: isAr
                         ? 'عدد الرحلات المطلوبة'
                         : 'Completed rides required',
+                  ),
+                ),
+                TextField(
+                  controller: _loyaltyCompensationController,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: isAr
+                        ? 'تعويض السائق (د.ع)'
+                        : 'Driver compensation (IQD)',
+                    helperText: isAr
+                        ? '0 = أجر المشوار المعروض'
+                        : '0 = the quoted trip fare',
                   ),
                 ),
                 SwitchListTile(

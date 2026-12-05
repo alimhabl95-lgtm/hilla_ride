@@ -112,6 +112,7 @@ class PromotionEligibility {
     this.maxCompletedRides,
     this.joinedAfter,
     this.minRating,
+    this.eligibleUserIds = const [],
   });
 
   final List<String> districtIds;
@@ -119,6 +120,7 @@ class PromotionEligibility {
   final int? maxCompletedRides;
   final DateTime? joinedAfter;
   final double? minRating;
+  final List<String> eligibleUserIds;
 
   factory PromotionEligibility.fromMap(Map<String, dynamic> m) => PromotionEligibility(
         districtIds: _strings(m['districtIds']),
@@ -126,6 +128,7 @@ class PromotionEligibility {
         maxCompletedRides: _optInt(m['maxCompletedRides']),
         joinedAfter: _date(m['joinedAfter']),
         minRating: _optDouble(m['minRating']),
+        eligibleUserIds: _strings(m['eligibleUserIds']),
       );
 
   Map<String, dynamic> toPayload() => {
@@ -134,6 +137,7 @@ class PromotionEligibility {
         'maxCompletedRides': maxCompletedRides,
         'joinedAfter': joinedAfter?.toIso8601String(),
         'minRating': minRating,
+        'eligibleUserIds': eligibleUserIds,
       };
 }
 

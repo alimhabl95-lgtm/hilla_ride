@@ -130,6 +130,18 @@ test("a recurring free-ride campaign restarts after the free ride is used", () =
     fareAmountIqd: 0,
   }), 3500);
   assert.strictEqual(driverFreeRideCompensationIqd({
+    status: "completed",
+    loyaltyFreeRide: true,
+    loyaltyCompensationIqd: 2500,
+    originalFareIqd: 3500,
+    fareAmountIqd: 0,
+  }), 2500);
+  assert.strictEqual(driverFreeRideCompensationIqd({
+    status: "cancelled",
+    loyaltyFreeRide: true,
+    loyaltyCompensationIqd: 2500,
+  }), 0);
+  assert.strictEqual(driverFreeRideCompensationIqd({
     status: "cancelled",
     loyaltyFreeRide: true,
     originalFareIqd: 3500,

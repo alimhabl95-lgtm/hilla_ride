@@ -4,9 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
-import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/home_banner_config.dart';
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/utils/announcement_icon.dart';
 import 'package:provider/provider.dart';
@@ -56,17 +54,9 @@ class _DriverDashboardAnnouncementsCardState
       return const SizedBox.shrink();
     }
 
-    final appState = context.read<AppState>();
-    final service = appState.announcementService;
-    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    final service = context.read<AppState>().announcementService;
 
-    return StreamBuilder<DriverProfile?>(
-      stream: uid.isEmpty
-          ? Stream.value(null)
-          : appState.driverService.watchDriver(uid),
-      builder: (context, driverSnap) {
-        final driver = driverSnap.data;
-        return StreamBuilder<List<Announcement>>(
+    return StreamBuilder<List<Announcement>>(
           stream: service.watchDriverDashboardAnnouncements(),
           builder: (context, snapshot) {
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -77,18 +67,9 @@ class _DriverDashboardAnnouncementsCardState
                 : HomeBannerConfig.fromMap(bannerSnap.data?.data()).driver;
             final isAr = Localizations.localeOf(context).languageCode == 'ar';
             final items = snapshot.data ?? const [];
-            final livePromo = items.any((item) => (item.promotionId ?? '').trim().isNotEmpty);
-            final rewards = <Announcement>[
-              if (livePromo && driver != null && driver.homeRewardTitle.trim().isNotEmpty)
-                Announcement(
-                  id: 'home_reward_snippet',
-                  audience: 'drivers',
-                  title: driver.homeRewardTitle.trim(),
-                  body: driver.homeRewardBody.trim(),
-                  showOnDriverDashboard: true,
-                ),
-              ...items.where((item) => (item.promotionId ?? '').trim().isNotEmpty),
-            ];
+            final rewards = items
+                .where((item) => (item.promotionId ?? '').trim().isNotEmpty)
+                .toList();
             final notices = items
                 .where((item) => (item.promotionId ?? '').trim().isEmpty)
                 .take(3)
@@ -106,8 +87,14 @@ class _DriverDashboardAnnouncementsCardState
             }
         if (_lastSlideCount != slides.length) {
           _lastSlideCount = slides.length;
+          if (_page >= slides.length) _page = 0;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _scheduleAutoAdvance(slides.length);
+            if (!mounted) return;
+            if (_pageController.hasClients &&
+                _pageController.page?.round() != _page) {
+              _pageController.jumpToPage(_page);
+            }
+            _scheduleAutoAdvance(slides.length);
           });
         }
 
@@ -151,8 +138,6 @@ class _DriverDashboardAnnouncementsCardState
             );
           },
         );
-      },
-    );
   }
 }
 

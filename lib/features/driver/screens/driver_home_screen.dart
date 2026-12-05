@@ -17,6 +17,7 @@ import 'package:hilla_ride/features/driver/screens/driver_rewards_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_android_side_menu.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_announcements_card.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_reward_progress_card.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_daily_stat_cards.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_monthly_stat_cards.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_delivery_orders_panel.dart';
@@ -633,6 +634,7 @@ class _IdleDriverPanel extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.lg),
         const DriverDashboardAnnouncementsCard(),
+        DriverRewardProgressCard(driverId: driver.uid),
         if (androidDashboard) ...[
           const SizedBox(height: AppSpacing.lg),
           DriverDashboardDailyStatCards(driver: driver),
@@ -1053,8 +1055,8 @@ class _ActiveRidePanel extends StatelessWidget {
                                 if (ride.isLoyaltyFreeRide)
                                   Text(
                                     l10n.localeName.startsWith('ar')
-                                        ? 'مشوار مجاني وتتحمله Hello Tuk-Tuk'
-                                        : 'Free ride covered by Hello Tuk-Tuk',
+                                        ? 'مشوار مجاني للزبون وتتحمله Hello Tuk-Tuk. تعويضك ${fareService.formatIqd(ride.platformCompensationIqd, locale: l10n.localeName)}'
+                                        : 'Free for the customer. Covered by Hello Tuk-Tuk. Your compensation is ${fareService.formatIqd(ride.platformCompensationIqd, locale: l10n.localeName)}',
                                     style: Theme.of(context)
                                         .textTheme
                                         .bodySmall
@@ -1077,7 +1079,7 @@ class _ActiveRidePanel extends StatelessWidget {
                             child: Text(
                               fareService.formatIqd(
                                 ride.isLoyaltyFreeRide
-                                    ? ride.coveredFareIqd
+                                    ? ride.platformCompensationIqd
                                     : ride.fareAmountIqd,
                                 locale: l10n.localeName,
                               ),

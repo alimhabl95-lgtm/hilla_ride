@@ -1771,6 +1771,7 @@ extension RideCopy on Ride {
       promoDiscountIqd: promoDiscountIqd,
       promoCode: promoCode,
       loyaltyFreeRide: loyaltyFreeRide ?? this.loyaltyFreeRide,
+      loyaltyCompensationIqd: loyaltyCompensationIqd,
       rideNumber: rideNumber,
     );
   }

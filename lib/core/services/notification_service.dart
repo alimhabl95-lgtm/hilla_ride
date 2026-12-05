@@ -1,11 +1,9 @@
 import 'dart:async';
 
-import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hilla_ride/core/config/firebase_config.dart';
@@ -27,12 +25,14 @@ class RideAlertEvent {
     required this.title,
     required this.body,
     this.rideId,
+    this.showInApp = true,
   });
 
   final RideAlertType type;
   final String title;
   final String body;
   final String? rideId;
+  final bool showInApp;
 }
 
 /// Notifies listeners again when the same ride offer is published twice.
@@ -56,11 +56,6 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   static final StreamController<RideAlertEvent> _rideAlertController =
       StreamController<RideAlertEvent>.broadcast();
-  static Timer? _alertSoundTimer;
-  static Timer? _alertSoundStopTimer;
-
-  /// Driver ride alert plays for this long, then stops on its own.
-  static const _driverAlertSoundDuration = Duration(seconds: 3);
   static StreamSubscription<Ride?>? _driverRideSubscription;
   static StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
       _driverOfferSubscription;
@@ -83,25 +78,12 @@ class NotificationService {
   static var _announcementListenerReady = false;
   static var _initialized = false;
   static var _backgroundReady = false;
-  static var _audioUnlocked = false;
-  static var _alertSoundLoopActive = false;
-  static AudioPlayer? _rideAlertPlayer;
-
   static var _alertListenGeneration = 0;
 
-  static const _driverChannelTone1 = 'driver_ride_requests_v11_tone1';
-  static const _driverChannelTone2 = 'driver_ride_requests_v11_tone2';
-  static const _customerChannelId = 'customer_ride_updates_v4';
-  static const _chatChannelId = 'ride_chat_messages_v3';
+  static const _driverChannelId = 'driver_ride_requests_v14_default';
+  static const _customerChannelId = 'customer_ride_updates_v7_default';
+  static const _chatChannelId = 'ride_chat_messages_v4_default';
   static const _announcementChannelId = 'admin_announcements';
-
-  /// Shared iPhone-style Chord chime for driver + customer ride alerts.
-  static const _rideAlertSound = 'ride_alert_loud';
-  static const _chatSound = 'chat_message';
-  static const _rideAlertChannel = MethodChannel('hilla_ride/ride_alert');
-  static final Int64List _rideShakePattern = Int64List.fromList(
-    [0, 400, 120, 400, 120, 400, 120, 600, 150, 700],
-  );
   static const _driverRideNotificationId = 74001;
 
   static final RideOfferSignal pendingDriverOfferId = RideOfferSignal();
@@ -151,19 +133,6 @@ class NotificationService {
       await _requestPlatformPermissions();
       await _ensureLocalNotificationsReady(requestPermissions: true);
       await _createAndroidChannels();
-      if (isAndroid) {
-        await AudioPlayer.global.setAudioContext(
-          AudioContext(
-            android: AudioContextAndroid(
-              isSpeakerphoneOn: true,
-              stayAwake: true,
-              contentType: AndroidContentType.sonification,
-              usageType: AndroidUsageType.alarm,
-              audioFocus: AndroidAudioFocus.gain,
-            ),
-          ),
-        );
-      }
 
       await _messaging.setForegroundNotificationPresentationOptions(
         alert: true,
@@ -216,15 +185,7 @@ class NotificationService {
     await androidPlugin?.requestFullScreenIntentPermission();
   }
 
-  static Future<void> unlockAudioIfNeeded() async {
-    if (_audioUnlocked) return;
-    try {
-      await SystemSound.play(SystemSoundType.click);
-      _audioUnlocked = true;
-    } catch (_) {
-      _audioUnlocked = false;
-    }
-  }
+  static Future<void> unlockAudioIfNeeded() async {}
 
   static Future<void> _requestPlatformPermissions() async {
     if (kIsWeb) return;
@@ -277,15 +238,12 @@ class NotificationService {
 
     await androidPlugin.createNotificationChannel(
       const AndroidNotificationChannel(
-        _driverChannelTone1,
+        _driverChannelId,
         'Driver ride requests',
-        description: 'Sound and vibration when a new ride arrives',
+        description: 'New ride requests use the phone notification sound',
         importance: Importance.max,
         playSound: true,
         enableVibration: true,
-        sound: RawResourceAndroidNotificationSound('ride_alert_loud'),
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        bypassDnd: true,
         showBadge: true,
         enableLights: true,
         ledColor: Color(0xFF0E948C),
@@ -293,41 +251,30 @@ class NotificationService {
     );
     await androidPlugin.createNotificationChannel(
       const AndroidNotificationChannel(
-        _driverChannelTone2,
-        'Driver ride requests tone 2',
-        description: 'Alternate tone when a new ride arrives',
-        importance: Importance.max,
-        playSound: true,
-        enableVibration: true,
-        sound: RawResourceAndroidNotificationSound('ride_alert_chord'),
-        audioAttributesUsage: AudioAttributesUsage.alarm,
-        bypassDnd: true,
-        showBadge: true,
-        enableLights: true,
-        ledColor: Color(0xFF0E948C),
-      ),
-    );
-    await androidPlugin.createNotificationChannel(
-      AndroidNotificationChannel(
         _customerChannelId,
         'Customer ride updates',
-        description: 'Alerts when the driver accepts your trip',
+        description: 'Ride updates use the phone notification sound',
         importance: Importance.max,
         playSound: true,
         enableVibration: true,
-        vibrationPattern: _rideShakePattern,
-        sound: RawResourceAndroidNotificationSound(_rideAlertSound),
-        audioAttributesUsage: AudioAttributesUsage.alarm,
       ),
     );
     await androidPlugin.createNotificationChannel(
-      AndroidNotificationChannel(
+      const AndroidNotificationChannel(
         _chatChannelId,
         'Ride chat messages',
-        description: 'Alerts for new chat messages during a ride',
-        importance: Importance.max,
+        description: 'Chat alerts use the phone notification sound',
+        importance: Importance.high,
         playSound: true,
-        sound: RawResourceAndroidNotificationSound(_chatSound),
+      ),
+    );
+    await androidPlugin.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'general_updates_v1',
+        'Updates',
+        description: 'Trip updates from Hello Tuk-Tuk',
+        importance: Importance.high,
+        playSound: true,
       ),
     );
     await androidPlugin.createNotificationChannel(
@@ -644,6 +591,8 @@ class NotificationService {
         type: RideAlertType.driverRideRequest,
         title: copy.title,
         body: copy.body,
+        playInAppSound: false,
+        showLocalNotification: defaultTargetPlatform != TargetPlatform.iOS,
         rideId: ride.id,
       );
     }());
@@ -652,32 +601,16 @@ class NotificationService {
   static Future<({String title, String body})> _ridePushCopy(
     RideAlertType type,
   ) async {
-    var arabic = true;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final code = (prefs.getString('app_locale_code') ?? 'ar').toLowerCase();
-      arabic = !code.startsWith('en');
-    } catch (_) {}
     if (type == RideAlertType.driverRideRequest) {
-      return arabic
-          ? (
-              title: 'طلب مشوار جديد',
-              body: 'لديك طلب مشوار جديد، اضغط لعرض التفاصيل.',
-            )
-          : (
-              title: 'New ride request',
-              body: 'You have a new ride request. Tap to view the details.',
-            );
+      return (
+        title: 'طلب مشوار جديد',
+        body: 'لديك طلب مشوار جديد، اضغط لعرض التفاصيل.',
+      );
     }
-    return arabic
-        ? (
-            title: 'تم قبول مشوارك',
-            body: 'تم قبول طلبك من قبل السائق، السائق في طريقه إليك.',
-          )
-        : (
-            title: 'Your ride was accepted',
-            body: 'The driver accepted your request and is on the way to you.',
-          );
+    return (
+      title: 'تم قبول مشوارك',
+      body: 'تم قبول طلبك من قبل السائق، السائق في طريقه إليك.',
+    );
   }
 
   static Future<void> _startDriverOfferWatch(
@@ -689,9 +622,17 @@ class NotificationService {
     await _loadAlertedRides(uid);
     if (generation != _alertListenGeneration || _driverAlertUid != uid) return;
 
+    var primed = false;
     void handleOfferDocs(
       Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
     ) {
+      if (!primed) {
+        primed = true;
+        for (final doc in docs) {
+          _notifiedDriverRideIds.add(doc.id);
+        }
+        return;
+      }
       for (final doc in docs) {
         final data = doc.data();
         final assigned = data['driverId'];
@@ -760,6 +701,7 @@ class NotificationService {
     }
 
     if (role == UserRole.customer) {
+      var primed = false;
       _customerRideSubscription = firestore
           .collection('rides')
           .where('customerId', isEqualTo: uid)
@@ -776,6 +718,14 @@ class NotificationService {
         final doc = snapshot.docs.first;
         return Ride.fromMap(doc.id, doc.data());
       }).listen((ride) {
+        if (!primed) {
+          primed = true;
+          _lastCustomerRideStatus = ride?.status;
+          if (ride != null && ride.status == RideStatus.accepted) {
+            _notifiedCustomerAcceptedRideIds.add(ride.id);
+          }
+          return;
+        }
         if (ride == null) {
           _lastCustomerRideStatus = null;
           return;
@@ -785,16 +735,23 @@ class NotificationService {
         _lastCustomerRideStatus = ride.status;
 
         final acceptedNow = ride.status == RideStatus.accepted &&
-            !_notifiedCustomerAcceptedRideIds.contains(ride.id) &&
-            (previousStatus != RideStatus.accepted || previousStatus == null);
-        if (acceptedNow) {
-          _notifiedCustomerAcceptedRideIds.add(ride.id);
-          unawaited(_triggerRideAlert(
-            type: RideAlertType.customerRideAccepted,
-            title: 'Driver accepted',
-            body: 'Your driver is on the way',
-          ));
+            previousStatus != RideStatus.accepted &&
+            _notifiedCustomerAcceptedRideIds.add(ride.id);
+        if (!acceptedNow || defaultTargetPlatform == TargetPlatform.iOS) {
+          return;
         }
+        unawaited(() async {
+          final copy = await _ridePushCopy(
+            RideAlertType.customerRideAccepted,
+          );
+          await _triggerRideAlert(
+            type: RideAlertType.customerRideAccepted,
+            title: copy.title,
+            body: copy.body,
+            playInAppSound: false,
+            rideId: ride.id,
+          );
+        }());
       });
     }
   }
@@ -965,8 +922,9 @@ class NotificationService {
             message.notification?.title ??
             copy.title,
         body: message.data['body'] ?? message.notification?.body ?? copy.body,
-        playInAppSound: playInAppSound,
-        showLocalNotification: message.notification == null && !openedFromTap,
+        playInAppSound: playInAppSound && !isAndroid,
+        showLocalNotification: !openedFromTap &&
+            (isAndroid || message.notification == null),
         rideId: rideId,
       );
       return;
@@ -986,6 +944,7 @@ class NotificationService {
         return;
       }
       final copy = await _ridePushCopy(RideAlertType.customerRideAccepted);
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
       await _triggerRideAlert(
         type: RideAlertType.customerRideAccepted,
         title: message.data['title'] ??
@@ -994,8 +953,10 @@ class NotificationService {
         body: message.data['body'] ??
             message.notification?.body ??
             copy.body,
-        playInAppSound: playInAppSound,
-        showLocalNotification: message.notification == null,
+        playInAppSound: false,
+        showLocalNotification: !ios &&
+            (isAndroid || message.notification == null),
+        showInAppAlert: !ios,
         rideId: rideId.isEmpty ? null : rideId,
       );
       return;
@@ -1036,21 +997,7 @@ class NotificationService {
     );
   }
 
-  static Future<void> stopAlertSound() async {
-    _alertSoundLoopActive = false;
-    _alertSoundTimer?.cancel();
-    _alertSoundTimer = null;
-    _alertSoundStopTimer?.cancel();
-    _alertSoundStopTimer = null;
-    if (isAndroid) {
-      try {
-        await _rideAlertChannel.invokeMethod<void>('stopLoudAlarm');
-      } catch (_) {}
-    }
-    try {
-      await _rideAlertPlayer?.stop();
-    } catch (_) {}
-  }
+  static Future<void> stopAlertSound() async {}
 
   static Future<void> _triggerRideAlert({
     required RideAlertType type,
@@ -1058,16 +1005,19 @@ class NotificationService {
     required String body,
     bool playInAppSound = true,
     bool showLocalNotification = true,
+    bool showInAppAlert = true,
     String? rideId,
   }) async {
-    _rideAlertController.add(
-      RideAlertEvent(
-        type: type,
-        title: title,
-        body: body,
-        rideId: rideId,
-      ),
-    );
+    if (showInAppAlert) {
+      _rideAlertController.add(
+        RideAlertEvent(
+          type: type,
+          title: title,
+          body: body,
+          rideId: rideId,
+        ),
+      );
+    }
 
     if (playInAppSound) {
       await _playAlertSound(type);
@@ -1089,26 +1039,14 @@ class NotificationService {
     required String body,
     String? rideId,
   }) async {
-    final settings = await DriverRideAlertSettings.load();
     final isDriver = type == RideAlertType.driverRideRequest;
     final isChat = type == RideAlertType.chatMessage;
     final channelId = isDriver
-        ? (settings.tone == RideAlertTone.tone2
-            ? _driverChannelTone2
-            : _driverChannelTone1)
+        ? _driverChannelId
         : isChat
             ? _chatChannelId
             : _customerChannelId;
-    final androidSound = isChat ? _chatSound : settings.androidSoundName;
-    final playSound = isDriver ? settings.soundEnabled : true;
-    final vibrate = isDriver ? settings.vibrationEnabled : true;
 
-    final appInForeground = WidgetsBinding.instance.lifecycleState ==
-        AppLifecycleState.resumed;
-    if (isDriver && isAndroid && appInForeground) {
-      await _localNotifications.cancel(_driverRideNotificationId);
-      return;
-    }
     if (isDriver && isAndroid) {
       await _localNotifications.cancel(_driverRideNotificationId);
     }
@@ -1131,12 +1069,9 @@ class NotificationService {
           channelDescription: body,
           importance: Importance.max,
           priority: Priority.max,
-          playSound: playSound,
-          enableVibration: vibrate,
-          vibrationPattern: !vibrate || isChat ? null : _rideShakePattern,
+          playSound: true,
+          enableVibration: true,
           enableLights: true,
-          sound: RawResourceAndroidNotificationSound(androidSound),
-          audioAttributesUsage: AudioAttributesUsage.alarm,
           category: isChat
               ? AndroidNotificationCategory.message
               : AndroidNotificationCategory.navigation,
@@ -1145,19 +1080,13 @@ class NotificationService {
           ticker: title,
           ongoing: false,
           autoCancel: true,
-          onlyAlertOnce: true,
+          onlyAlertOnce: false,
           channelAction: AndroidNotificationChannelAction.createIfNotExists,
         ),
-        iOS: DarwinNotificationDetails(
+        iOS: const DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
-          sound: isDriver
-              ? 'driver_ride_request.wav'
-              : isChat
-                  ? 'chat_message.wav'
-                  : 'customer_ride_accepted.wav',
-          interruptionLevel: InterruptionLevel.timeSensitive,
         ),
       ),
       payload: rideId == null || rideId.isEmpty
@@ -1169,95 +1098,16 @@ class NotificationService {
   }
 
   static Future<void> previewRideAlert(DriverRideAlertSettings settings) async {
-    await stopAlertSound();
-    _alertSoundLoopActive = true;
-    try {
-      await unlockAudioIfNeeded();
-      await _playSelectedTone(settings);
-      if (settings.vibrationEnabled) {
-        await _startRideShake();
-      }
-    } catch (_) {}
-    _alertSoundStopTimer = Timer(_driverAlertSoundDuration, () {
-      unawaited(stopAlertSound());
-    });
-  }
-
-  static Future<void> _playSelectedTone(DriverRideAlertSettings settings) async {
-    if (isAndroid) {
-      try {
-        await _rideAlertChannel.invokeMethod<void>('playLoudAlarm', {
-          'tone': settings.toneId,
-          'volume': settings.volumeLevel,
-        });
-        return;
-      } catch (_) {}
-    }
-    _rideAlertPlayer ??= AudioPlayer();
-    await _rideAlertPlayer!.setReleaseMode(ReleaseMode.loop);
-    try {
-      await _rideAlertPlayer!.setVolume(settings.volumeLevel);
-      await _rideAlertPlayer!.play(
-        AssetSource(settings.assetPath),
-        volume: settings.volumeLevel,
-      );
-    } catch (_) {
-      try {
-        await SystemSound.play(SystemSoundType.alert);
-      } catch (_) {}
-    }
-  }
-
-  static Future<void> _startRideShake() async {
-    Future<void> pulse() async {
-      try {
-        await HapticFeedback.vibrate();
-      } catch (_) {
-        try {
-          await HapticFeedback.heavyImpact();
-        } catch (_) {}
-      }
-    }
-
-    await pulse();
-    _alertSoundTimer?.cancel();
-    _alertSoundTimer = Timer.periodic(const Duration(milliseconds: 280), (_) {
-      if (!_alertSoundLoopActive) return;
-      unawaited(pulse());
-    });
+    await _showLocalNotification(
+      type: RideAlertType.driverRideRequest,
+      title: 'طلب مشوار جديد',
+      body: 'لديك طلب مشوار جديد، اضغط لعرض التفاصيل.',
+    );
   }
 
   static Future<void> _playAlertSound(RideAlertType type) async {
-    if (kIsWeb) return;
-
-    if (type == RideAlertType.chatMessage) {
-      await stopAlertSound();
-      try {
-        await HapticFeedback.mediumImpact();
-        await SystemSound.play(SystemSoundType.click);
-      } catch (_) {}
-      return;
-    }
-
-    await stopAlertSound();
-    final settings = await DriverRideAlertSettings.load();
-    final isDriverRequest = type == RideAlertType.driverRideRequest;
-    if (isDriverRequest && !settings.soundEnabled && !settings.vibrationEnabled) {
-      return;
-    }
-    _alertSoundLoopActive = true;
-    try {
-      await unlockAudioIfNeeded();
-      if (!isDriverRequest || settings.soundEnabled) {
-        await _playSelectedTone(settings);
-      }
-      if (!isDriverRequest || settings.vibrationEnabled) {
-        await _startRideShake();
-      }
-    } catch (_) {}
-    _alertSoundStopTimer = Timer(_driverAlertSoundDuration, () {
-      unawaited(stopAlertSound());
-    });
+    // The notification uses the phone's own sound. No extra in-app sound.
+    if (type == RideAlertType.chatMessage) return;
   }
 }
 
@@ -1298,7 +1148,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       type: RideAlertType.driverRideRequest,
       title: message.data['title'] ?? copy.title,
       body: message.data['body'] ?? copy.body,
-      playInAppSound: NotificationService.isAndroid,
+      playInAppSound: false,
       showLocalNotification: true,
       rideId: rideId,
     );
@@ -1317,7 +1167,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       type: RideAlertType.customerRideAccepted,
       title: message.data['title'] ?? copy.title,
       body: message.data['body'] ?? copy.body,
-      playInAppSound: NotificationService.isAndroid,
+      playInAppSound: false,
       showLocalNotification: true,
       rideId: rideId.isEmpty ? null : rideId,
     );

@@ -458,6 +458,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /freeRideCompensations/{rideId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
+    match /config/loyalty {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
     // Rewards & Promotions — written by Cloud Functions only.
     match /promotions/{promotionId} {
       allow read: if isAdminUser();
