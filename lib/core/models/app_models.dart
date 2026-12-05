@@ -87,6 +87,10 @@ class AppUser {
     this.roleTemplate = '',
     this.latitude,
     this.longitude,
+    this.lastBookedDistrictId = '',
+    this.lastBookedSubDistrictId = '',
+    this.homeRewardTitle = '',
+    this.homeRewardBody = '',
   });
 
   final String uid;
@@ -116,6 +120,10 @@ class AppUser {
   final String roleTemplate;
   final double? latitude;
   final double? longitude;
+  final String lastBookedDistrictId;
+  final String lastBookedSubDistrictId;
+  final String homeRewardTitle;
+  final String homeRewardBody;
 
   bool get hasActivePromo =>
       promoCode.isNotEmpty && promoRidesUsed < promoRidesLimit;
@@ -173,7 +181,20 @@ class AppUser {
       roleTemplate: data['roleTemplate'] as String? ?? '',
       latitude: (data['latitude'] as num?)?.toDouble(),
       longitude: (data['longitude'] as num?)?.toDouble(),
+      lastBookedDistrictId: data['lastBookedDistrictId'] as String? ?? '',
+      lastBookedSubDistrictId: data['lastBookedSubDistrictId'] as String? ?? '',
+      homeRewardTitle: _homeRewardField(data, 'title'),
+      homeRewardBody: _homeRewardField(data, 'body'),
     );
+  }
+
+  static String _homeRewardField(Map<String, dynamic> data, String key) {
+    final snip = data['homeRewardSnippet'];
+    if (snip is Map) {
+      final m = Map<String, dynamic>.from(snip);
+      return '${m[key] ?? m['${key}Ar'] ?? ''}'.trim();
+    }
+    return '';
   }
 
   Map<String, dynamic> toMap() {
@@ -257,6 +278,9 @@ class DriverProfile {
     this.totalRewardsEarnedIqd = 0,
     this.warningCount = 0,
     this.lastWarningAt,
+    this.walletWelcomeLockedIqd = 0,
+    this.homeRewardTitle = '',
+    this.homeRewardBody = '',
   });
 
   final String uid;
@@ -308,6 +332,9 @@ class DriverProfile {
   final int totalRewardsEarnedIqd;
   final int warningCount;
   final DateTime? lastWarningAt;
+  final int walletWelcomeLockedIqd;
+  final String homeRewardTitle;
+  final String homeRewardBody;
 
   bool get isApproved => approvalStatus == DriverApprovalStatus.approved;
   bool get canDrive => isApproved && !isBlocked && !isRemoved;
@@ -409,6 +436,10 @@ class DriverProfile {
       warningCount: (data['warningCount'] as num?)?.toInt() ?? 0,
       lastWarningAt:
           (data['lastWarningAt'] as dynamic)?.toDate() as DateTime?,
+      walletWelcomeLockedIqd:
+          (data['walletWelcomeLockedIqd'] as num?)?.toInt() ?? 0,
+      homeRewardTitle: AppUser._homeRewardField(data, 'title'),
+      homeRewardBody: AppUser._homeRewardField(data, 'body'),
     );
   }
 
