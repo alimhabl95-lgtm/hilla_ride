@@ -113,7 +113,12 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       },
     };
 
-    if (!dataOnly) {
+    // Driver ride offers are data-only on Android. A notification payload is
+    // drawn by the system only on the lock screen; it is not shown as a
+    // banner while another app is open, and the background handler then
+    // skips it to avoid a duplicate. The app posts one local notification
+    // instead. iOS still uses the alert above and is not changed.
+    if (!dataOnly && !isDriverAlert) {
       message.notification = { title, body };
       message.android.notification = {
         channelId,
@@ -3704,6 +3709,29 @@ function isValidMastercard(cardNumber) {
   return isMc && luhnCheck(digits);
 }
 
+async function driverServiceArea(driver) {
+  const districtId = String(driver.assignedDistrictId || "").trim();
+  const subDistrictId = String(driver.assignedSubDistrictId || "").trim();
+  let provinceId = String(driver.assignedProvinceId || "").trim();
+  if (!provinceId && subDistrictId) {
+    const sub = await admin
+      .firestore()
+      .collection("serviceSubDistricts")
+      .doc(subDistrictId)
+      .get();
+    provinceId = String(sub.data()?.provinceId || "").trim();
+  }
+  if (!provinceId && districtId) {
+    const district = await admin
+      .firestore()
+      .collection("serviceDistricts")
+      .doc(districtId)
+      .get();
+    provinceId = String(district.data()?.provinceId || "").trim();
+  }
+  return { provinceId, districtId, subDistrictId };
+}
+
 function makeWithdrawalReferenceId() {
   const d = new Date();
   const y = d.getUTCFullYear();
@@ -3730,6 +3758,9 @@ async function applyWalletDelta({
   idempotencyKey = "",
   lockPromotional = false,
   preservePromotional = false,
+  receiptStoragePath = "",
+  paymentMethod = "",
+  completedByName = "",
 }) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
@@ -3751,6 +3782,13 @@ async function applyWalletDelta({
       const existing = await tx.get(ledgerRef);
       if (existing.exists) {
         const prev = existing.data() || {};
+        if (receiptStoragePath && !prev.receiptStoragePath) {
+          tx.update(ledgerRef, {
+            receiptStoragePath,
+            paymentMethod: paymentMethod || prev.paymentMethod || null,
+            completedByName: completedByName || prev.completedByName || null,
+          });
+        }
         return {
           balanceAfterIqd: prev.balanceAfterIqd,
           walletStatus: null,
@@ -3817,6 +3855,9 @@ async function applyWalletDelta({
       createdBy: createdBy || "system",
       note: note || "",
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(receiptStoragePath ? { receiptStoragePath } : {}),
+      ...(paymentMethod ? { paymentMethod } : {}),
+      ...(completedByName ? { completedByName } : {}),
     });
     return {
       balanceAfterIqd: next,
@@ -4015,6 +4056,7 @@ exports.submitWalletRechargeRequest = functions.https.onCall(async (data, contex
     throw new functions.https.HttpsError("failed-precondition", "Driver profile required.");
   }
   const driver = driverDoc.data() || {};
+  const area = await driverServiceArea(driver);
 
   const db = admin.firestore();
   const asciiReference = normalizedReference.replace(/[^A-Z0-9_-]/g, "").slice(0, 80);
@@ -4044,8 +4086,9 @@ exports.submitWalletRechargeRequest = functions.https.onCall(async (data, contex
       driverId,
       driverName: String(driver.name || ""),
       driverPhone: String(driver.phone || ""),
-      districtId: String(driver.assignedDistrictId || "").trim(),
-      subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
+      provinceId: area.provinceId,
+      districtId: area.districtId,
+      subDistrictId: area.subDistrictId,
       method,
       amountIqd,
       screenshotUrl,
@@ -4295,6 +4338,8 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
   const driverId = context.auth.uid;
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
+  const driverPreview = await driverRef.get();
+  const area = await driverServiceArea(driverPreview.data() || {});
   const referenceId = makeWithdrawalReferenceId();
   const requestRef = db.collection("walletWithdrawalRequests").doc();
   let driverName = "";
@@ -4330,8 +4375,9 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
       driverId,
       driverName,
       driverPhone: String(driver.phone || ""),
-      districtId: String(driver.assignedDistrictId || "").trim(),
-      subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
+      provinceId: area.provinceId,
+      districtId: area.districtId,
+      subDistrictId: area.subDistrictId,
       amountIqd,
       method,
       destinationName,
@@ -4529,6 +4575,14 @@ exports.processWalletWithdrawalRequest = functions.https.onCall(async (data, con
       throw new functions.https.HttpsError("not-found", "Request not found.");
     }
     const req = snap.data() || {};
+    if (req.status === "processing") {
+      return {
+        alreadyProcessing: true,
+        driverId: String(req.driverId || ""),
+        amountIqd: Number(req.amountIqd) || 0,
+        referenceId: String(req.referenceId || ""),
+      };
+    }
     if (req.status !== "approved") {
       throw new functions.https.HttpsError(
         "failed-precondition",
@@ -4543,11 +4597,16 @@ exports.processWalletWithdrawalRequest = functions.https.onCall(async (data, con
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
     return {
+      alreadyProcessing: false,
       driverId: String(req.driverId || ""),
       amountIqd: Number(req.amountIqd) || 0,
       referenceId: String(req.referenceId || ""),
     };
   });
+
+  if (result.alreadyProcessing) {
+    return { ok: true, alreadyProcessing: true };
+  }
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,
@@ -4580,6 +4639,7 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
   await assertAdminPermissionAny(context, ["wallet", "earnings"]);
   const requestId = String(data.requestId || "").trim();
   const adminNote = String(data.adminNote || "").trim();
+  const receiptStoragePath = String(data.receiptStoragePath || "").trim();
   if (!requestId) {
     throw new functions.https.HttpsError("invalid-argument", "requestId required.");
   }
@@ -4591,23 +4651,60 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     throw new functions.https.HttpsError("not-found", "Request not found.");
   }
   const req = snap.data() || {};
+  if (req.status === "completed" || req.ledgerEntryId) {
+    await releaseReservedWithdrawal(ref);
+    return {
+      ok: true,
+      alreadyCompleted: true,
+      ledgerEntryId: req.ledgerEntryId || "",
+    };
+  }
   if (req.status !== "processing" && req.status !== "approved") {
     throw new functions.https.HttpsError(
       "failed-precondition",
       "Only approved/processing requests can be completed.",
     );
   }
-  if (req.ledgerEntryId) {
-    await releaseReservedWithdrawal(ref);
-    return { ok: true, alreadyCompleted: true, ledgerEntryId: req.ledgerEntryId };
-  }
-
   const driverId = String(req.driverId || "");
   const amountIqd = Math.trunc(Number(req.amountIqd) || 0);
   const referenceId = String(req.referenceId || requestId);
+  const method = String(req.method || "");
   if (!driverId || amountIqd <= 0) {
     throw new functions.https.HttpsError("failed-precondition", "Invalid withdrawal.");
   }
+  if (!receiptStoragePath) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Upload the transfer receipt before completing the withdrawal.",
+    );
+  }
+  const receiptPattern = new RegExp(
+    `^wallet_withdrawals/${driverId}/${requestId}\\.(jpg|jpeg|png|webp)$`,
+  );
+  if (!receiptPattern.test(receiptStoragePath)) {
+    throw new functions.https.HttpsError("invalid-argument", "Invalid receipt path.");
+  }
+  const file = admin.storage().bucket().file(receiptStoragePath);
+  const [exists] = await file.exists();
+  if (!exists) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Transfer receipt was not uploaded.",
+    );
+  }
+  const [meta] = await file.getMetadata();
+  const contentType = String(meta.contentType || "");
+  if (!contentType.startsWith("image/")) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Transfer receipt must be an image.",
+    );
+  }
+
+  const adminUser = await db.collection("users").doc(context.auth.uid).get();
+  const adminName = String(
+    adminUser.data()?.name || adminUser.data()?.displayName || "",
+  ).trim();
 
   const delta = await applyWalletDelta({
     driverId,
@@ -4621,19 +4718,38 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     status: "posted",
     idempotencyKey: `WITHDRAW-${requestId}`,
     preservePromotional: true,
+    receiptStoragePath,
+    paymentMethod: method,
+    completedByName: adminName,
   });
 
-  await ref.update({
-    status: "completed",
-    adminNote: adminNote || req.adminNote || "",
-    ledgerEntryId: delta.ledgerEntryId,
-    processedBy: req.processedBy || context.auth.uid,
-    processedAt: req.processedAt || admin.firestore.FieldValue.serverTimestamp(),
-    completedAt: admin.firestore.FieldValue.serverTimestamp(),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  const shouldNotify = await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    const current = fresh.data() || {};
+    if (current.status === "completed") return false;
+    tx.update(ref, {
+      status: "completed",
+      adminNote: adminNote || current.adminNote || "",
+      ledgerEntryId: delta.ledgerEntryId,
+      receiptStoragePath,
+      receiptContentType: contentType,
+      method: method || current.method || "",
+      processedBy: current.processedBy || context.auth.uid,
+      processedAt: current.processedAt || admin.firestore.FieldValue.serverTimestamp(),
+      completedBy: context.auth.uid,
+      completedByName: adminName,
+      completedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    return true;
   });
+
   await releaseReservedWithdrawal(ref);
   await deleteWithdrawalSecret(requestId);
+
+  if (!shouldNotify) {
+    return { ok: true, alreadyCompleted: true, ...delta };
+  }
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,
@@ -4642,7 +4758,11 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     entityId: requestId,
     details: {
       amountIqd,
+      method,
       referenceId,
+      receiptStoragePath,
+      completedBy: context.auth.uid,
+      completedByName: adminName,
       ledgerEntryId: delta.ledgerEntryId,
       balanceAfterIqd: delta.balanceAfterIqd,
     },
@@ -4653,16 +4773,21 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     const driverDoc = await db.collection("drivers").doc(driverId).get();
     const token =
       driverUser.data()?.fcmToken || driverDoc.data()?.fcmToken || null;
+    const methodLabel = method === "zainCash" ? "زين كاش" : "سوبر كي";
     await sendToToken(
       token,
       "اكتمل السحب",
-      `تم تحويل ${amountIqd} د.ع وخصمه من رصيدك القابل للسحب.`,
-      { type: "wallet_withdrawal_completed", requestId },
+      `تم تحويل ${amountIqd} د.ع عبر ${methodLabel}. إيصال التحويل موجود في سجل محفظتك.`,
+      {
+        type: "wallet_withdrawal_completed",
+        requestId,
+        receiptStoragePath,
+      },
       "default",
     );
   } catch (_) {}
 
-  return { ok: true, ...delta };
+  return { ok: true, alreadyCompleted: delta.duplicate === true, ...delta };
 });
 
 exports.getWithdrawalCardForAdmin = functions.https.onCall(async (data, context) => {

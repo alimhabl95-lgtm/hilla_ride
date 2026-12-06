@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/admin_filter_models.dart';
+import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/models/business_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -42,6 +43,16 @@ class AdminFilterBar extends StatelessWidget {
         final provinces = catalog.provincesForAdminFilters;
         final districts = catalog.districtsForProvince(value.provinceId);
         final subs = catalog.subsForDistrict(value.districtId);
+        final serviceAreas = catalog.subsForDistrict(null).where((sub) {
+          if (value.districtId != null && value.districtId!.isNotEmpty) {
+            return sub.districtId == value.districtId;
+          }
+          if (value.provinceId != null && value.provinceId!.isNotEmpty) {
+            return sub.provinceId == value.provinceId;
+          }
+          return true;
+        }).toList()
+          ..sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
 
         return Container(
           margin: margin,
@@ -101,6 +112,7 @@ class AdminFilterBar extends StatelessWidget {
                         clearProvince: v == null,
                         clearDistrict: true,
                         clearSubDistrict: true,
+                        clearServiceArea: true,
                       ),
                     ),
                   ),
@@ -124,6 +136,7 @@ class AdminFilterBar extends StatelessWidget {
                         districtId: v,
                         clearDistrict: v == null,
                         clearSubDistrict: true,
+                        clearServiceArea: true,
                         provinceId: v == null
                             ? value.provinceId
                             : (catalog.provinceIdForDistrict(v) ??
@@ -149,9 +162,51 @@ class AdminFilterBar extends StatelessWidget {
                     onChanged: (v) => onChanged(
                       value.copyWith(
                         subDistrictId: v,
+                        serviceAreaId: v,
                         clearSubDistrict: v == null,
+                        clearServiceArea: v == null,
                       ),
                     ),
+                  ),
+                if (fields.contains(AdminFilterField.serviceArea))
+                  _Dropdown<String?>(
+                    label: isAr ? 'منطقة الخدمة' : 'Service area',
+                    value: _safeValue(
+                      value.serviceAreaId,
+                      serviceAreas.map((s) => s.id),
+                    ),
+                    items: [
+                      DropdownMenuItem(
+                        value: null,
+                        child: Text(isAr ? 'الكل' : 'All'),
+                      ),
+                      for (final area in serviceAreas)
+                        DropdownMenuItem(
+                          value: area.id,
+                          child: Text(
+                            isAr ? area.nameAr : area.nameEn,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) {
+                      if (v == null) {
+                        onChanged(value.copyWith(clearServiceArea: true));
+                        return;
+                      }
+                      ServiceSubDistrict? selected;
+                      for (final area in serviceAreas) {
+                        if (area.id == v) selected = area;
+                      }
+                      onChanged(
+                        value.copyWith(
+                          serviceAreaId: v,
+                          subDistrictId: v,
+                          districtId: selected?.districtId ?? value.districtId,
+                          provinceId: selected?.provinceId ?? value.provinceId,
+                        ),
+                      );
+                    },
                   ),
                 ..._buildOtherFields(context, isAr),
               ],
@@ -311,6 +366,72 @@ class AdminFilterBar extends StatelessWidget {
                   value.copyWith(orderStatus: v, clearOrderStatus: v == null),
                 ),
               ),
+            if (fields.contains(AdminFilterField.paymentMethod))
+              _Dropdown<String?>(
+                label: isAr ? 'طريقة الدفع' : 'Payment method',
+                value: value.paymentMethod,
+                items: [
+                  DropdownMenuItem(
+                    value: null,
+                    child: Text(isAr ? 'الكل' : 'All'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'superQi',
+                    child: Text(isAr ? 'سوبر كي' : 'SuperQi'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'zainCash',
+                    child: Text(isAr ? 'زين كاش' : 'ZainCash'),
+                  ),
+                ],
+                onChanged: (v) => onChanged(
+                  value.copyWith(
+                    paymentMethod: v,
+                    clearPaymentMethod: v == null,
+                  ),
+                ),
+              ),
+            if (fields.contains(AdminFilterField.requestStatus))
+              _Dropdown<String?>(
+                label: isAr ? 'حالة الطلب' : 'Request status',
+                value: value.requestStatus,
+                items: [
+                  DropdownMenuItem(
+                    value: null,
+                    child: Text(isAr ? 'الكل' : 'All'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'pending',
+                    child: Text(isAr ? 'قيد الانتظار' : 'Pending'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'approved',
+                    child: Text(isAr ? 'موافق عليه' : 'Approved'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'processing',
+                    child: Text(isAr ? 'قيد التحويل' : 'Processing'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'completed',
+                    child: Text(isAr ? 'مكتمل' : 'Completed'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'rejected',
+                    child: Text(isAr ? 'مرفوض' : 'Rejected'),
+                  ),
+                  DropdownMenuItem(
+                    value: 'cancelled',
+                    child: Text(isAr ? 'ملغى' : 'Cancelled'),
+                  ),
+                ],
+                onChanged: (v) => onChanged(
+                  value.copyWith(
+                    requestStatus: v,
+                    clearRequestStatus: v == null,
+                  ),
+                ),
+              ),
             if (fields.contains(AdminFilterField.dateRange)) ...[
               _DateChip(
                 label: isAr ? 'من' : 'From',
@@ -327,18 +448,25 @@ class AdminFilterBar extends StatelessWidget {
                 ),
               ),
             ],
+            if (fields.contains(AdminFilterField.driverName))
+              _BoundField(
+                value: value.driverName,
+                label: isAr ? 'اسم السائق' : 'Driver name',
+                onChanged: (text) => onChanged(value.copyWith(driverName: text)),
+              ),
+            if (fields.contains(AdminFilterField.driverPhone))
+              _BoundField(
+                value: value.driverPhone,
+                label: isAr ? 'رقم الهاتف' : 'Phone number',
+                onChanged: (text) =>
+                    onChanged(value.copyWith(driverPhone: text)),
+              ),
             if (fields.contains(AdminFilterField.search))
-              SizedBox(
-                width: 220,
-                child: TextField(
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: hintText ?? (isAr ? 'بحث' : 'Search'),
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (q) => onChanged(value.copyWith(query: q)),
-                ),
+              _BoundField(
+                value: value.query,
+                label: hintText ?? (isAr ? 'بحث' : 'Search'),
+                icon: Icons.search,
+                onChanged: (text) => onChanged(value.copyWith(query: text)),
               ),
             TextButton.icon(
               onPressed: () => onChanged(AdminFilterCriteria.empty),
@@ -376,6 +504,64 @@ class _Dropdown<T> extends StatelessWidget {
         ),
         items: items,
         onChanged: onChanged,
+      ),
+    );
+  }
+}
+
+class _BoundField extends StatefulWidget {
+  const _BoundField({
+    required this.value,
+    required this.label,
+    required this.onChanged,
+    this.icon,
+  });
+
+  final String value;
+  final String label;
+  final ValueChanged<String> onChanged;
+  final IconData? icon;
+
+  @override
+  State<_BoundField> createState() => _BoundFieldState();
+}
+
+class _BoundFieldState extends State<_BoundField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _BoundField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != _controller.text) {
+      _controller.text = widget.value;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 200,
+      child: TextField(
+        controller: _controller,
+        decoration: InputDecoration(
+          isDense: true,
+          labelText: widget.label,
+          prefixIcon: widget.icon == null ? null : Icon(widget.icon, size: 20),
+          border: const OutlineInputBorder(),
+        ),
+        onChanged: widget.onChanged,
       ),
     );
   }

@@ -9,6 +9,11 @@ class AdminFilterCriteria {
     this.customerStatus,
     this.rideStatus,
     this.orderStatus,
+    this.serviceAreaId,
+    this.paymentMethod,
+    this.requestStatus,
+    this.driverName = '',
+    this.driverPhone = '',
     this.dateFrom,
     this.dateTo,
     this.query = '',
@@ -17,6 +22,11 @@ class AdminFilterCriteria {
   final String? provinceId;
   final String? districtId;
   final String? subDistrictId;
+  final String? serviceAreaId;
+  final String? paymentMethod;
+  final String? requestStatus;
+  final String driverName;
+  final String driverPhone;
   final String? businessTypeId;
   final String? driverStatus;
   final String? customerStatus;
@@ -44,12 +54,20 @@ class AdminFilterCriteria {
     String? customerStatus,
     String? rideStatus,
     String? orderStatus,
+    String? serviceAreaId,
+    String? paymentMethod,
+    String? requestStatus,
+    String? driverName,
+    String? driverPhone,
     DateTime? dateFrom,
     DateTime? dateTo,
     String? query,
     bool clearProvince = false,
     bool clearDistrict = false,
     bool clearSubDistrict = false,
+    bool clearServiceArea = false,
+    bool clearPaymentMethod = false,
+    bool clearRequestStatus = false,
     bool clearBusinessType = false,
     bool clearDriverStatus = false,
     bool clearCustomerStatus = false,
@@ -63,6 +81,14 @@ class AdminFilterCriteria {
       districtId: clearDistrict ? null : (districtId ?? this.districtId),
       subDistrictId:
           clearSubDistrict ? null : (subDistrictId ?? this.subDistrictId),
+      serviceAreaId:
+          clearServiceArea ? null : (serviceAreaId ?? this.serviceAreaId),
+      paymentMethod:
+          clearPaymentMethod ? null : (paymentMethod ?? this.paymentMethod),
+      requestStatus:
+          clearRequestStatus ? null : (requestStatus ?? this.requestStatus),
+      driverName: driverName ?? this.driverName,
+      driverPhone: driverPhone ?? this.driverPhone,
       businessTypeId:
           clearBusinessType ? null : (businessTypeId ?? this.businessTypeId),
       driverStatus:
@@ -107,6 +133,59 @@ class AdminFilterCriteria {
         (subDistrictId ?? '') != this.subDistrictId) {
       return false;
     }
+    if (serviceAreaId != null &&
+        serviceAreaId!.isNotEmpty &&
+        (subDistrictId ?? '') != serviceAreaId) {
+      return false;
+    }
+    return true;
+  }
+
+  bool matchesFinance({
+    required String provinceId,
+    required String districtId,
+    required String subDistrictId,
+    required String method,
+    required String status,
+    required String driverName,
+    required String phone,
+    required DateTime? createdAt,
+    String reference = '',
+  }) {
+    if (!matchesGeo(
+      provinceId: provinceId,
+      districtId: districtId,
+      subDistrictId: subDistrictId,
+    )) {
+      return false;
+    }
+    if (!matchesDate(createdAt)) return false;
+    if (paymentMethod != null &&
+        paymentMethod!.isNotEmpty &&
+        method != paymentMethod) {
+      return false;
+    }
+    if (requestStatus != null &&
+        requestStatus!.isNotEmpty &&
+        status != requestStatus) {
+      return false;
+    }
+    final nameQuery = this.driverName.trim().toLowerCase();
+    if (nameQuery.isNotEmpty &&
+        !driverName.toLowerCase().contains(nameQuery)) {
+      return false;
+    }
+    final phoneQuery = driverPhone.replaceAll(RegExp(r'\D'), '');
+    if (phoneQuery.isNotEmpty &&
+        !phone.replaceAll(RegExp(r'\D'), '').contains(phoneQuery)) {
+      return false;
+    }
+    final q = query.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      final haystack =
+          '$driverName $phone $reference'.toLowerCase();
+      if (!haystack.contains(q)) return false;
+    }
     return true;
   }
 }
@@ -115,6 +194,11 @@ enum AdminFilterField {
   province,
   district,
   subDistrict,
+  serviceArea,
+  paymentMethod,
+  requestStatus,
+  driverName,
+  driverPhone,
   businessType,
   driverStatus,
   customerStatus,

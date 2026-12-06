@@ -361,6 +361,9 @@ class WalletLedgerEntry {
     this.createdBy = '',
     this.note = '',
     this.description = '',
+    this.receiptStoragePath = '',
+    this.paymentMethod = '',
+    this.completedByName = '',
     this.createdAt,
   });
 
@@ -377,6 +380,9 @@ class WalletLedgerEntry {
   final String createdBy;
   final String note;
   final String description;
+  final String receiptStoragePath;
+  final String paymentMethod;
+  final String completedByName;
   final DateTime? createdAt;
 
   String get displayDescription =>
@@ -413,6 +419,9 @@ class WalletLedgerEntry {
       createdBy: data['createdBy'] as String? ?? '',
       note: data['note'] as String? ?? '',
       description: data['description'] as String? ?? '',
+      receiptStoragePath: data['receiptStoragePath'] as String? ?? '',
+      paymentMethod: data['paymentMethod'] as String? ?? '',
+      completedByName: data['completedByName'] as String? ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }
@@ -429,8 +438,12 @@ class WalletWithdrawalRequest {
     this.cardBrand = 'mastercard',
     this.driverName = '',
     this.driverPhone = '',
+    this.provinceId = '',
     this.districtId = '',
     this.subDistrictId = '',
+    this.receiptStoragePath = '',
+    this.completedBy = '',
+    this.completedByName = '',
     this.adminNote = '',
     this.rejectionReason = '',
     this.referenceId = '',
@@ -456,8 +469,12 @@ class WalletWithdrawalRequest {
   final String cardBrand;
   final String driverName;
   final String driverPhone;
+  final String provinceId;
   final String districtId;
   final String subDistrictId;
+  final String receiptStoragePath;
+  final String completedBy;
+  final String completedByName;
   final String adminNote;
   final String rejectionReason;
   final String referenceId;
@@ -492,8 +509,12 @@ class WalletWithdrawalRequest {
       cardBrand: data['cardBrand'] as String? ?? 'mastercard',
       driverName: data['driverName'] as String? ?? '',
       driverPhone: data['driverPhone'] as String? ?? '',
+      provinceId: data['provinceId'] as String? ?? '',
       districtId: data['districtId'] as String? ?? '',
       subDistrictId: data['subDistrictId'] as String? ?? '',
+      receiptStoragePath: data['receiptStoragePath'] as String? ?? '',
+      completedBy: data['completedBy'] as String? ?? '',
+      completedByName: data['completedByName'] as String? ?? '',
       adminNote: data['adminNote'] as String? ?? '',
       rejectionReason: data['rejectionReason'] as String? ?? '',
       referenceId: data['referenceId'] as String? ?? '',
@@ -526,6 +547,7 @@ class WalletRechargeRequest {
     this.screenshotUrl = '',
     this.driverName = '',
     this.driverPhone = '',
+    this.provinceId = '',
     this.districtId = '',
     this.subDistrictId = '',
     this.reviewedBy = '',
@@ -544,6 +566,7 @@ class WalletRechargeRequest {
   final String screenshotUrl;
   final String driverName;
   final String driverPhone;
+  final String provinceId;
   final String districtId;
   final String subDistrictId;
   final String reviewedBy;
@@ -566,6 +589,7 @@ class WalletRechargeRequest {
       screenshotUrl: data['screenshotUrl'] as String? ?? '',
       driverName: data['driverName'] as String? ?? '',
       driverPhone: data['driverPhone'] as String? ?? '',
+      provinceId: data['provinceId'] as String? ?? '',
       districtId: data['districtId'] as String? ?? '',
       subDistrictId: data['subDistrictId'] as String? ?? '',
       reviewedBy: data['reviewedBy'] as String? ?? '',

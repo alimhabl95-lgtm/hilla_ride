@@ -176,11 +176,53 @@ class WalletService {
   Future<void> completeWithdrawalRequest({
     required String requestId,
     String adminNote = '',
+    String receiptStoragePath = '',
   }) async {
     await _functions.httpsCallable('completeWalletWithdrawalRequest').call({
       'requestId': requestId,
       'adminNote': adminNote.trim(),
+      'receiptStoragePath': receiptStoragePath.trim(),
     });
+  }
+
+  Future<void> uploadAndCompleteWithdrawal({
+    required String requestId,
+    required String driverId,
+    required Uint8List bytes,
+    String contentType = 'image/jpeg',
+    String adminNote = '',
+  }) async {
+    if (bytes.isEmpty) {
+      throw StateError('Transfer receipt is required.');
+    }
+    final type = contentType.startsWith('image/') ? contentType : 'image/jpeg';
+    final ext = type.contains('png')
+        ? 'png'
+        : type.contains('webp')
+            ? 'webp'
+            : 'jpg';
+    final path = 'wallet_withdrawals/$driverId/$requestId.$ext';
+    await _storage.ref(path).putData(
+          bytes,
+          SettableMetadata(contentType: type),
+        );
+    await completeWithdrawalRequest(
+      requestId: requestId,
+      adminNote: adminNote,
+      receiptStoragePath: path,
+    );
+  }
+
+  Future<Uint8List> loadReceiptBytes(String storagePath) async {
+    final path = storagePath.trim();
+    if (!path.startsWith('wallet_withdrawals/')) {
+      throw StateError('Receipt not found.');
+    }
+    final data = await _storage.ref(path).getData(10 * 1024 * 1024);
+    if (data == null || data.isEmpty) {
+      throw StateError('Receipt not found.');
+    }
+    return data;
   }
 
   Future<({String cardNumber, String cardLast4, String cardholderName})>

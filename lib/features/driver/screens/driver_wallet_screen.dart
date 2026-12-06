@@ -7,6 +7,7 @@ import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:hilla_ride/features/shared/widgets/wallet_receipt_sheet.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -291,20 +292,34 @@ class _WalletLedgerTile extends StatelessWidget {
                       ),
                 ),
                 if (entry.displayDescription.isNotEmpty ||
-                    entry.referenceId.isNotEmpty) ...[
+                    entry.referenceId.isNotEmpty ||
+                    entry.paymentMethod.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Text(
                     [
                       if (entry.displayDescription.isNotEmpty)
                         entry.displayDescription,
+                      if (entry.paymentMethod.isNotEmpty)
+                        _paymentMethodLabel(entry.paymentMethod, isAr),
                       if (entry.referenceId.isNotEmpty)
                         '${isAr ? 'مرجع' : 'Ref'}: ${entry.referenceId}',
+                      if (entry.completedByName.isNotEmpty)
+                        '${isAr ? 'بواسطة' : 'By'}: ${entry.completedByName}',
                     ].join('\n'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppBrandAssets.brandMuted,
                         ),
                   ),
                 ],
+                if (entry.receiptStoragePath.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () =>
+                        showWalletReceipt(context, entry.receiptStoragePath),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: Text(
+                      isAr ? 'عرض وتنزيل الإيصال' : 'View and download receipt',
+                    ),
+                  ),
               ],
             ),
           ),
@@ -331,6 +346,14 @@ class _WalletLedgerTile extends StatelessWidget {
     }
     return _fare.formatIqd(0, locale: locale);
   }
+}
+
+String _paymentMethodLabel(String method, bool isAr) {
+  return switch (method) {
+    'zainCash' => isAr ? 'زين كاش' : 'ZainCash',
+    'superQi' => isAr ? 'سوبر كي' : 'SuperQi',
+    _ => method,
+  };
 }
 
 String _ledgerTitle(WalletLedgerEntry entry, bool isAr) {
@@ -417,8 +440,21 @@ class _DriverWithdrawalsSection extends StatelessWidget {
                   ],
                 ),
                 Text('**** ${req.cardLast4} • ${req.cardholderName}'),
+                if (req.method.isNotEmpty)
+                  Text(_paymentMethodLabel(req.method, isAr)),
                 if (req.referenceId.isNotEmpty)
                   Text('${isAr ? 'مرجع' : 'Ref'}: ${req.referenceId}'),
+                if (req.completedByName.isNotEmpty)
+                  Text('${isAr ? 'بواسطة' : 'By'}: ${req.completedByName}'),
+                if (req.receiptStoragePath.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () =>
+                        showWalletReceipt(context, req.receiptStoragePath),
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: Text(
+                      isAr ? 'عرض وتنزيل الإيصال' : 'View and download receipt',
+                    ),
+                  ),
                 if (req.rejectionReason.isNotEmpty)
                   Text(
                     req.rejectionReason,

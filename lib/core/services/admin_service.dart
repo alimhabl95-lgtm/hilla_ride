@@ -228,7 +228,45 @@ class AdminService {
   }
 
   Future<void> deleteDriverDashboardAnnouncement(String id) async {
-    await _firestore.collection('announcements').doc(id).delete();
+    await deleteAnnouncement(id);
+  }
+
+  Future<void> saveAnnouncement({
+    required String id,
+    required String title,
+    required String body,
+    required bool isActive,
+  }) async {
+    await _firestore.collection('announcements').doc(id).update({
+      'title': title.trim(),
+      'body': body.trim(),
+      'isActive': isActive,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> setAnnouncementActive({
+    required String id,
+    required bool isActive,
+  }) async {
+    await _firestore.collection('announcements').doc(id).update({
+      'isActive': isActive,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> deleteAnnouncement(String id) async {
+    final ref = _firestore.collection('announcements').doc(id);
+    final snap = await ref.get();
+    final promotionId = '${snap.data()?['promotionId'] ?? ''}'.trim();
+    await ref.delete();
+    if (promotionId.isEmpty) return;
+    try {
+      await _firestore.collection('promotions').doc(promotionId).update({
+        'homeAd.enabled': false,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
   }
 
   Stream<List<Announcement>> watchCustomerHomeAnnouncementsAdmin() {

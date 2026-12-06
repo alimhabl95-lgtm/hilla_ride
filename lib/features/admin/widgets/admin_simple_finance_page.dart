@@ -78,7 +78,7 @@ class AdminSimpleFinancePage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           SizedBox(
-            height: 420,
+            height: 720,
             child: Card(
               child: AdminWalletWithdrawalsTab(fare: const FareService(), isAr: isAr),
             ),

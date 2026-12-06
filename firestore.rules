@@ -379,6 +379,7 @@ service cloud.firestore {
       allow read: if signedIn();
       allow write: if isManager()
         || hasPermission('notifications')
+        || hasPermission('rewards')
         || hasPermission('appSettings');
     }
 

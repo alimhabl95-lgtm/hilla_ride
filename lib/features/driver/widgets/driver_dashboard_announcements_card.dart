@@ -65,7 +65,6 @@ class _DriverDashboardAnnouncementsCardState
             final theme = bannerSnap.hasError
                 ? HomeBannerConfig.defaults().driver
                 : HomeBannerConfig.fromMap(bannerSnap.data?.data()).driver;
-            final isAr = Localizations.localeOf(context).languageCode == 'ar';
             final items = snapshot.data ?? const [];
             final rewards = items
                 .where((item) => (item.promotionId ?? '').trim().isNotEmpty)
@@ -76,14 +75,7 @@ class _DriverDashboardAnnouncementsCardState
                 .toList();
             final slides = [...rewards, ...notices];
             if (slides.isEmpty) {
-              slides.add(Announcement(
-                id: 'banner_default',
-                audience: 'drivers',
-                title: theme.title(isAr),
-                body: theme.body(isAr),
-                imageUrl: theme.imageUrl,
-                showOnDriverDashboard: true,
-              ));
+              return const SizedBox.shrink();
             }
         if (_lastSlideCount != slides.length) {
           _lastSlideCount = slides.length;

@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:hilla_ride/core/models/admin_filter_models.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_wallet_screen.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
+import 'package:hilla_ride/features/shared/widgets/wallet_receipt_sheet.dart';
 import 'package:provider/provider.dart';
 
 class AdminWalletWithdrawalsTab extends StatefulWidget {
@@ -23,15 +26,21 @@ class AdminWalletWithdrawalsTab extends StatefulWidget {
 }
 
 class _AdminWalletWithdrawalsTabState extends State<AdminWalletWithdrawalsTab> {
-  String? _statusFilter;
-  final _searchCtrl = TextEditingController();
+  AdminFilterCriteria _filters = AdminFilterCriteria.empty;
   var _busyId = '';
 
-  @override
-  void dispose() {
-    _searchCtrl.dispose();
-    super.dispose();
-  }
+  static const _filterFields = [
+    AdminFilterField.province,
+    AdminFilterField.district,
+    AdminFilterField.subDistrict,
+    AdminFilterField.serviceArea,
+    AdminFilterField.paymentMethod,
+    AdminFilterField.requestStatus,
+    AdminFilterField.dateRange,
+    AdminFilterField.driverName,
+    AdminFilterField.driverPhone,
+    AdminFilterField.search,
+  ];
 
   String _statusLabel(WalletWithdrawalStatus status) {
     final isAr = widget.isAr;
@@ -157,56 +166,15 @@ class _AdminWalletWithdrawalsTabState extends State<AdminWalletWithdrawalsTab> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              SizedBox(
-                width: 180,
-                child: DropdownButtonFormField<String?>(
-                  value: _statusFilter,
-                  isExpanded: true,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: isAr ? 'الحالة' : 'Status',
-                    border: const OutlineInputBorder(),
-                  ),
-                  items: [
-                    DropdownMenuItem(
-                      value: null,
-                      child: Text(isAr ? 'الكل' : 'All'),
-                    ),
-                    for (final s in WalletWithdrawalStatus.values)
-                      DropdownMenuItem(
-                        value: s.value,
-                        child: Text(_statusLabel(s)),
-                      ),
-                  ],
-                  onChanged: (v) => setState(() => _statusFilter = v),
-                ),
-              ),
-              SizedBox(
-                width: 220,
-                child: TextField(
-                  controller: _searchCtrl,
-                  decoration: InputDecoration(
-                    isDense: true,
-                    labelText: isAr ? 'بحث' : 'Search',
-                    border: const OutlineInputBorder(),
-                    prefixIcon: const Icon(Icons.search, size: 20),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                ),
-              ),
-            ],
-          ),
+        AdminFilterBar(
+          value: _filters,
+          hintText: isAr ? 'المرجع' : 'Reference',
+          fields: _filterFields,
+          onChanged: (value) => setState(() => _filters = value),
         ),
         Expanded(
           child: StreamBuilder<List<WalletWithdrawalRequest>>(
-            stream: wallet.watchWithdrawalRequests(status: _statusFilter),
+            stream: wallet.watchRecentWithdrawalRequests(limit: 500),
             builder: (context, snap) {
               if (snap.hasError) {
                 return Center(child: Text('${snap.error}'));
@@ -214,14 +182,22 @@ class _AdminWalletWithdrawalsTabState extends State<AdminWalletWithdrawalsTab> {
               if (!snap.hasData) {
                 return const Center(child: CircularProgressIndicator());
               }
-              final q = _searchCtrl.text.trim().toLowerCase();
+              final catalog = ServiceAreaCatalog.instance;
               final items = snap.data!.where((r) {
-                if (q.isEmpty) return true;
-                return r.driverName.toLowerCase().contains(q) ||
-                    r.driverPhone.contains(q) ||
-                    r.referenceId.toLowerCase().contains(q) ||
-                    r.cardLast4.contains(q) ||
-                    r.driverId.toLowerCase().contains(q);
+                final province = r.provinceId.isNotEmpty
+                    ? r.provinceId
+                    : (catalog.provinceIdForDistrict(r.districtId) ?? '');
+                return _filters.matchesFinance(
+                  provinceId: province,
+                  districtId: r.districtId,
+                  subDistrictId: r.subDistrictId,
+                  method: r.method,
+                  status: r.status.value,
+                  driverName: r.driverName,
+                  phone: r.driverPhone,
+                  createdAt: r.createdAt,
+                  reference: r.referenceId,
+                );
               }).toList();
               if (items.isEmpty) {
                 return Center(
@@ -366,18 +342,53 @@ class _AdminWalletWithdrawalsTabState extends State<AdminWalletWithdrawalsTab> {
                                           ),
                                   child: Text(isAr ? 'بدء التحويل' : 'Process'),
                                 ),
+                              if (req.receiptStoragePath.isNotEmpty)
+                                OutlinedButton.icon(
+                                  onPressed: () => showWalletReceipt(
+                                    context,
+                                    req.receiptStoragePath,
+                                  ),
+                                  icon: const Icon(Icons.receipt_long_outlined),
+                                  label: Text(isAr ? 'الإيصال' : 'Receipt'),
+                                ),
                               if (req.status ==
                                       WalletWithdrawalStatus.processing ||
                                   req.status == WalletWithdrawalStatus.approved)
                                 FilledButton(
                                   onPressed: busy
                                       ? null
-                                      : () => _runAction(
-                                            () => wallet.completeWithdrawalRequest(
+                                      : () async {
+                                          final messenger =
+                                              ScaffoldMessenger.of(context);
+                                          setState(() => _busyId = req.id);
+                                          try {
+                                            final done =
+                                                await completeWithdrawalWithReceipt(
+                                              context,
                                               requestId: req.id,
-                                            ),
-                                            requestId: req.id,
-                                          ),
+                                              driverId: req.driverId,
+                                            );
+                                            if (!mounted || !done) return;
+                                            messenger.showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  isAr
+                                                      ? 'تم التحديث'
+                                                      : 'Updated',
+                                                ),
+                                              ),
+                                            );
+                                          } catch (e) {
+                                            if (!mounted) return;
+                                            messenger.showSnackBar(
+                                              SnackBar(content: Text('$e')),
+                                            );
+                                          } finally {
+                                            if (mounted) {
+                                              setState(() => _busyId = '');
+                                            }
+                                          }
+                                        },
                                   child: Text(isAr ? 'إتمام' : 'Complete'),
                                 ),
                               if (busy)

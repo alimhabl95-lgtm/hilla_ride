@@ -18,6 +18,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_announcements_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_rides_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_workspace.dart';
@@ -88,6 +89,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminServiceAreaTree();
       case AdminMainNav.notifications:
         return const AdminNotificationsCenterPanel();
+      case AdminMainNav.announcements:
+        return const AdminAnnouncementsPage();
       case AdminMainNav.reports:
         return const AdminReportsPanel();
       case AdminMainNav.support:

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/models/admin_filter_models.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
+import 'package:hilla_ride/features/shared/widgets/wallet_receipt_sheet.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -16,10 +20,10 @@ class AdminFinancialRequestsPage extends StatelessWidget {
       builder: (context, configSnap) {
         final config = configSnap.data ?? const WalletConfig();
         return StreamBuilder<List<WalletRechargeRequest>>(
-          stream: wallet.watchRecentRechargeRequests(),
+          stream: wallet.watchRecentRechargeRequests(limit: 500),
           builder: (context, rechargeSnap) {
             return StreamBuilder<List<WalletWithdrawalRequest>>(
-              stream: wallet.watchRecentWithdrawalRequests(),
+              stream: wallet.watchRecentWithdrawalRequests(limit: 500),
               builder: (context, withdrawalSnap) {
                 return _FinancialBody(
                   config: config,
@@ -51,8 +55,26 @@ class _FinancialBody extends StatefulWidget {
 }
 
 class _FinancialBodyState extends State<_FinancialBody> {
-  var _filter = 'pending';
+  AdminFilterCriteria _filters = AdminFilterCriteria.empty;
   var _busyId = '';
+
+  static const _filterFields = [
+    AdminFilterField.province,
+    AdminFilterField.district,
+    AdminFilterField.subDistrict,
+    AdminFilterField.serviceArea,
+    AdminFilterField.paymentMethod,
+    AdminFilterField.requestStatus,
+    AdminFilterField.dateRange,
+    AdminFilterField.driverName,
+    AdminFilterField.driverPhone,
+    AdminFilterField.search,
+  ];
+
+  String _provinceId(String stored, String districtId) {
+    if (stored.isNotEmpty) return stored;
+    return ServiceAreaCatalog.instance.provinceIdForDistrict(districtId) ?? '';
+  }
 
   Future<String?> _askReason(bool isAr) async {
     final ctrl = TextEditingController();
@@ -111,15 +133,34 @@ class _FinancialBodyState extends State<_FinancialBody> {
 
     final cards = <_RequestCard>[
       for (final request in widget.recharges)
-        _RequestCard.deposit(request),
+        if (_filters.matchesFinance(
+          provinceId: _provinceId(request.provinceId, request.districtId),
+          districtId: request.districtId,
+          subDistrictId: request.subDistrictId,
+          method: request.method.value,
+          status: request.status.value,
+          driverName: request.driverName,
+          phone: request.driverPhone,
+          createdAt: request.createdAt,
+          reference: request.referenceNumber,
+        ))
+          _RequestCard.deposit(request),
       for (final request in widget.withdrawals)
-        _RequestCard.withdrawal(request),
+        if (_filters.matchesFinance(
+          provinceId: _provinceId(request.provinceId, request.districtId),
+          districtId: request.districtId,
+          subDistrictId: request.subDistrictId,
+          method: request.method,
+          status: request.status.value,
+          driverName: request.driverName,
+          phone: request.driverPhone,
+          createdAt: request.createdAt,
+          reference: request.referenceId,
+        ))
+          _RequestCard.withdrawal(request),
     ]..sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
 
-    final visible = cards.where((card) {
-      if (_filter == 'all') return true;
-      return card.statusKey == _filter;
-    }).toList();
+    final visible = cards;
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -176,22 +217,12 @@ class _FinancialBodyState extends State<_FinancialBody> {
           isAr: isAr,
         ),
         const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final item in [
-              ('pending', isAr ? 'بانتظار المراجعة' : 'Pending'),
-              ('approved', isAr ? 'موافق عليها' : 'Approved'),
-              ('rejected', isAr ? 'مرفوضة' : 'Rejected'),
-              ('completed', isAr ? 'مكتملة' : 'Completed'),
-              ('all', isAr ? 'الكل' : 'All'),
-            ])
-              ChoiceChip(
-                label: Text(item.$2),
-                selected: _filter == item.$1,
-                onSelected: (_) => setState(() => _filter = item.$1),
-              ),
-          ],
+        AdminFilterBar(
+          value: _filters,
+          margin: EdgeInsets.zero,
+          hintText: isAr ? 'المرجع' : 'Reference',
+          fields: _filterFields,
+          onChanged: (value) => setState(() => _filters = value),
         ),
         const SizedBox(height: 12),
         if (visible.isEmpty)
@@ -242,6 +273,16 @@ class _FinancialBodyState extends State<_FinancialBody> {
                         onPressed: () => launchUrl(Uri.parse(card.receiptUrl)),
                         icon: const Icon(Icons.receipt_long_outlined),
                         label: Text(isAr ? 'تفاصيل الطلب وإثبات التحويل' : 'Request and receipt'),
+                      ),
+                    ),
+                  if (card.receiptStoragePath.isNotEmpty)
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton.icon(
+                        onPressed: () =>
+                            showWalletReceipt(context, card.receiptStoragePath),
+                        icon: const Icon(Icons.receipt_long_outlined),
+                        label: Text(isAr ? 'إيصال التحويل' : 'Transfer receipt'),
                       ),
                     ),
                   if (card.canReview)
@@ -535,6 +576,7 @@ class _RequestCard {
     required this.createdAt,
     required this.detail,
     required this.receiptUrl,
+    this.receiptStoragePath = '',
     required this.canReview,
     required this.canComplete,
     required this.badge,
@@ -551,6 +593,7 @@ class _RequestCard {
   final DateTime? createdAt;
   final String detail;
   final String receiptUrl;
+  final String receiptStoragePath;
   final bool canReview;
   final bool canComplete;
   final String Function(bool isAr) badge;
@@ -628,9 +671,14 @@ class _RequestCard {
             action: 'reject',
             rejectionReason: reason,
           ),
-      complete: (context) => context.read<AppState>().walletService.completeWithdrawalRequest(
-            requestId: request.id,
-          ),
+      receiptStoragePath: request.receiptStoragePath,
+      complete: (context) async {
+        await completeWithdrawalWithReceipt(
+          context,
+          requestId: request.id,
+          driverId: request.driverId,
+        );
+      },
     );
   }
 }

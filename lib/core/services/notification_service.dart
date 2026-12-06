@@ -1177,14 +1177,12 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     if (NotificationService._rideOfferExpired(message.data['offerExpiresAt'])) {
       return;
     }
-    // A visible FCM notification is already on the lock screen. A second
-    // local alert would duplicate it. Tapping the system notification opens
-    // Accept / Reject.
+    // iOS already shows the system alert. A second local one would repeat it.
+    // Android ride offers have no system alert, so this isolate must post
+    // the banner itself or nothing appears over WhatsApp or Facebook.
     if (message.notification != null) return;
     final rideId = message.data['rideId'] as String?;
     if (rideId == null || rideId.isEmpty) return;
-    final ride = await NotificationService._rideIfInDriverArea(rideId);
-    if (ride == null) return;
     if (!await NotificationService.claimBackgroundRideAlert(rideId)) return;
     final copy = await NotificationService._ridePushCopy(
       RideAlertType.driverRideRequest,
@@ -1194,6 +1192,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       title: message.data['title'] ?? copy.title,
       body: message.data['body'] ?? copy.body,
       playInAppSound: false,
+      showInAppAlert: false,
       showLocalNotification: true,
       rideId: rideId,
     );
