@@ -279,6 +279,7 @@ class DriverProfile {
     this.warningCount = 0,
     this.lastWarningAt,
     this.walletWelcomeLockedIqd = 0,
+    this.walletWithdrawalReservedIqd = 0,
     this.homeRewardTitle = '',
     this.homeRewardBody = '',
   });
@@ -333,6 +334,7 @@ class DriverProfile {
   final int warningCount;
   final DateTime? lastWarningAt;
   final int walletWelcomeLockedIqd;
+  final int walletWithdrawalReservedIqd;
   final String homeRewardTitle;
   final String homeRewardBody;
 
@@ -438,6 +440,8 @@ class DriverProfile {
           (data['lastWarningAt'] as dynamic)?.toDate() as DateTime?,
       walletWelcomeLockedIqd:
           (data['walletWelcomeLockedIqd'] as num?)?.toInt() ?? 0,
+      walletWithdrawalReservedIqd:
+          (data['walletWithdrawalReservedIqd'] as num?)?.toInt() ?? 0,
       homeRewardTitle: AppUser._homeRewardField(data, 'title'),
       homeRewardBody: AppUser._homeRewardField(data, 'body'),
     );

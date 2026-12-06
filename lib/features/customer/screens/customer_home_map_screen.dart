@@ -13,6 +13,7 @@ import 'package:hilla_ride/core/models/map_presence.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/nearby_providers_service.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/hilla_map_commands.dart';
@@ -70,6 +71,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
   @override
   void initState() {
     super.initState();
+    ServiceAreaCatalog.instance.addListener(_onAreasChanged);
     _markerAnimator.onTick = () {
       if (mounted) setState(() {});
     };
@@ -87,9 +89,14 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
 
   @override
   void dispose() {
+    ServiceAreaCatalog.instance.removeListener(_onAreasChanged);
     _nearbySub?.cancel();
     _markerAnimator.dispose();
     super.dispose();
+  }
+
+  void _onAreasChanged() {
+    if (mounted) setState(() {});
   }
 
   LatLng get _watchCenter {

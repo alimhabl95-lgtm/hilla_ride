@@ -342,6 +342,42 @@ function rewardGrantCap(promo) {
   return Math.max(1, configured || 1);
 }
 
+/** Free rides already earned but not yet granted. Catches a missed exact multiple. */
+function freeRidesOwed({
+  type = "",
+  config = {},
+  windowRides = 0,
+  rewardsCount = 0,
+  maxRewardsPerUser = 1,
+} = {}) {
+  if (type !== "free_ride_every_n") return 0;
+  const required = Math.max(1, toInt(config.ridesRequired, 1));
+  const rides = Math.max(0, toInt(windowRides, 0));
+  const repeats = config.repeats !== false;
+  const earned = repeats ? Math.floor(rides / required) : (rides >= required ? 1 : 0);
+  const cap = rewardGrantCap({ type, config, maxRewardsPerUser });
+  return Math.max(0, Math.min(cap, earned) - Math.max(0, toInt(rewardsCount, 0)));
+}
+
+/** Legacy loyalty counter. `alreadyEarned` stops a second grant for the same cycle. */
+function loyaltyCyclesOwed(paidCount, ridesRequired, repeats, alreadyEarned) {
+  const required = Math.max(1, toInt(ridesRequired, 1));
+  const paid = Math.max(0, toInt(paidCount, 0));
+  const earned = repeats !== false ? Math.floor(paid / required) : (paid >= required ? 1 : 0);
+  return Math.max(0, earned - Math.max(0, toInt(alreadyEarned, 0)));
+}
+
+/** A live customer free-ride campaign counts this ride, so the old counter must not. */
+function campaignOwnsCustomerFreeRide(promo, ride, now = new Date()) {
+  if (!promo || promo.audience !== "customer" || promo.type !== "free_ride_every_n") return false;
+  if (!promotionIsLive(promo, now)) return false;
+  const districts = Array.isArray(promo.eligibility?.districtIds)
+    ? promo.eligibility.districtIds.map((id) => String(id))
+    : [];
+  if (districts.length === 0) return true;
+  return districts.includes(String((ride && ride.districtId) || ""));
+}
+
 /** After a free ride is used, the next cycle keeps only the leftover paid rides. */
 function restartRewardCycle({ windowRides = 0, target = 1 } = {}) {
   const n = Math.max(1, toInt(target, 1));
@@ -595,10 +631,10 @@ function createPromotionsModule({
     return userSnap.data()?.fcmToken || driverSnap.data()?.fcmToken || null;
   }
 
-  async function notify(userId, { title, body, titleAr, bodyAr, data = {} }) {
+  async function notify(userId, { title, body, titleAr, bodyAr, data = {}, soundName = "default" }) {
     try {
       const token = await tokenFor(userId);
-      await sendToToken(token, title, body, { ...data, titleAr, bodyAr }, "default");
+      await sendToToken(token, title, body, { ...data, titleAr, bodyAr }, soundName);
     } catch (error) {
       functions.logger.warn("promotion notify failed", { userId, message: error.message });
     }
@@ -1003,14 +1039,24 @@ function createPromotionsModule({
       let granted = null;
       const promoStats = progressSnap.exists ? {} : { participants: FieldValue.increment(1) };
       const promoPatch = {};
-      const reached = rideRewardReached({
+      const freeCycles = freeRidesOwed({
+        type: promo.type,
+        config: promo.config || {},
+        windowRides,
+        rewardsCount,
+        maxRewardsPerUser: promo.maxRewardsPerUser,
+      });
+      const cashReached = promo.type !== "free_ride_every_n" && rideRewardReached({
         type: promo.type,
         config: promo.config || {},
         windowRides,
         rewardsInWindow,
       });
       const grantCap = rewardGrantCap(promo);
-      if (reached && rewardsCount < grantCap) {
+      const cycles = promo.type === "free_ride_every_n"
+        ? freeCycles
+        : (cashReached && rewardsCount < grantCap ? 1 : 0);
+      if (cycles > 0) {
         const firstReward = rewardsCount === 0;
         const beneficiariesFull =
           firstReward &&
@@ -1018,7 +1064,8 @@ function createPromotionsModule({
           toInt(stats.beneficiaries, 0) >= promo.maxBeneficiaries;
         const amount = promo.type === "free_ride_every_n" ? 0 : toInt(promo.config.amountIqd, 0);
         const remaining = budgetRemaining(promo);
-        const budgetBlocked = promo.type === "free_ride_every_n" ? remaining <= 0 : amount > remaining;
+        // A free ride is not paid from the campaign budget. Compensation is separate.
+        const budgetBlocked = promo.type !== "free_ride_every_n" && amount > remaining;
         if (!beneficiariesFull && !budgetBlocked) {
           const grantId = `${promoId}_${userId}_${rewardsCount + 1}`;
           const kind = promo.type === "free_ride_every_n"
@@ -1026,11 +1073,13 @@ function createPromotionsModule({
             : promo.type === "ride_count_cash"
               ? "cash_payout"
               : "wallet_credit";
+          const perCycle = Math.max(1, toInt(promo.config.freeRides, 1));
           granted = {
             grantId,
             kind,
             amountIqd: amount,
-            freeRides: promo.type === "free_ride_every_n" ? Math.max(1, toInt(promo.config.freeRides, 1)) : 0,
+            freeRides: promo.type === "free_ride_every_n" ? cycles * perCycle : 0,
+            cycles,
             promo,
           };
           tx.set(col("promotionGrants").doc(grantId), {
@@ -1051,7 +1100,7 @@ function createPromotionsModule({
             windowKey,
             createdAt: FieldValue.serverTimestamp(),
           });
-          promoStats.rewardsCount = FieldValue.increment(1);
+          promoStats.rewardsCount = FieldValue.increment(granted.cycles || 1);
           if (firstReward) promoStats.beneficiaries = FieldValue.increment(1);
           if (amount > 0) promoStats.spentIqd = FieldValue.increment(amount);
           if (promo.budgetIqd != null && amount > 0 && amount >= remaining) {
@@ -1096,8 +1145,8 @@ function createPromotionsModule({
         rides: toInt(progress.rides, 0) + 1,
         windowKey,
         windowRides,
-        rewardsInWindow: rewardsInWindow + (granted ? 1 : 0),
-        rewardsCount: rewardsCount + (granted ? 1 : 0),
+        rewardsInWindow: rewardsInWindow + (granted ? (granted.cycles || 1) : 0),
+        rewardsCount: rewardsCount + (granted ? (granted.cycles || 1) : 0),
         target: toInt(promo.config?.ridesRequired, 0),
         rewardReady: granted?.kind === "free_ride" ? true : progress.rewardReady === true,
         rewardAmountIqd: toInt(promo.config?.amountIqd, 0),
@@ -1135,10 +1184,11 @@ function createPromotionsModule({
     if (promo.notify === false) return;
     if (kind === "free_ride") {
       await notify(userId, {
-        title: "You earned a free ride",
-        body: freeRides > 1 ? `Your next ${freeRides} rides are free.` : "Your next ride is free.",
-        titleAr: "حصلت على مشوار مجاني",
-        bodyAr: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني.",
+        title: "مشوارك القادم مجاني",
+        body: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني",
+        titleAr: "مشوارك القادم مجاني",
+        bodyAr: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني",
+        soundName: "customer_ride_accepted",
         data: { type: "promotion_free_ride", promotionId: promo.id, grantId },
       });
     } else if (kind === "cash_payout") {
@@ -2014,8 +2064,156 @@ function createPromotionsModule({
       return null;
     });
 
+  /**
+   * Grants a free ride that was earned but never written, then the next booking can redeem it.
+   * The grant document id matches the completion path, so the same cycle cannot be paid twice.
+   */
+  async function settleCustomerFreeRides(userId) {
+    if (!userId) return { granted: false };
+    const userRef = col("users").doc(userId);
+    const userSnap = await userRef.get();
+    const user = userSnap.data() || {};
+    if (toInt(user.loyaltyFreeRidesRemaining, 0) > 0) return { granted: false };
+
+    const promos = await loadLiveRidePromotions("customer");
+    const freePromos = promos.filter((promo) => promo.type === "free_ride_every_n");
+    for (const promo of freePromos) {
+      const progressRef = col("promotionProgress").doc(`${promo.id}_${userId}`);
+      const progressSnap = await progressRef.get();
+      const progress = progressSnap.data() || {};
+      const owed = freeRidesOwed({
+        type: promo.type,
+        config: promo.config || {},
+        windowRides: progress.windowRides,
+        rewardsCount: progress.rewardsCount,
+        maxRewardsPerUser: promo.maxRewardsPerUser,
+      });
+      if (owed <= 0) continue;
+      const rewardsCount = toInt(progress.rewardsCount, 0);
+      const grantId = `${promo.id}_${userId}_${rewardsCount + 1}`;
+      const perCycle = Math.max(1, toInt(promo.config?.freeRides, 1));
+      const freeRides = owed * perCycle;
+      const wrote = await db().runTransaction(async (tx) => {
+        const grantRef = col("promotionGrants").doc(grantId);
+        const [grantSnap, freshProgress, freshUser] = await Promise.all([
+          tx.get(grantRef),
+          tx.get(progressRef),
+          tx.get(userRef),
+        ]);
+        if (grantSnap.exists) return false;
+        if (toInt(freshUser.data()?.loyaltyFreeRidesRemaining, 0) > 0) return false;
+        const fresh = freshProgress.data() || {};
+        const stillOwed = freeRidesOwed({
+          type: promo.type,
+          config: promo.config || {},
+          windowRides: fresh.windowRides,
+          rewardsCount: fresh.rewardsCount,
+          maxRewardsPerUser: promo.maxRewardsPerUser,
+        });
+        if (stillOwed <= 0) return false;
+        tx.set(grantRef, {
+          promotionId: promo.id,
+          promotionType: promo.type,
+          audience: "customer",
+          userId,
+          rewardKind: "free_ride",
+          freeRides: stillOwed * perCycle,
+          status: "available",
+          createdAt: FieldValue.serverTimestamp(),
+        });
+        tx.set(userRef, {
+          loyaltyFreeRidesRemaining: FieldValue.increment(stillOwed * perCycle),
+          loyaltyFreeRidesEarned: FieldValue.increment(stillOwed * perCycle),
+        }, { merge: true });
+        tx.set(progressRef, {
+          rewardsCount: toInt(fresh.rewardsCount, 0) + stillOwed,
+          rewardReady: true,
+          updatedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        tx.set(col("promotionFreeRideQueue").doc(userId), {
+          items: FieldValue.arrayUnion(...Array.from({ length: stillOwed * perCycle }, (_, i) => ({
+            promotionId: promo.id,
+            grantId,
+            n: i + 1,
+          }))),
+          updatedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return true;
+      });
+      if (wrote) {
+        await notify(userId, {
+          title: "مشوارك القادم مجاني",
+          body: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني",
+          titleAr: "مشوارك القادم مجاني",
+          bodyAr: freeRides > 1 ? `مشاويرك الـ ${freeRides} القادمة مجانية.` : "مشوارك القادم مجاني",
+          soundName: "customer_ride_accepted",
+          data: { type: "promotion_free_ride", promotionId: promo.id, grantId },
+        });
+        return { granted: true };
+      }
+    }
+
+    const globalLive = freePromos.some((promo) => {
+      const districts = promo.eligibility?.districtIds || [];
+      return districts.length === 0;
+    });
+    if (globalLive) return { granted: false };
+
+    const loyaltySnap = await col("config").doc("loyalty").get();
+    const loyalty = loyaltySnap.data() || {};
+    if (loyalty.enabled !== true) return { granted: false };
+    const paid = user.eligiblePaidRidesCount == null
+      ? toInt(user.completedRidesCount, 0)
+      : toInt(user.eligiblePaidRidesCount, 0);
+    const owed = loyaltyCyclesOwed(
+      paid,
+      loyalty.ridesRequired,
+      loyalty.repeats !== false,
+      user.loyaltyFreeRidesEarned,
+    );
+    if (owed <= 0) return { granted: false };
+    const markerId = `${userId}_${toInt(user.loyaltyFreeRidesEarned, 0) + 1}`;
+    const wrote = await db().runTransaction(async (tx) => {
+      const markerRef = col("legacyFreeRideGrants").doc(markerId);
+      const [marker, freshUser] = await Promise.all([tx.get(markerRef), tx.get(userRef)]);
+      if (marker.exists) return false;
+      const fresh = freshUser.data() || {};
+      if (toInt(fresh.loyaltyFreeRidesRemaining, 0) > 0) return false;
+      const still = loyaltyCyclesOwed(
+        fresh.eligiblePaidRidesCount == null
+          ? toInt(fresh.completedRidesCount, 0)
+          : toInt(fresh.eligiblePaidRidesCount, 0),
+        loyalty.ridesRequired,
+        loyalty.repeats !== false,
+        fresh.loyaltyFreeRidesEarned,
+      );
+      if (still <= 0) return false;
+      tx.set(markerRef, {
+        userId,
+        freeRides: still,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      tx.set(userRef, {
+        loyaltyFreeRidesRemaining: FieldValue.increment(still),
+        loyaltyFreeRidesEarned: FieldValue.increment(still),
+      }, { merge: true });
+      return true;
+    });
+    if (!wrote) return { granted: false };
+    await notify(userId, {
+      title: "مشوارك القادم مجاني",
+      body: "مشوارك القادم مجاني",
+      titleAr: "مشوارك القادم مجاني",
+      bodyAr: "مشوارك القادم مجاني",
+      soundName: "customer_ride_accepted",
+      data: { type: "loyalty_free_ride", grantId: markerId },
+    });
+    return { granted: true };
+  }
+
   return {
     onRideCompleted,
+    settleCustomerFreeRides,
     recordExpense,
     savePromotion,
     setPromotionStatus,
@@ -2039,6 +2237,9 @@ module.exports = {
   profileEligible,
   evaluateTrip,
   rideRewardReached,
+  freeRidesOwed,
+  loyaltyCyclesOwed,
+  campaignOwnsCustomerFreeRide,
   rideCountsTowardReward,
   rewardProgressCopy,
   rewardGrantCap,

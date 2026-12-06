@@ -11,6 +11,7 @@ enum AdminMainNav {
   trips,
   rewards,
   finance,
+  financialRequests,
   pricing,
   serviceAreas,
   notifications,
@@ -32,6 +33,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.rewards:
         return 'rewards';
       case AdminMainNav.finance:
+      case AdminMainNav.financialRequests:
       case AdminMainNav.pricing:
       case AdminMainNav.reports:
         return 'money';
@@ -74,6 +76,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
       case AdminMainNav.finance:
         return isAr ? 'المالية' : 'Finance';
+      case AdminMainNav.financialRequests:
+        return isAr ? 'الطلبات المالية' : 'Financial requests';
       case AdminMainNav.pricing:
         return isAr ? 'الأسعار والعمولة' : 'Prices & commission';
       case AdminMainNav.serviceAreas:
@@ -105,6 +109,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.card_giftcard_outlined;
       case AdminMainNav.finance:
         return Icons.account_balance_wallet_outlined;
+      case AdminMainNav.financialRequests:
+        return Icons.payments_outlined;
       case AdminMainNav.pricing:
         return Icons.sell_outlined;
       case AdminMainNav.serviceAreas:
@@ -143,6 +149,8 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.notifications:
         return can(AdminPermissions.notifications);
       case AdminMainNav.finance:
+        return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
+      case AdminMainNav.financialRequests:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
       case AdminMainNav.pricing:
         return can(AdminPermissions.pricing);

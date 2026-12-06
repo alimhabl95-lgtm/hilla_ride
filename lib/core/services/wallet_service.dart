@@ -99,16 +99,42 @@ class WalletService {
         );
   }
 
+  Stream<List<WalletRechargeRequest>> watchRecentRechargeRequests({
+    int limit = 200,
+  }) {
+    return _firestore
+        .collection('walletRechargeRequests')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snap) => snap.docs.map(WalletRechargeRequest.fromDoc).toList());
+  }
+
+  Stream<List<WalletWithdrawalRequest>> watchRecentWithdrawalRequests({
+    int limit = 200,
+  }) {
+    return _firestore
+        .collection('walletWithdrawalRequests')
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map(
+          (snap) => snap.docs.map(WalletWithdrawalRequest.fromDoc).toList(),
+        );
+  }
+
   Future<({String requestId, String referenceId})> submitWithdrawalRequest({
     required int amountIqd,
-    required String cardholderName,
-    required String cardNumber,
+    required String method,
+    required String destinationName,
+    required String destinationAccount,
   }) async {
     final result =
         await _functions.httpsCallable('submitWalletWithdrawalRequest').call({
       'amountIqd': amountIqd,
-      'cardholderName': cardholderName.trim(),
-      'cardNumber': cardNumber.replaceAll(RegExp(r'\D'), ''),
+      'method': method,
+      'destinationName': destinationName.trim(),
+      'destinationAccount': destinationAccount.trim(),
     });
     final data = Map<String, dynamic>.from(result.data as Map? ?? {});
     return (

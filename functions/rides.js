@@ -1,10 +1,20 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
 const { promoConfigFromDoc, promoDiscountFor } = require("./promo_math");
+const {
+  campaignOwnsCustomerFreeRide,
+  loyaltyCyclesOwed,
+} = require("./promotions");
 
 /**
  * Server-authoritative ride lifecycle mutations.
  */
-function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
+function createRidesModule({
+  admin,
+  functions,
+  assertAdminPermissionAny,
+  sendToToken,
+  promotionsRuntime,
+}) {
   const db = () => admin.firestore();
 
   /**
@@ -27,45 +37,37 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     if (String(sub.status || "inactive") !== "active") {
       throw new functions.https.HttpsError("failed-precondition", "area_inactive");
     }
-
+    const provinceId = String(sub.provinceId || "").trim();
+    const countryId = String(sub.countryId || "iq").trim();
     const resolvedDistrictId = String(districtId || sub.districtId || "").trim();
+    const [provinceSnap, countrySnap, districtSnap] = await Promise.all([
+      provinceId
+        ? db().collection("serviceProvinces").doc(provinceId).get()
+        : Promise.resolve(null),
+      countryId
+        ? db().collection("serviceCountries").doc(countryId).get()
+        : Promise.resolve(null),
+      resolvedDistrictId
+        ? db().collection("serviceDistricts").doc(resolvedDistrictId).get()
+        : Promise.resolve(null),
+    ]);
+    const parentOff = (snap) =>
+      snap && (!snap.exists || String(snap.data()?.status || "") !== "active");
+    if (parentOff(provinceSnap) || parentOff(countrySnap) || parentOff(districtSnap)) {
+      throw new functions.https.HttpsError("failed-precondition", "area_inactive");
+    }
     const selected = {
       center: { lat: Number(sub.latitude) || 0, lng: Number(sub.longitude) || 0 },
-      radiusKm: Number(sub.searchRadiusKm) || 22,
+      radiusKm: Number(sub.searchRadiusKm) || 18,
       boundary: Array.isArray(sub.boundary) ? sub.boundary : undefined,
     };
 
-    let districtSubs = [selected];
-    if (resolvedDistrictId) {
-      const peersSnap = await db()
-        .collection("serviceSubDistricts")
-        .where("districtId", "==", resolvedDistrictId)
-        .where("status", "==", "active")
-        .get();
-      districtSubs = peersSnap.docs.map((doc) => {
-        const data = doc.data() || {};
-        return {
-          center: { lat: Number(data.latitude) || 0, lng: Number(data.longitude) || 0 },
-          radiusKm: Number(data.searchRadiusKm) || 22,
-          boundary: Array.isArray(data.boundary) ? data.boundary : undefined,
-        };
-      });
-      if (districtSubs.length === 0) {
-        districtSubs = [selected];
-      }
-    }
-
-    function nearArea(point, area) {
-      const softRadius = Math.max(Number(area.radiusKm) || 22, 12) + 12;
-      if (isWithinBoundary(point, area.center, softRadius, area.boundary)) {
-        return true;
-      }
-      return distanceKm(area.center, point) <= softRadius;
-    }
-
     function pointAllowed(point) {
-      if (nearArea(point, selected)) return true;
-      return districtSubs.some((area) => nearArea(point, area));
+      if (selected.boundary && selected.boundary.length >= 3) {
+        return isWithinBoundary(point, selected.center, selected.radiusKm, selected.boundary);
+      }
+      const radius = Number(selected.radiusKm) || 18;
+      return distanceKm(selected.center, point) <= radius + 2;
     }
 
     for (const point of [pickup, destination]) {
@@ -317,7 +319,33 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     };
   }
 
+  function subContainsPoint(data, lat, lng) {
+    const centerLat = Number(data.latitude);
+    const centerLng = Number(data.longitude);
+    if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng)) return false;
+    const radius = Number(data.searchRadiusKm) || 18;
+    const boundary = Array.isArray(data.boundary) ? data.boundary : undefined;
+    const center = { lat: centerLat, lng: centerLng };
+    const point = { lat, lng };
+    if (boundary && boundary.length >= 3) {
+      return isWithinBoundary(point, center, radius, boundary);
+    }
+    return haversineKm(lat, lng, centerLat, centerLng) <= radius + 2;
+  }
+
   async function resolvePickupSubDistrictId(lat, lng, fallbackId) {
+    const requested = String(fallbackId || "").trim();
+    if (requested) {
+      const requestedSnap = await db().collection("serviceSubDistricts").doc(requested).get();
+      const requestedData = requestedSnap.data() || {};
+      if (
+        requestedSnap.exists &&
+        String(requestedData.status || "") === "active" &&
+        subContainsPoint(requestedData, lat, lng)
+      ) {
+        return requested;
+      }
+    }
     const snap = await db()
       .collection("serviceSubDistricts")
       .where("status", "==", "active")
@@ -326,17 +354,14 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     let bestKm = Infinity;
     for (const doc of snap.docs) {
       const data = doc.data() || {};
-      const centerLat = Number(data.latitude);
-      const centerLng = Number(data.longitude);
-      if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng)) continue;
-      const km = haversineKm(lat, lng, centerLat, centerLng);
-      const radius = Math.max(Number(data.searchRadiusKm) || 22, 8);
-      if (km <= radius + 3 && km < bestKm) {
+      if (!subContainsPoint(data, lat, lng)) continue;
+      const km = haversineKm(lat, lng, Number(data.latitude), Number(data.longitude));
+      if (km < bestKm) {
         bestKm = km;
         bestId = doc.id;
       }
     }
-    return bestId || String(fallbackId || "").trim();
+    return bestId || requested;
   }
 
   async function driverStillBusy(driverId) {
@@ -504,12 +529,6 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     };
   }
 
-  function shouldGrantLoyaltyFreeRide(count, ridesRequired, repeats) {
-    if (!Number.isFinite(count) || count <= 0) return false;
-    if (repeats) return count % ridesRequired === 0;
-    return count === ridesRequired;
-  }
-
   const createRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
       throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
@@ -532,6 +551,24 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
       data.loyaltyFreeRide === true ||
       promoCode.toUpperCase() === "LOYALTY";
     let loyaltyCompensationIqd = 0;
+
+    if (promotionsRuntime && promotionsRuntime.mod && promotionsRuntime.mod.settleCustomerFreeRides) {
+      try {
+        await promotionsRuntime.mod.settleCustomerFreeRides(customerId);
+      } catch (error) {
+        functions.logger.warn("free ride settle failed", {
+          customerId,
+          message: error.message,
+        });
+      }
+    }
+    if (!loyaltyFreeRide) {
+      const earnedSnap = await db().collection("users").doc(customerId).get();
+      const waiting = Math.trunc(
+        Number(earnedSnap.data()?.loyaltyFreeRidesRemaining) || 0,
+      );
+      if (waiting > 0) loyaltyFreeRide = true;
+    }
 
     if (
       !pickupLabel ||
@@ -1005,22 +1042,23 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
     const commissionDoc = await db().collection("config").doc("commission").get();
     const defaultCommissionPercent = Number(commissionDoc.data()?.platformPercent) || 15;
     const loyaltyConfig = await getLoyaltyConfig();
-    let campaignOwnsFreeRides = false;
+    let liveFreeRidePromos = [];
     try {
       const activePromos = await db()
         .collection("promotions")
         .where("status", "==", "active")
         .limit(40)
         .get();
-      campaignOwnsFreeRides = activePromos.docs.some((doc) => {
-        const promo = doc.data() || {};
-        return promo.audience === "customer" && promo.type === "free_ride_every_n";
-      });
+      liveFreeRidePromos = activePromos.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
     } catch (error) {
       functions.logger.warn("loyalty campaign lookup failed", { message: error.message });
     }
+    let grantedFreeRides = 0;
+    let grantedCustomerId = "";
 
     await db().runTransaction(async (tx) => {
+      grantedFreeRides = 0;
+      grantedCustomerId = "";
       const snap = await tx.get(rideRef);
       if (!snap.exists) {
         throw new functions.https.HttpsError("not-found", "ride_not_found");
@@ -1139,20 +1177,26 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
           customerUpdate.loyaltyFreeRidesRemaining = remaining;
           customerUpdate.loyaltyFreeRidesRedeemed =
             admin.firestore.FieldValue.increment(1);
-        } else if (loyaltyConfig.enabled && !campaignOwnsFreeRides) {
-          // A live admin free-ride campaign counts paid rides itself.
-          // The old counter must not grant a second free ride.
-          if (
-            shouldGrantLoyaltyFreeRide(
+        } else if (loyaltyConfig.enabled) {
+          const campaignOwnsFreeRides = liveFreeRidePromos.some((promo) =>
+            campaignOwnsCustomerFreeRide(promo, ride),
+          );
+          // A live campaign that counts this ride grants the free ride itself.
+          if (!campaignOwnsFreeRides) {
+            const owed = loyaltyCyclesOwed(
               nextPaid,
               loyaltyConfig.ridesRequired,
               loyaltyConfig.repeats,
-            )
-          ) {
-            customerUpdate.loyaltyFreeRidesRemaining =
-              admin.firestore.FieldValue.increment(1);
-            customerUpdate.loyaltyFreeRidesEarned =
-              admin.firestore.FieldValue.increment(1);
+              customer.loyaltyFreeRidesEarned,
+            );
+            if (owed > 0) {
+              customerUpdate.loyaltyFreeRidesRemaining =
+                admin.firestore.FieldValue.increment(owed);
+              customerUpdate.loyaltyFreeRidesEarned =
+                admin.firestore.FieldValue.increment(owed);
+              grantedFreeRides = owed;
+              grantedCustomerId = customerId;
+            }
           }
         }
 
@@ -1163,6 +1207,29 @@ function createRidesModule({ admin, functions, assertAdminPermissionAny }) {
         );
       }
     });
+
+    if (grantedFreeRides > 0 && grantedCustomerId && typeof sendToToken === "function") {
+      try {
+        const customerDoc = await db().collection("users").doc(grantedCustomerId).get();
+        const token = customerDoc.data()?.fcmToken || null;
+        await sendToToken(
+          token,
+          "مشوارك القادم مجاني",
+          "مشوارك القادم مجاني",
+          {
+            type: "loyalty_free_ride",
+            titleAr: "مشوارك القادم مجاني",
+            bodyAr: "مشوارك القادم مجاني",
+          },
+          "customer_ride_accepted",
+        );
+      } catch (error) {
+        functions.logger.warn("loyalty free ride notify failed", {
+          customerId: grantedCustomerId,
+          message: error.message,
+        });
+      }
+    }
 
     return { ok: true };
   });

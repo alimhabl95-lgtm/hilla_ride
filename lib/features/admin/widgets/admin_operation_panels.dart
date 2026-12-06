@@ -39,12 +39,6 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
   }
 
   Widget _bonusBanner(BuildContext context, bool isAr, int bonusIqd) {
-    if (bonusIqd <= 0) return const SizedBox.shrink();
-    final fare = FareService();
-    final amount = fare.formatIqd(
-      bonusIqd,
-      locale: isAr ? 'ar' : 'en',
-    );
     return Material(
       color: const Color(0xFFECFDF5),
       borderRadius: BorderRadius.circular(12),
@@ -58,8 +52,8 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
             Expanded(
               child: Text(
                 isAr
-                    ? 'الموافقة تضيف $amount تلقائياً لمحفظة السائق'
-                    : 'Approving credits $amount to the driver wallet automatically',
+                    ? 'عند الموافقة حدّد الرصيد الترويجي والمحافظة والقضاء والناحية. الرصيد الترويجي غير قابل للسحب ويُستخدم للعمولة فقط.${bonusIqd > 0 ? ' المقترح $bonusIqd د.ع.' : ''}'
+                    : 'On approval, set the promotional balance, governorate, district, and subdistrict. That balance cannot be withdrawn and pays commission only.${bonusIqd > 0 ? ' Suggested $bonusIqd IQD.' : ''}',
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: const Color(0xFF065F46),
                       fontWeight: FontWeight.w600,

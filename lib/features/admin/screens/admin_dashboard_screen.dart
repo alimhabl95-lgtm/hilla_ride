@@ -15,10 +15,11 @@ import 'package:hilla_ride/features/admin/widgets/admin_people_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_rides_workspace.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_service_areas_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_workspace.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
@@ -79,10 +80,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminSimpleRewardsPage();
       case AdminMainNav.finance:
         return const AdminSimpleFinancePage();
+      case AdminMainNav.financialRequests:
+        return const AdminFinancialRequestsPage();
       case AdminMainNav.pricing:
         return const AdminPricingPanel();
       case AdminMainNav.serviceAreas:
-        return const AdminServiceAreasPanel();
+        return const AdminServiceAreaTree();
       case AdminMainNav.notifications:
         return const AdminNotificationsCenterPanel();
       case AdminMainNav.reports:

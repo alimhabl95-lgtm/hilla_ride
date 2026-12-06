@@ -725,6 +725,11 @@ class _WalletSettingsTabState extends State<_WalletSettingsTab> {
   var _busy = false;
   var _backfilling = false;
   var _withdrawalsEnabled = true;
+  PaymentMethodSettings _superQi = const PaymentMethodSettings(
+    depositEnabled: true,
+    withdrawalEnabled: true,
+  );
+  PaymentMethodSettings _zainCash = const PaymentMethodSettings();
 
   @override
   void dispose() {
@@ -754,6 +759,8 @@ class _WalletSettingsTabState extends State<_WalletSettingsTab> {
         config.maxWithdrawalIqd > 0 ? '${config.maxWithdrawalIqd}' : '';
     _registrationBonusCtrl.text = '${config.registrationBonusIqd}';
     _withdrawalsEnabled = config.withdrawalsEnabled;
+    _superQi = config.superQi;
+    _zainCash = config.zainCash;
     _enCtrl.text = config.rechargeInstructionsEn;
     _arCtrl.text = config.rechargeInstructionsAr;
   }
@@ -776,6 +783,8 @@ class _WalletSettingsTabState extends State<_WalletSettingsTab> {
         managerWhatsappNumber: _whatsappCtrl.text.trim(),
         rechargeInstructionsEn: _enCtrl.text.trim(),
         rechargeInstructionsAr: _arCtrl.text.trim(),
+        superQi: _superQi,
+        zainCash: _zainCash,
       );
       await context.read<AppState>().walletService.saveConfig(config);
       if (!mounted) return;

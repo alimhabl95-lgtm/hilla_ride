@@ -55,12 +55,14 @@ class BabilRegions {
   static BabilDistrict get customerDistrict {
     final list = customerDistricts;
     if (list.isEmpty) {
-      return seedCustomerDistricts.first;
+      return const BabilDistrict(
+        id: '',
+        nameAr: '',
+        nameEn: '',
+        subDistricts: [],
+      );
     }
-    return list.firstWhere(
-      (d) => d.id == preferredCustomerDistrictId,
-      orElse: () => list.first,
-    );
+    return list.first;
   }
 
   /// Live Firestore catalog when available; otherwise hardcoded seed.
@@ -178,17 +180,22 @@ class BabilRegions {
     ),
   ];
 
+  static const BabilDistrict _unknownDistrict = BabilDistrict(
+    id: '',
+    nameAr: '',
+    nameEn: '',
+    subDistricts: [],
+  );
+
   static BabilDistrict districtById(String id) {
+    if (id.isEmpty) return _unknownDistrict;
     for (final d in districts) {
       if (d.id == id) return d;
     }
     for (final d in districtsForFilters) {
       if (d.id == id) return d;
     }
-    for (final d in seedDistricts) {
-      if (d.id == id) return d;
-    }
-    return seedDistricts.first;
+    return _unknownDistrict;
   }
 
   static BabilSubDistrict subDistrictById(String districtId, String subId) {
@@ -198,10 +205,11 @@ class BabilRegions {
       orElse: () => district.subDistricts.isNotEmpty
           ? district.subDistricts.first
           : const BabilSubDistrict(
-              id: 'hashimiya_center',
-              nameAr: 'ناحية مركز الهاشمية',
-              nameEn: 'Hashimiya Center',
-              center: LatLng(32.374, 44.665),
+              id: '',
+              nameAr: '',
+              nameEn: '',
+              center: LatLng(0, 0),
+              searchRadiusKm: 0,
             ),
     );
   }
@@ -300,7 +308,7 @@ class BabilRegions {
   static LatLng districtSearchCenter(String districtId) {
     final district = districtById(districtId);
     if (district.subDistricts.isEmpty) {
-      return const LatLng(32.374, 44.665);
+      return const LatLng(33.3, 44.4);
     }
     final centers = district.subDistricts.map((s) => s.center).toList();
     final avgLat =
@@ -310,12 +318,9 @@ class BabilRegions {
     return LatLng(avgLat, avgLon);
   }
 
-  /// Rough Babil / south-central Iraq box used as a search safety net.
+  /// True when [point] is inside an enabled service area from the live catalog.
   static bool isInBabilServiceBox(LatLng point) {
-    return point.latitude >= 31.7 &&
-        point.latitude <= 33.2 &&
-        point.longitude >= 43.8 &&
-        point.longitude <= 45.4;
+    return ServiceAreaCatalog.instance.isWithinAnyActiveArea(point);
   }
 
   /// True when [point] falls inside the sub-district's effective boundary:
@@ -387,15 +392,9 @@ class BabilRegions {
       }
     }
 
-    final fallback = customerDistricts.isNotEmpty
-        ? customerDistricts.first
-        : seedCustomerDistricts.first;
     return (
-      districtId: nearestDistrictId ?? fallback.id,
-      subDistrictId: nearestSubId ??
-          (fallback.subDistricts.isNotEmpty
-              ? fallback.subDistricts.first.id
-              : preferredCustomerDistrictId),
+      districtId: nearestDistrictId ?? '',
+      subDistrictId: nearestSubId ?? '',
     );
   }
 }

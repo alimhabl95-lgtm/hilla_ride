@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_config_models.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_app_updates_page.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -155,8 +156,26 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
     final isAr = AppLocalizations.of(context)!.localeName.startsWith('ar');
     try {
       final adminUser = await appState.authService.getCurrentProfile();
+      final latest = await appState.appConfigService.getConfig();
+      final form = _buildConfigFromFields();
       await appState.appConfigService.saveAppConfig(
-            _buildConfigFromFields(),
+            latest.copyWith(
+              maintenanceMode: form.maintenanceMode,
+              maintenanceMessageEn: form.maintenanceMessageEn,
+              maintenanceMessageAr: form.maintenanceMessageAr,
+              aboutEn: form.aboutEn,
+              aboutAr: form.aboutAr,
+              contactEn: form.contactEn,
+              contactAr: form.contactAr,
+              privacyEn: form.privacyEn,
+              privacyAr: form.privacyAr,
+              termsEn: form.termsEn,
+              termsAr: form.termsAr,
+              referralEnabled: form.referralEnabled,
+              referralRewardReferrerIqd: form.referralRewardReferrerIqd,
+              referralRewardNewUserIqd: form.referralRewardNewUserIqd,
+              complaintFlagThreshold: form.complaintFlagThreshold,
+            ),
             adminUser: adminUser,
           );
       if (!mounted) return;
@@ -209,7 +228,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
             isScrollable: true,
             tabs: [
               Tab(text: isAr ? 'الصيانة' : 'Maintenance'),
-              Tab(text: isAr ? 'التحديث' : 'Force update'),
+              Tab(text: isAr ? 'تحديثات التطبيق' : 'App updates'),
               Tab(text: isAr ? 'قانوني / حول' : 'Legal / About'),
               Tab(text: isAr ? 'الإحالة' : 'Referral'),
               Tab(text: isAr ? 'الشكاوى' : 'Complaints'),
@@ -223,7 +242,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
                   controller: _tabController,
                   children: [
                     _maintenanceTab(isAr),
-                    _forceUpdateTab(isAr),
+                    const AdminAppUpdatesPage(),
                     _legalTab(isAr),
                     _referralTab(isAr),
                     _complaintsTab(isAr),
@@ -271,40 +290,6 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
           isAr ? 'رسالة الصيانة (AR)' : 'Maintenance message (AR)',
           _maintenanceMessageAr,
           maxLines: 4,
-        ),
-      ],
-    );
-  }
-
-  Widget _forceUpdateTab(bool isAr) {
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        _textField(
-          isAr ? 'أدنى build لأندرويد' : 'Min Android build',
-          _minAndroidBuild,
-        ),
-        _textField(
-          isAr ? 'أدنى build لـ iOS' : 'Min iOS build',
-          _minIosBuild,
-        ),
-        _textField(
-          isAr ? 'رسالة التحديث (EN)' : 'Force update message (EN)',
-          _forceUpdateMessageEn,
-          maxLines: 3,
-        ),
-        _textField(
-          isAr ? 'رسالة التحديث (AR)' : 'Force update message (AR)',
-          _forceUpdateMessageAr,
-          maxLines: 3,
-        ),
-        _textField(
-          isAr ? 'رابط متجر أندرويد' : 'Android store URL',
-          _androidStoreUrl,
-        ),
-        _textField(
-          isAr ? 'رابط متجر iOS' : 'iOS store URL',
-          _iosStoreUrl,
         ),
       ],
     );

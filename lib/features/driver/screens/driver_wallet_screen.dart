@@ -82,9 +82,14 @@ class _DriverWalletScreenState extends State<DriverWalletScreen> {
                           AppWalletCard(
                             title: isAr ? 'قابل للسحب' : 'Withdrawable',
                             balanceLabel: _fare.formatIqd(
-                              driver.walletBalanceIqd - driver.walletWelcomeLockedIqd < 0
+                              driver.walletBalanceIqd -
+                                          driver.walletWelcomeLockedIqd -
+                                          driver.walletWithdrawalReservedIqd <
+                                      0
                                   ? 0
-                                  : driver.walletBalanceIqd - driver.walletWelcomeLockedIqd,
+                                  : driver.walletBalanceIqd -
+                                      driver.walletWelcomeLockedIqd -
+                                      driver.walletWithdrawalReservedIqd,
                               locale: l10n.localeName,
                             ),
                             subtitle: isAr
@@ -448,7 +453,9 @@ class _DriverWithdrawalsSection extends StatelessWidget {
 }
 
 int _withdrawable(DriverProfile driver) {
-  final value = driver.walletBalanceIqd - driver.walletWelcomeLockedIqd;
+  final value = driver.walletBalanceIqd -
+      driver.walletWelcomeLockedIqd -
+      driver.walletWithdrawalReservedIqd;
   return value < 0 ? 0 : value;
 }
 
@@ -470,15 +477,16 @@ class DriverWalletWithdrawScreen extends StatefulWidget {
 class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen> {
   final _amountCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
-  final _cardCtrl = TextEditingController();
+  final _accountCtrl = TextEditingController();
   var _busy = false;
+  String _method = 'superQi';
   static const _fare = FareService();
 
   @override
   void dispose() {
     _amountCtrl.dispose();
     _nameCtrl.dispose();
-    _cardCtrl.dispose();
+    _accountCtrl.dispose();
     super.dispose();
   }
 
@@ -486,8 +494,9 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
     final name = _nameCtrl.text.trim();
-    final card = _cardCtrl.text.replaceAll(RegExp(r'\D'), '');
+    final account = _accountCtrl.text.trim();
     final available = _withdrawable(widget.driver);
+    final method = widget.config.method(_method);
     if (amount > available) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -500,25 +509,38 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
       );
       return;
     }
-    if (amount < widget.config.minWithdrawalIqd) {
+    if (!method.withdrawalEnabled) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            isAr
-                ? 'الحد الأدنى ${widget.config.minWithdrawalIqd} د.ع'
-                : 'Minimum is ${widget.config.minWithdrawalIqd} IQD',
+            isAr ? 'طريقة السحب غير مفعلة' : 'This withdrawal method is off',
           ),
         ),
       );
       return;
     }
-    if (name.length < 2 || card.length != 16) {
+    final minAmount = widget.config.minWithdrawalIqd > method.minAmountIqd
+        ? widget.config.minWithdrawalIqd
+        : method.minAmountIqd;
+    if (amount < minAmount) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             isAr
-                ? 'أدخل اسم حامل البطاقة ورقم ماستركارد صالحاً'
-                : 'Enter cardholder name and a valid Mastercard number',
+                ? 'الحد الأدنى $minAmount د.ع'
+                : 'Minimum is $minAmount IQD',
+          ),
+        ),
+      );
+      return;
+    }
+    if (name.length < 2 || account.length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'أدخل اسم صاحب الحساب ورقم الحساب'
+                : 'Enter the account name and number',
           ),
         ),
       );
@@ -530,8 +552,9 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
       final result =
           await context.read<AppState>().walletService.submitWithdrawalRequest(
                 amountIqd: amount,
-                cardholderName: name,
-                cardNumber: card,
+                method: _method,
+                destinationName: name,
+                destinationAccount: account,
               );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -569,6 +592,26 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: AppSpacing.md),
+          DropdownButtonFormField<String>(
+            // ignore: deprecated_member_use
+            value: widget.config.enabledWithdrawals.any((e) => e.$1 == _method)
+                ? _method
+                : null,
+            decoration: InputDecoration(
+              labelText: isAr ? 'طريقة السحب' : 'Withdrawal method',
+            ),
+            items: [
+              for (final entry in widget.config.enabledWithdrawals)
+                DropdownMenuItem(
+                  value: entry.$1,
+                  child: Text(entry.$1 == 'zainCash' ? 'ZainCash' : 'SuperQi'),
+                ),
+            ],
+            onChanged: widget.config.enabledWithdrawals.isEmpty
+                ? null
+                : (value) => setState(() => _method = value ?? _method),
+          ),
+          const SizedBox(height: AppSpacing.md),
           TextField(
             controller: _amountCtrl,
             keyboardType: TextInputType.number,
@@ -584,19 +627,14 @@ class _DriverWalletWithdrawScreenState extends State<DriverWalletWithdrawScreen>
             controller: _nameCtrl,
             textCapitalization: TextCapitalization.words,
             decoration: InputDecoration(
-              labelText: isAr ? 'اسم حامل البطاقة' : 'Cardholder name',
+              labelText: isAr ? 'اسم صاحب الحساب' : 'Account holder name',
             ),
           ),
           const SizedBox(height: AppSpacing.md),
           TextField(
-            controller: _cardCtrl,
-            keyboardType: TextInputType.number,
-            maxLength: 19,
+            controller: _accountCtrl,
             decoration: InputDecoration(
-              labelText: isAr ? 'رقم ماستركارد' : 'Mastercard number',
-              helperText: isAr
-                  ? 'يُحفظ بشكل آمن ولا يظهر لاحقاً إلا للإدارة'
-                  : 'Stored securely; only admins can reveal full number',
+              labelText: isAr ? 'رقم الحساب' : 'Account number',
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -709,10 +747,36 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
     final amount = int.tryParse(_amountCtrl.text.trim()) ?? 0;
-    if (amount < 1000) {
+    final method = widget.config.method(_method.value);
+    if (!method.depositEnabled) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(isAr ? 'الحد الأدنى 1000 د.ع' : 'Minimum is 1000 IQD'),
+          content: Text(
+            isAr ? 'طريقة الشحن غير مفعلة' : 'This deposit method is off',
+          ),
+        ),
+      );
+      return;
+    }
+    if (amount < method.minAmountIqd ||
+        (method.maxAmountIqd > 0 && amount > method.maxAmountIqd)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'المبلغ خارج الحد المسموح'
+                : 'Amount is outside the allowed range',
+          ),
+        ),
+      );
+      return;
+    }
+    if (_refCtrl.text.trim().length < 4) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'أدخل رقم مرجع التحويل' : 'Enter the payment reference',
+          ),
         ),
       );
       return;
@@ -771,7 +835,7 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
 
     return Scaffold(
       backgroundColor: AppBrandAssets.brandSurface,
-      appBar: AppBar(title: Text(isAr ? 'شحن عبر سوبر كي' : 'SuperQi recharge')),
+      appBar: AppBar(title: Text(isAr ? 'شحن المحفظة' : 'Wallet deposit')),
       body: ListView(
         padding: const EdgeInsets.all(AppSpacing.lg),
         children: [
@@ -780,7 +844,9 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  config.companySuperQiName,
+                  config.method(_method.value).accountName.isEmpty
+                      ? config.companySuperQiName
+                      : config.method(_method.value).accountName,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w700,
                         color: AppBrandAssets.brandNavy,
@@ -788,11 +854,11 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 SelectableText(
-                  config.companySuperQiNumber.isEmpty
+                  config.method(_method.value).accountNumber.isEmpty
                       ? (isAr
-                          ? 'لم يُضبط رقم سوبر كي بعد — تواصل مع الإدارة'
-                          : 'SuperQi number not set yet — contact admin')
-                      : config.companySuperQiNumber,
+                          ? 'لم يُضبط رقم الحساب بعد — تواصل مع الإدارة'
+                          : 'Account number not set yet — contact admin')
+                      : config.method(_method.value).accountNumber,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                         color: AppBrandAssets.brandTealDark,
                         fontWeight: FontWeight.w800,
@@ -850,7 +916,15 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
               children: [
                 DropdownButtonFormField<WalletRechargeMethod>(
                   // ignore: deprecated_member_use
-                  value: _method,
+                  value: config.enabledDeposits.any(
+                    (e) =>
+                        (e.$1 == 'zainCash'
+                            ? WalletRechargeMethod.zainCash
+                            : WalletRechargeMethod.superQi) ==
+                        _method,
+                  )
+                      ? _method
+                      : null,
                   decoration: InputDecoration(
                     labelText: isAr ? 'طريقة الدفع' : 'Payment method',
                     border: OutlineInputBorder(
@@ -858,13 +932,13 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
                     ),
                   ),
                   items: [
-                    for (final m in [
-                      WalletRechargeMethod.superQi,
-                      WalletRechargeMethod.cash,
-                      WalletRechargeMethod.bankTransfer,
-                    ])
-                      if (config.enabledMethods.contains(m.value))
-                        DropdownMenuItem(value: m, child: Text(m.value)),
+                    for (final entry in config.enabledDeposits)
+                      DropdownMenuItem(
+                        value: entry.$1 == 'zainCash'
+                            ? WalletRechargeMethod.zainCash
+                            : WalletRechargeMethod.superQi,
+                        child: Text(entry.$1 == 'zainCash' ? 'ZainCash' : 'SuperQi'),
+                      ),
                   ],
                   onChanged: (v) => setState(() => _method = v ?? _method),
                 ),
@@ -884,8 +958,8 @@ class _DriverWalletRechargeScreenState extends State<DriverWalletRechargeScreen>
                   controller: _refCtrl,
                   decoration: InputDecoration(
                     labelText: isAr
-                        ? 'رقم المرجع (اختياري)'
-                        : 'Reference number (optional)',
+                        ? 'رقم مرجع التحويل'
+                        : 'Payment reference',
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(AppRadii.md),
                     ),

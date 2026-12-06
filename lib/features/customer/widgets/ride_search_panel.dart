@@ -334,18 +334,15 @@ List<BabilDistrict> _customerDistrictOptions({
   required String? subDistrictId,
 }) {
   final effectiveDistrictId = _effectiveDistrictId(districtId, subDistrictId);
-  var options =
+  final options =
       ServiceAreaCatalog.instance.customerDistrictsForProvince(provinceId);
-  if (options.isEmpty) {
-    options = BabilRegions.customerDistricts;
+  if (effectiveDistrictId.isEmpty ||
+      options.any((district) => district.id == effectiveDistrictId)) {
+    return options;
   }
-  if (!options.any((district) => district.id == effectiveDistrictId)) {
-    options = [
-      BabilRegions.districtById(effectiveDistrictId),
-      ...options.where((district) => district.id != effectiveDistrictId),
-    ];
-  }
-  return options;
+  final known = BabilRegions.districtById(effectiveDistrictId);
+  if (known.id.isEmpty) return options;
+  return [known, ...options];
 }
 
 class _BottomSheetSearch extends StatelessWidget {
@@ -636,7 +633,7 @@ class _CustomerRegionFieldsState extends State<_CustomerRegionFields> {
         ServiceAreaCatalog.instance.provinceIdForDistrict(districtId);
     if (owning != null && owning.isNotEmpty) return owning;
     final provinces = ServiceAreaCatalog.instance.customerProvinces;
-    return provinces.isNotEmpty ? provinces.first.id : 'babil';
+    return provinces.isNotEmpty ? provinces.first.id : '';
   }
 
   @override

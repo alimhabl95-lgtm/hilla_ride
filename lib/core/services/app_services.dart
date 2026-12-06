@@ -618,11 +618,20 @@ class DriverService {
   Future<void> setApprovalStatus({
     required String driverId,
     required DriverApprovalStatus status,
+    int? promotionalBalanceIqd,
+    String? provinceId,
+    String? districtId,
+    String? subDistrictId,
   }) async {
     try {
       await _functions.httpsCallable('setDriverApprovalStatus').call({
         'driverId': driverId,
         'status': status.value,
+        'promotionalBalanceIqd': ?promotionalBalanceIqd,
+        if (provinceId != null && provinceId.isNotEmpty) 'provinceId': provinceId,
+        if (districtId != null && districtId.isNotEmpty) 'districtId': districtId,
+        if (subDistrictId != null && subDistrictId.isNotEmpty)
+          'subDistrictId': subDistrictId,
       });
     } on FirebaseFunctionsException catch (error) {
       throw StateError(error.message ?? error.code);

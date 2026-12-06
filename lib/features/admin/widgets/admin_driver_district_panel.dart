@@ -35,17 +35,14 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
     final districts = catalog.districtsForAdminFilters;
     _districtId = widget.driver.assignedDistrictId.isNotEmpty
         ? widget.driver.assignedDistrictId
-        : (districts.isNotEmpty
-            ? districts.first.id
-            : BabilRegions.customerDistrictId);
-    final district = BabilRegions.districtById(_districtId);
+        : (districts.isNotEmpty ? districts.first.id : '');
     final subs = catalog.subsForDistrict(_districtId);
     if (widget.driver.assignedSubDistrictId.isNotEmpty) {
       _subDistrictId = widget.driver.assignedSubDistrictId;
     } else if (subs.isNotEmpty) {
       _subDistrictId = subs.first.id;
     } else {
-      _subDistrictId = district.subDistricts.first.id;
+      _subDistrictId = '';
     }
   }
 

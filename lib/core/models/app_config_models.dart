@@ -1,3 +1,16 @@
+enum AppUpdateMode { off, optional, mandatory }
+
+AppUpdateMode appUpdateModeFrom(dynamic value) {
+  switch ('$value') {
+    case 'optional':
+      return AppUpdateMode.optional;
+    case 'mandatory':
+      return AppUpdateMode.mandatory;
+    default:
+      return AppUpdateMode.off;
+  }
+}
+
 class AppRemoteConfig {
   const AppRemoteConfig({
     this.maintenanceMode = false,
@@ -9,6 +22,22 @@ class AppRemoteConfig {
     this.forceUpdateMessageAr = '',
     this.androidStoreUrl = '',
     this.iosStoreUrl = '',
+    this.androidUpdateMode = AppUpdateMode.off,
+    this.iosUpdateMode = AppUpdateMode.off,
+    this.androidLatestVersion = '',
+    this.iosLatestVersion = '',
+    this.androidLatestBuild = 0,
+    this.iosLatestBuild = 0,
+    this.androidStoreConfirmed = false,
+    this.iosStoreConfirmed = false,
+    this.androidOptionalMessageEn = '',
+    this.androidOptionalMessageAr = '',
+    this.iosOptionalMessageEn = '',
+    this.iosOptionalMessageAr = '',
+    this.androidMandatoryMessageEn = '',
+    this.androidMandatoryMessageAr = '',
+    this.iosMandatoryMessageEn = '',
+    this.iosMandatoryMessageAr = '',
     this.aboutEn = '',
     this.aboutAr = '',
     this.contactEn = '',
@@ -32,6 +61,22 @@ class AppRemoteConfig {
   final String forceUpdateMessageAr;
   final String androidStoreUrl;
   final String iosStoreUrl;
+  final AppUpdateMode androidUpdateMode;
+  final AppUpdateMode iosUpdateMode;
+  final String androidLatestVersion;
+  final String iosLatestVersion;
+  final int androidLatestBuild;
+  final int iosLatestBuild;
+  final bool androidStoreConfirmed;
+  final bool iosStoreConfirmed;
+  final String androidOptionalMessageEn;
+  final String androidOptionalMessageAr;
+  final String iosOptionalMessageEn;
+  final String iosOptionalMessageAr;
+  final String androidMandatoryMessageEn;
+  final String androidMandatoryMessageAr;
+  final String iosMandatoryMessageEn;
+  final String iosMandatoryMessageAr;
   final String aboutEn;
   final String aboutAr;
   final String contactEn;
@@ -95,6 +140,22 @@ class AppRemoteConfig {
       forceUpdateMessageAr: readString(data['forceUpdateMessageAr']),
       androidStoreUrl: readString(data['androidStoreUrl']),
       iosStoreUrl: readString(data['iosStoreUrl']),
+      androidUpdateMode: appUpdateModeFrom(data['androidUpdateMode']),
+      iosUpdateMode: appUpdateModeFrom(data['iosUpdateMode']),
+      androidLatestVersion: readString(data['androidLatestVersion']),
+      iosLatestVersion: readString(data['iosLatestVersion']),
+      androidLatestBuild: readInt(data['androidLatestBuild'], 0),
+      iosLatestBuild: readInt(data['iosLatestBuild'], 0),
+      androidStoreConfirmed: readBool(data['androidStoreConfirmed'], false),
+      iosStoreConfirmed: readBool(data['iosStoreConfirmed'], false),
+      androidOptionalMessageEn: readString(data['androidOptionalMessageEn']),
+      androidOptionalMessageAr: readString(data['androidOptionalMessageAr']),
+      iosOptionalMessageEn: readString(data['iosOptionalMessageEn']),
+      iosOptionalMessageAr: readString(data['iosOptionalMessageAr']),
+      androidMandatoryMessageEn: readString(data['androidMandatoryMessageEn']),
+      androidMandatoryMessageAr: readString(data['androidMandatoryMessageAr']),
+      iosMandatoryMessageEn: readString(data['iosMandatoryMessageEn']),
+      iosMandatoryMessageAr: readString(data['iosMandatoryMessageAr']),
       aboutEn: readString(data['aboutEn']),
       aboutAr: readString(data['aboutAr']),
       contactEn: readString(data['contactEn']),
@@ -120,6 +181,22 @@ class AppRemoteConfig {
         'forceUpdateMessageAr': forceUpdateMessageAr,
         'androidStoreUrl': androidStoreUrl,
         'iosStoreUrl': iosStoreUrl,
+        'androidUpdateMode': androidUpdateMode.name,
+        'iosUpdateMode': iosUpdateMode.name,
+        'androidLatestVersion': androidLatestVersion,
+        'iosLatestVersion': iosLatestVersion,
+        'androidLatestBuild': androidLatestBuild,
+        'iosLatestBuild': iosLatestBuild,
+        'androidStoreConfirmed': androidStoreConfirmed,
+        'iosStoreConfirmed': iosStoreConfirmed,
+        'androidOptionalMessageEn': androidOptionalMessageEn,
+        'androidOptionalMessageAr': androidOptionalMessageAr,
+        'iosOptionalMessageEn': iosOptionalMessageEn,
+        'iosOptionalMessageAr': iosOptionalMessageAr,
+        'androidMandatoryMessageEn': androidMandatoryMessageEn,
+        'androidMandatoryMessageAr': androidMandatoryMessageAr,
+        'iosMandatoryMessageEn': iosMandatoryMessageEn,
+        'iosMandatoryMessageAr': iosMandatoryMessageAr,
         'aboutEn': aboutEn,
         'aboutAr': aboutAr,
         'contactEn': contactEn,
@@ -144,6 +221,22 @@ class AppRemoteConfig {
     String? forceUpdateMessageAr,
     String? androidStoreUrl,
     String? iosStoreUrl,
+    AppUpdateMode? androidUpdateMode,
+    AppUpdateMode? iosUpdateMode,
+    String? androidLatestVersion,
+    String? iosLatestVersion,
+    int? androidLatestBuild,
+    int? iosLatestBuild,
+    bool? androidStoreConfirmed,
+    bool? iosStoreConfirmed,
+    String? androidOptionalMessageEn,
+    String? androidOptionalMessageAr,
+    String? iosOptionalMessageEn,
+    String? iosOptionalMessageAr,
+    String? androidMandatoryMessageEn,
+    String? androidMandatoryMessageAr,
+    String? iosMandatoryMessageEn,
+    String? iosMandatoryMessageAr,
     String? aboutEn,
     String? aboutAr,
     String? contactEn,
@@ -167,6 +260,26 @@ class AppRemoteConfig {
       forceUpdateMessageAr: forceUpdateMessageAr ?? this.forceUpdateMessageAr,
       androidStoreUrl: androidStoreUrl ?? this.androidStoreUrl,
       iosStoreUrl: iosStoreUrl ?? this.iosStoreUrl,
+      androidUpdateMode: androidUpdateMode ?? this.androidUpdateMode,
+      iosUpdateMode: iosUpdateMode ?? this.iosUpdateMode,
+      androidLatestVersion: androidLatestVersion ?? this.androidLatestVersion,
+      iosLatestVersion: iosLatestVersion ?? this.iosLatestVersion,
+      androidLatestBuild: androidLatestBuild ?? this.androidLatestBuild,
+      iosLatestBuild: iosLatestBuild ?? this.iosLatestBuild,
+      androidStoreConfirmed: androidStoreConfirmed ?? this.androidStoreConfirmed,
+      iosStoreConfirmed: iosStoreConfirmed ?? this.iosStoreConfirmed,
+      androidOptionalMessageEn:
+          androidOptionalMessageEn ?? this.androidOptionalMessageEn,
+      androidOptionalMessageAr:
+          androidOptionalMessageAr ?? this.androidOptionalMessageAr,
+      iosOptionalMessageEn: iosOptionalMessageEn ?? this.iosOptionalMessageEn,
+      iosOptionalMessageAr: iosOptionalMessageAr ?? this.iosOptionalMessageAr,
+      androidMandatoryMessageEn:
+          androidMandatoryMessageEn ?? this.androidMandatoryMessageEn,
+      androidMandatoryMessageAr:
+          androidMandatoryMessageAr ?? this.androidMandatoryMessageAr,
+      iosMandatoryMessageEn: iosMandatoryMessageEn ?? this.iosMandatoryMessageEn,
+      iosMandatoryMessageAr: iosMandatoryMessageAr ?? this.iosMandatoryMessageAr,
       aboutEn: aboutEn ?? this.aboutEn,
       aboutAr: aboutAr ?? this.aboutAr,
       contactEn: contactEn ?? this.contactEn,

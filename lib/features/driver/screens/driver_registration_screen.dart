@@ -3,6 +3,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/features/shared/screens/legal_content_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/photo_upload_tile.dart';
@@ -33,7 +34,9 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
   var _acceptedTerms = false;
   var _isSaving = false;
   String? _errorMessage;
-  String? _serviceAreaKey;
+  String _provinceId = '';
+  String _districtId = '';
+  String _subId = '';
 
   @override
   void dispose() {
@@ -108,18 +111,16 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       setState(() => _errorMessage = l10n.registrationTermsRequired);
       return;
     }
-    final areaKey = _serviceAreaKey;
-    if (areaKey == null || !areaKey.contains('|')) {
+    if (_provinceId.isEmpty || _districtId.isEmpty || _subId.isEmpty) {
       setState(() {
         _errorMessage = l10n.localeName.startsWith('ar')
-            ? 'اختر منطقة العمل'
-            : 'Choose your service area';
+            ? 'اختر المحافظة والقضاء والناحية'
+            : 'Choose governorate, district, and subdistrict';
       });
       return;
     }
-    final areaParts = areaKey.split('|');
-    final requestedDistrictId = areaParts.first;
-    final requestedSubDistrictId = areaParts.sublist(1).join('|');
+    final requestedDistrictId = _districtId;
+    final requestedSubDistrictId = _subId;
 
     setState(() {
       _isSaving = true;
@@ -238,28 +239,98 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
               decoration: InputDecoration(labelText: l10n.vehicleColor),
             ),
             const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              value: _serviceAreaKey,
-              decoration: InputDecoration(
-                labelText: l10n.localeName.startsWith('ar')
-                    ? 'منطقة العمل'
-                    : 'Service area',
-              ),
-              items: [
-                for (final district in BabilRegions.districts)
-                  for (final sub in district.subDistricts)
-                    DropdownMenuItem(
-                      value: '${district.id}|${sub.id}',
-                      child: Text(
-                        l10n.localeName.startsWith('ar')
-                            ? sub.nameAr
-                            : sub.nameEn,
+            ListenableBuilder(
+              listenable: ServiceAreaCatalog.instance,
+              builder: (context, _) {
+                final isAr = l10n.localeName.startsWith('ar');
+                final catalog = ServiceAreaCatalog.instance;
+                final provinces = catalog.customerProvinces;
+                final districts = _provinceId.isEmpty
+                    ? const <BabilDistrict>[]
+                    : catalog.customerDistrictsForProvince(_provinceId);
+                final subs = districts
+                    .where((d) => d.id == _districtId)
+                    .expand((d) => d.subDistricts)
+                    .toList();
+                if (provinces.isEmpty) {
+                  return Text(
+                    isAr
+                        ? 'جاري تحميل المناطق المفعلة'
+                        : 'Loading enabled service areas',
+                  );
+                }
+                return Column(
+                  children: [
+                    DropdownButtonFormField<String>(
+                      value: provinces.any((p) => p.id == _provinceId)
+                          ? _provinceId
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'المحافظة' : 'Governorate',
                       ),
+                      items: [
+                        for (final province in provinces)
+                          DropdownMenuItem(
+                            value: province.id,
+                            child: Text(isAr ? province.nameAr : province.nameEn),
+                          ),
+                      ],
+                      onChanged: _isSaving
+                          ? null
+                          : (value) => setState(() {
+                                _provinceId = value ?? '';
+                                _districtId = '';
+                                _subId = '';
+                              }),
                     ),
-              ],
-              onChanged: _isSaving
-                  ? null
-                  : (value) => setState(() => _serviceAreaKey = value),
+                    const SizedBox(height: 12),
+                    if (districts.isEmpty)
+                      Text(isAr ? 'لا توجد أقضية مفعلة في هذه المحافظة' : 'No enabled districts in this governorate')
+                    else
+                    DropdownButtonFormField<String>(
+                      value: districts.any((d) => d.id == _districtId)
+                          ? _districtId
+                          : null,
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'القضاء' : 'District',
+                      ),
+                      items: [
+                        for (final district in districts)
+                          DropdownMenuItem(
+                            value: district.id,
+                            child: Text(isAr ? district.nameAr : district.nameEn),
+                          ),
+                      ],
+                      onChanged: _isSaving
+                          ? null
+                          : (value) => setState(() {
+                                _districtId = value ?? '';
+                                _subId = '';
+                              }),
+                    ),
+                    const SizedBox(height: 12),
+                    if (subs.isEmpty)
+                      Text(isAr ? 'لا توجد نواحي مفعلة في هذا القضاء' : 'No enabled subdistricts in this district')
+                    else
+                    DropdownButtonFormField<String>(
+                      value: subs.any((s) => s.id == _subId) ? _subId : null,
+                      decoration: InputDecoration(
+                        labelText: isAr ? 'الناحية' : 'Subdistrict',
+                      ),
+                      items: [
+                        for (final sub in subs)
+                          DropdownMenuItem(
+                            value: sub.id,
+                            child: Text(isAr ? sub.nameAr : sub.nameEn),
+                          ),
+                      ],
+                      onChanged: _isSaving
+                          ? null
+                          : (value) => setState(() => _subId = value ?? ''),
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 20),
             PhotoUploadTile(

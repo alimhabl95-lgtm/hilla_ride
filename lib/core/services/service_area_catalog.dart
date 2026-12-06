@@ -12,9 +12,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
   ServiceAreaCatalog._();
   static final ServiceAreaCatalog instance = ServiceAreaCatalog._();
 
-  static const _seedProvinceId = 'babil';
-  static const _seedCountryId = 'iq';
-
   List<ServiceDistrictNode>? _liveDistricts;
   /// All districts (active + inactive) for admin filters / labels.
   List<ServiceDistrictNode>? _allDistricts;
@@ -113,41 +110,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<ServiceProvince> get _seedProvinces => [
-        ServiceProvince(
-          id: _seedProvinceId,
-          countryId: _seedCountryId,
-          nameEn: BabilRegions.provinceNameEn,
-          nameAr: BabilRegions.provinceNameAr,
-        ),
-      ];
-
-  List<ServiceDistrict> get _seedDistrictsAsService => [
-        for (final d in BabilRegions.seedDistricts)
-          ServiceDistrict(
-            id: d.id,
-            provinceId: _seedProvinceId,
-            countryId: _seedCountryId,
-            nameEn: d.nameEn,
-            nameAr: d.nameAr,
-          ),
-      ];
-
-  List<ServiceSubDistrict> get _seedSubsAsService => [
-        for (final d in BabilRegions.seedDistricts)
-          for (final s in d.subDistricts)
-            ServiceSubDistrict(
-              id: s.id,
-              districtId: d.id,
-              provinceId: _seedProvinceId,
-              countryId: _seedCountryId,
-              nameEn: s.nameEn,
-              nameAr: s.nameAr,
-              center: s.center,
-              searchRadiusKm: s.searchRadiusKm,
-            ),
-      ];
-
   List<BabilDistrict> _nodesToBabil(List<ServiceDistrictNode> nodes) {
     return [
       for (final d in nodes)
@@ -171,73 +133,36 @@ class ServiceAreaCatalog extends ChangeNotifier {
   }
 
   List<BabilDistrict> get districtsAsBabil {
-    if (!_synced) {
-      return BabilRegions.seedDistricts;
-    }
+    if (!_synced) return const [];
     return _nodesToBabil(_liveDistricts ?? const <ServiceDistrictNode>[]);
   }
 
-  /// Admin city filters: prefer all configured districts; never return empty.
+  /// Admin city filters: every configured district from Firestore.
   List<BabilDistrict> get districtsForAdminFilters {
-    if (!_synced) {
-      return BabilRegions.seedDistricts;
-    }
-    final all = _nodesToBabil(_allDistricts ?? const <ServiceDistrictNode>[]);
-    if (all.isNotEmpty) return all;
-    final live = districtsAsBabil;
-    if (live.isNotEmpty) return live;
-    return BabilRegions.seedDistricts;
+    if (!_synced) return const [];
+    return _nodesToBabil(_allDistricts ?? const <ServiceDistrictNode>[]);
   }
 
   List<BabilDistrict> get customerDistrictsAsBabil {
-    if (!_synced) {
-      return BabilRegions.seedCustomerDistricts;
-    }
-    final live = _liveDistricts ?? const <ServiceDistrictNode>[];
-    final visible = live.where((d) => d.customerVisible).toList();
-    final source = visible.isEmpty ? live : visible;
-    return [
-      for (final d in source)
-        BabilDistrict(
-          id: d.id,
-          nameAr: d.nameAr,
-          nameEn: d.nameEn,
-          subDistricts: [
-            for (final s in d.subDistricts)
-              BabilSubDistrict(
-                id: s.id,
-                nameAr: s.nameAr,
-                nameEn: s.nameEn,
-                center: s.center,
-                searchRadiusKm: s.searchRadiusKm,
-                boundary: s.boundary,
-              ),
-          ],
-        ),
-    ];
+    if (!_synced) return const [];
+    return _nodesToBabil(_liveDistricts ?? const <ServiceDistrictNode>[]);
   }
 
   ServiceSubDistrict? subDistrictConfig(String id) => _subById[id];
 
   /// All governorates (provinces) for admin filters — dynamic, never hardcoded.
   List<ServiceProvince> get provincesForAdminFilters {
+    if (!_synced) return const [];
     final list = _provincesById.values.toList();
-    if (list.isEmpty) return _seedProvinces;
     list.sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
     return list;
   }
 
-  /// Governorates offered to customers in the cascading area selector:
-  /// active + customerVisible, with seed fallback so cold-start (before the
-  /// first Firestore snapshot) still shows Babil. Never empty. New
-  /// governorates (e.g. Karbala, Najaf) appear automatically once Admin
-  /// activates them — no app update required.
+  /// Governorates a customer or driver can choose. Only areas an admin has
+  /// set to active, and only after the live catalog has loaded.
   List<ServiceProvince> get customerProvinces {
-    if (!_synced) return _seedProvinces;
-    final all = _provincesById.values.toList();
-    final visible = all.where((p) => p.isActive && p.customerVisible).toList();
-    final list = visible.isEmpty ? all : visible;
-    if (list.isEmpty) return _seedProvinces;
+    if (!_synced) return const [];
+    final list = _provincesById.values.where((p) => p.isActive).toList();
     list.sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
     return list;
   }
@@ -248,10 +173,7 @@ class ServiceAreaCatalog extends ChangeNotifier {
   /// once synced, so Admin-added districts appear without an app update.
   List<BabilDistrict> customerDistrictsForProvince(String provinceId) {
     final all = customerDistrictsAsBabil;
-    if (provinceId.isEmpty) return all;
-    if (!_synced) {
-      return provinceId == _seedProvinceId ? all : const [];
-    }
+    if (provinceId.isEmpty || !_synced) return provinceId.isEmpty ? all : const [];
     final idsInProvince = _rawDistricts
         .where((d) => d.provinceId == provinceId)
         .map((d) => d.id)
@@ -259,15 +181,9 @@ class ServiceAreaCatalog extends ChangeNotifier {
     return all.where((d) => idsInProvince.contains(d.id)).toList();
   }
 
-  List<ServiceDistrict> get _allDistrictsForAdmin {
-    if (_rawDistricts.isNotEmpty) return _rawDistricts;
-    return _seedDistrictsAsService;
-  }
+  List<ServiceDistrict> get _allDistrictsForAdmin => _rawDistricts;
 
-  List<ServiceSubDistrict> get _allSubsForAdmin {
-    if (_rawSubs.isNotEmpty) return _rawSubs;
-    return _seedSubsAsService;
-  }
+  List<ServiceSubDistrict> get _allSubsForAdmin => _rawSubs;
 
   List<ServiceDistrict> districtsForProvince(String? provinceId) {
     final source = _allDistrictsForAdmin;
@@ -285,17 +201,10 @@ class ServiceAreaCatalog extends ChangeNotifier {
     for (final d in _allDistrictsForAdmin) {
       if (d.id == districtId) return d.provinceId;
     }
-    return _seedProvinceId;
-  }
-
-  ServiceProvince? provinceById(String id) {
-    final p = _provincesById[id];
-    if (p != null) return p;
-    for (final seed in _seedProvinces) {
-      if (seed.id == id) return seed;
-    }
     return null;
   }
+
+  ServiceProvince? provinceById(String id) => _provincesById[id];
 
   ServiceDistrict? districtById(String id) {
     for (final d in _allDistrictsForAdmin) {
@@ -305,9 +214,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
   }
 
   String localizedProvinceName(String id, {required bool isAr}) {
-    if (id == _seedProvinceId) {
-      return isAr ? BabilRegions.provinceNameAr : BabilRegions.provinceNameEn;
-    }
     final p = provinceById(id);
     if (p == null) return id;
     return isAr ? p.nameAr : p.nameEn;
@@ -315,10 +221,7 @@ class ServiceAreaCatalog extends ChangeNotifier {
 
   String localizedDistrictName(String id, {required bool isAr}) {
     final d = districtById(id);
-    if (d == null) {
-      final seed = BabilRegions.districtById(id);
-      return isAr ? seed.nameAr : seed.nameEn;
-    }
+    if (d == null) return id;
     return isAr ? d.nameAr : d.nameEn;
   }
 
@@ -328,11 +231,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
     }
     final live = _subById[id];
     if (live != null) return isAr ? live.nameAr : live.nameEn;
-    for (final d in BabilRegions.seedDistricts) {
-      for (final s in d.subDistricts) {
-        if (s.id == id) return isAr ? s.nameAr : s.nameEn;
-      }
-    }
     return id;
   }
 
@@ -347,21 +245,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
         storedBoundary: sub.boundary,
       )) {
         return true;
-      }
-    }
-    // Before first sync, fall back to seed geometry so cold-start still works.
-    if (!_synced) {
-      for (final d in BabilRegions.seedDistricts) {
-        for (final s in d.subDistricts) {
-          if (GeoPolygon.isWithinBoundary(
-            point: point,
-            center: s.center,
-            radiusKm: s.searchRadiusKm,
-            storedBoundary: s.boundary,
-          )) {
-            return true;
-          }
-        }
       }
     }
     return false;
@@ -387,38 +270,17 @@ class ServiceAreaCatalog extends ChangeNotifier {
             : 'area_closed';
       }
 
-      // Soft booking check: selected ناحية (+ buffer), or any ناحية in the
-      // same district. Avoid unique/nearest rejects when Admin circles overlap.
-      bool nearSub(LatLng point, ServiceSubDistrict area) {
-        if (GeoPolygon.isWithinBoundary(
-          point: point,
-          center: area.center,
-          radiusKm: (area.searchRadiusKm > 12 ? area.searchRadiusKm : 12) + 12,
-          storedBoundary: area.boundary,
-        )) {
-          return true;
-        }
-        final allowed =
-            (area.searchRadiusKm < 12 ? 12.0 : area.searchRadiusKm) + 12;
-        return const Distance().as(
-              LengthUnit.Kilometer,
-              area.center,
-              point,
-            ) <=
-            allowed;
-      }
-
       bool pointAllowed(LatLng point) {
-        if (nearSub(point, sub)) return true;
-        for (final other in _subById.values) {
-          if (other.districtId != districtId) continue;
-          if (nearSub(point, other)) return true;
+        if (sub.boundary != null && sub.boundary!.length >= 3) {
+          return GeoPolygon.isWithinBoundary(
+            point: point,
+            center: sub.center,
+            radiusKm: sub.searchRadiusKm,
+            storedBoundary: sub.boundary,
+          );
         }
-        return BabilRegions.isNearDistrictForSearch(
-          districtId,
-          point,
-          extraBufferKm: 15,
-        );
+        return const Distance().as(LengthUnit.Kilometer, sub.center, point) <=
+            sub.searchRadiusKm + 2;
       }
 
       if (pickup != null && !pointAllowed(pickup)) {
@@ -429,11 +291,6 @@ class ServiceAreaCatalog extends ChangeNotifier {
       }
       return null;
     }
-    // Pre-sync: allow seed areas only.
-    final seedOk = BabilRegions.seedDistricts.any(
-      (d) =>
-          d.id == districtId && d.subDistricts.any((s) => s.id == subDistrictId),
-    );
-    return seedOk ? null : 'area_inactive';
+    return 'area_inactive';
   }
 }

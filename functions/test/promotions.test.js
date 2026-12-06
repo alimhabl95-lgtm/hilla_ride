@@ -66,6 +66,19 @@ test("disabled rules still block self rides and same phone", () => {
   );
 });
 
+test("a missed free-ride multiple is still owed once", () => {
+  const { freeRidesOwed, loyaltyCyclesOwed } = require("../promotions");
+  const promo = { type: "free_ride_every_n", config: { ridesRequired: 3, repeats: true }, maxRewardsPerUser: 100 };
+  assert.strictEqual(freeRidesOwed({ ...promo, windowRides: 2, rewardsCount: 0 }), 0);
+  assert.strictEqual(freeRidesOwed({ ...promo, windowRides: 3, rewardsCount: 0 }), 1);
+  assert.strictEqual(freeRidesOwed({ ...promo, windowRides: 4, rewardsCount: 0 }), 1);
+  assert.strictEqual(freeRidesOwed({ ...promo, windowRides: 4, rewardsCount: 1 }), 0);
+  assert.strictEqual(freeRidesOwed({ ...promo, windowRides: 6, rewardsCount: 1 }), 1);
+  assert.strictEqual(loyaltyCyclesOwed(3, 3, true, 0), 1);
+  assert.strictEqual(loyaltyCyclesOwed(4, 3, true, 1), 0);
+  assert.strictEqual(loyaltyCyclesOwed(3, 3, true, 1), 0);
+});
+
 test("free ride every N rides repeats", () => {
   const cfg = { ridesRequired: 10 };
   const reached = (n) => rideRewardReached({ type: "free_ride_every_n", config: cfg, windowRides: n, rewardsInWindow: 0 });

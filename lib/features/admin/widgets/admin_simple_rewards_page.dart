@@ -4,6 +4,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/home_banner_config.dart';
+import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/models/promotion_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/promotion_service.dart';
@@ -343,6 +344,8 @@ class _AdminSimpleRewardsPageState extends State<AdminSimpleRewardsPage> {
                 : 'Published items show on the rewards banner immediately. Pausing a campaign keeps rewards already earned.',
             style: const TextStyle(color: Color(0xFF667085)),
           ),
+          const SizedBox(height: 16),
+          const _FreeRideCompensationCard(),
           const SizedBox(height: 16),
           Card(
             child: Padding(
@@ -763,6 +766,94 @@ class _PlainAnnouncements extends StatelessWidget {
               ],
             );
           },
+        );
+      },
+    );
+  }
+}
+
+class _FreeRideCompensationCard extends StatefulWidget {
+  const _FreeRideCompensationCard();
+
+  @override
+  State<_FreeRideCompensationCard> createState() => _FreeRideCompensationCardState();
+}
+
+class _FreeRideCompensationCardState extends State<_FreeRideCompensationCard> {
+  final _amount = TextEditingController(text: '0');
+  var _loaded = false;
+  var _busy = false;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save(LoyaltyConfig current) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final amount = int.tryParse(_amount.text.trim()) ?? 0;
+    setState(() => _busy = true);
+    try {
+      await context.read<AppState>().promoService.saveLoyaltyConfig(
+            LoyaltyConfig(
+              enabled: current.enabled,
+              ridesRequired: current.ridesRequired,
+              repeats: current.repeats,
+              compensationIqd: amount < 0 ? 0 : amount,
+            ),
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isAr ? 'تم حفظ تعويض المشوار المجاني' : 'Free-ride compensation saved'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    return StreamBuilder<LoyaltyConfig>(
+      stream: context.read<AppState>().promoService.watchLoyaltyConfig(),
+      builder: (context, snap) {
+        final loyalty = snap.data ?? const LoyaltyConfig();
+        if (!_loaded && snap.hasData) {
+          _loaded = true;
+          _amount.text = '${loyalty.compensationIqd}';
+        }
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  isAr ? 'تعويض السائق عن المشوار المجاني' : 'Driver compensation for a free ride',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _amount,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: isAr ? 'المبلغ (د.ع)' : 'Amount (IQD)',
+                    helperText: isAr
+                        ? 'يُضاف إلى الرصيد القابل للسحب بعد إكمال المشوار. 0 = أجر المشوار.'
+                        : 'Added to the withdrawable balance after completion. 0 = the quoted fare.',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  onPressed: _busy ? null : () => _save(loyalty),
+                  child: Text(isAr ? 'حفظ التعويض' : 'Save compensation'),
+                ),
+              ],
+            ),
+          ),
         );
       },
     );

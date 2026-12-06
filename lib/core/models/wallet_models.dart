@@ -82,6 +82,7 @@ extension WalletLedgerTypeX on WalletLedgerType {
 
 enum WalletRechargeMethod {
   superQi,
+  zainCash,
   cash,
   bankTransfer,
   gateway,
@@ -115,6 +116,75 @@ extension WalletRechargeStatusX on WalletRechargeStatus {
   }
 }
 
+class PaymentMethodSettings {
+  const PaymentMethodSettings({
+    this.depositEnabled = false,
+    this.withdrawalEnabled = false,
+    this.accountNumber = '',
+    this.accountName = '',
+    this.instructionsAr = '',
+    this.instructionsEn = '',
+    this.minAmountIqd = 1000,
+    this.maxAmountIqd = 0,
+  });
+
+  final bool depositEnabled;
+  final bool withdrawalEnabled;
+  final String accountNumber;
+  final String accountName;
+  final String instructionsAr;
+  final String instructionsEn;
+  final int minAmountIqd;
+  final int maxAmountIqd;
+
+  factory PaymentMethodSettings.fromMap(Map<String, dynamic>? data) {
+    final raw = data ?? const <String, dynamic>{};
+    return PaymentMethodSettings(
+      depositEnabled: raw['depositEnabled'] == true,
+      withdrawalEnabled: raw['withdrawalEnabled'] == true,
+      accountNumber: raw['accountNumber'] as String? ?? '',
+      accountName: raw['accountName'] as String? ?? '',
+      instructionsAr: raw['instructionsAr'] as String? ?? '',
+      instructionsEn: raw['instructionsEn'] as String? ?? '',
+      minAmountIqd: (raw['minAmountIqd'] as num?)?.toInt() ?? 1000,
+      maxAmountIqd: (raw['maxAmountIqd'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Map<String, dynamic> toMap() => {
+        'depositEnabled': depositEnabled,
+        'withdrawalEnabled': withdrawalEnabled,
+        'accountNumber': accountNumber,
+        'accountName': accountName,
+        'instructionsAr': instructionsAr,
+        'instructionsEn': instructionsEn,
+        'minAmountIqd': minAmountIqd,
+        'maxAmountIqd': maxAmountIqd,
+      };
+
+  PaymentMethodSettings copyWith({
+    bool? depositEnabled,
+    bool? withdrawalEnabled,
+    String? accountNumber,
+    String? accountName,
+    String? instructionsAr,
+    String? instructionsEn,
+    int? minAmountIqd,
+    int? maxAmountIqd,
+  }) {
+    return PaymentMethodSettings(
+      depositEnabled: depositEnabled ?? this.depositEnabled,
+      withdrawalEnabled: withdrawalEnabled ?? this.withdrawalEnabled,
+      accountNumber: accountNumber ?? this.accountNumber,
+      accountName: accountName ?? this.accountName,
+      instructionsAr: instructionsAr ?? this.instructionsAr,
+      instructionsEn: instructionsEn ?? this.instructionsEn,
+      minAmountIqd: minAmountIqd ?? this.minAmountIqd,
+      maxAmountIqd: maxAmountIqd ?? this.maxAmountIqd,
+    );
+  }
+}
+
 class WalletConfig {
   const WalletConfig({
     /// Managers can raise this in Admin → Wallet. Balance must also be > 0.
@@ -135,6 +205,11 @@ class WalletConfig {
     this.rechargeInstructionsAr =
         'حوّل المبلغ إلى رقم سوبر كي الخاص بالشركة، ثم أرسل إيصال الدفع للمراجعة.',
     this.enabledMethods = const ['superQi', 'cash', 'bankTransfer'],
+    this.superQi = const PaymentMethodSettings(
+      depositEnabled: true,
+      withdrawalEnabled: true,
+    ),
+    this.zainCash = const PaymentMethodSettings(),
   });
 
   final int minBalanceIqd;
@@ -151,6 +226,8 @@ class WalletConfig {
   final String rechargeInstructionsEn;
   final String rechargeInstructionsAr;
   final List<String> enabledMethods;
+  final PaymentMethodSettings superQi;
+  final PaymentMethodSettings zainCash;
 
   factory WalletConfig.fromMap(Map<String, dynamic>? data) {
     if (data == null) return const WalletConfig();
@@ -177,6 +254,54 @@ class WalletConfig {
               ?.map((e) => e.toString())
               .toList() ??
           const ['superQi', 'cash', 'bankTransfer'],
+      superQi: data['paymentMethods'] is Map
+          ? PaymentMethodSettings.fromMap(
+              Map<String, dynamic>.from(
+                (data['paymentMethods'] as Map)['superQi'] as Map? ?? {},
+              ),
+            )
+          : PaymentMethodSettings(
+              depositEnabled: true,
+              withdrawalEnabled: true,
+              accountNumber: data['companySuperQiNumber'] as String? ?? '',
+              accountName:
+                  data['companySuperQiName'] as String? ?? 'Hello Tuk-Tuk',
+            ),
+      zainCash: data['paymentMethods'] is Map
+          ? PaymentMethodSettings.fromMap(
+              Map<String, dynamic>.from(
+                (data['paymentMethods'] as Map)['zainCash'] as Map? ?? {},
+              ),
+            )
+          : const PaymentMethodSettings(),
+    );
+  }
+
+  WalletConfig copyWith({
+    PaymentMethodSettings? superQi,
+    PaymentMethodSettings? zainCash,
+  }) {
+    final nextSuper = superQi ?? this.superQi;
+    return WalletConfig(
+      minBalanceIqd: minBalanceIqd,
+      lowBalanceWarningIqd: lowBalanceWarningIqd,
+      minWithdrawalIqd: minWithdrawalIqd,
+      maxWithdrawalIqd: maxWithdrawalIqd,
+      withdrawalsEnabled: withdrawalsEnabled,
+      registrationBonusIqd: registrationBonusIqd,
+      welcomeCreditEnabled: welcomeCreditEnabled,
+      companySuperQiNumber: nextSuper.accountNumber.isNotEmpty
+          ? nextSuper.accountNumber
+          : companySuperQiNumber,
+      companySuperQiName: nextSuper.accountName.isNotEmpty
+          ? nextSuper.accountName
+          : companySuperQiName,
+      managerWhatsappNumber: managerWhatsappNumber,
+      rechargeInstructionsEn: rechargeInstructionsEn,
+      rechargeInstructionsAr: rechargeInstructionsAr,
+      enabledMethods: enabledMethods,
+      superQi: nextSuper,
+      zainCash: zainCash ?? this.zainCash,
     );
   }
 
@@ -194,6 +319,10 @@ class WalletConfig {
         'rechargeInstructionsEn': rechargeInstructionsEn,
         'rechargeInstructionsAr': rechargeInstructionsAr,
         'enabledMethods': enabledMethods,
+        'paymentMethods': {
+          'superQi': superQi.toMap(),
+          'zainCash': zainCash.toMap(),
+        },
       };
 
   /// Digits only for `wa.me/{digits}`.
@@ -202,6 +331,19 @@ class WalletConfig {
 
   String instructionsForLocale(String locale) =>
       locale.startsWith('ar') ? rechargeInstructionsAr : rechargeInstructionsEn;
+
+  PaymentMethodSettings method(String id) =>
+      id == 'zainCash' ? zainCash : superQi;
+
+  List<(String, PaymentMethodSettings)> get enabledDeposits => [
+        if (superQi.depositEnabled) ('superQi', superQi),
+        if (zainCash.depositEnabled) ('zainCash', zainCash),
+      ];
+
+  List<(String, PaymentMethodSettings)> get enabledWithdrawals => [
+        if (superQi.withdrawalEnabled && withdrawalsEnabled) ('superQi', superQi),
+        if (zainCash.withdrawalEnabled && withdrawalsEnabled) ('zainCash', zainCash),
+      ];
 }
 
 class WalletLedgerEntry {
@@ -300,6 +442,9 @@ class WalletWithdrawalRequest {
     this.completedAt,
     this.createdAt,
     this.updatedAt,
+    this.method = '',
+    this.destinationName = '',
+    this.destinationAccount = '',
   });
 
   final String id;
@@ -324,6 +469,9 @@ class WalletWithdrawalRequest {
   final DateTime? completedAt;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final String method;
+  final String destinationName;
+  final String destinationAccount;
 
   bool get isOpen =>
       status == WalletWithdrawalStatus.pending ||
@@ -357,6 +505,11 @@ class WalletWithdrawalRequest {
       completedAt: (data['completedAt'] as Timestamp?)?.toDate(),
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
       updatedAt: (data['updatedAt'] as Timestamp?)?.toDate(),
+      method: data['method'] as String? ?? '',
+      destinationName: data['destinationName'] as String? ??
+          data['cardholderName'] as String? ??
+          '',
+      destinationAccount: data['destinationAccount'] as String? ?? '',
     );
   }
 }

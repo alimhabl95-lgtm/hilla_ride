@@ -8,10 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
-import 'package:hilla_ride/core/services/driver_ride_alert_settings.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 enum RideAlertType {
   driverRideRequest,
@@ -80,10 +79,11 @@ class NotificationService {
   static var _backgroundReady = false;
   static var _alertListenGeneration = 0;
 
-  static const _driverChannelId = 'driver_ride_requests_v14_default';
-  static const _customerChannelId = 'customer_ride_updates_v7_default';
-  static const _chatChannelId = 'ride_chat_messages_v4_default';
-  static const _announcementChannelId = 'admin_announcements';
+  static const _driverChannelId = 'driver_ride_requests_v16_default';
+  static const _customerChannelId = 'customer_ride_updates_v9_default';
+  static const _chatChannelId = 'ride_chat_messages_v6_default';
+  static const _generalChannelId = 'general_updates_v3';
+  static const _announcementChannelId = 'admin_announcements_v3';
   static const _driverRideNotificationId = 74001;
 
   static final RideOfferSignal pendingDriverOfferId = RideOfferSignal();
@@ -132,6 +132,7 @@ class NotificationService {
     if (!kIsWeb) {
       await _requestPlatformPermissions();
       await _ensureLocalNotificationsReady(requestPermissions: true);
+      await _clearLegacyAndroidSoundPreferences();
       await _createAndroidChannels();
 
       await _messaging.setForegroundNotificationPresentationOptions(
@@ -236,6 +237,30 @@ class NotificationService {
         AndroidFlutterLocalNotificationsPlugin>();
     if (androidPlugin == null) return;
 
+    // A channel's sound cannot be changed after Android creates it.
+    // Delete every previous id, including ones FCM may have created silently.
+    for (final stale in const [
+      'driver_ride_requests_v16_default',
+      'driver_ride_requests_v15_default',
+      'driver_ride_requests_v14_default',
+      'customer_ride_updates_v9_default',
+      'customer_ride_updates_v8_default',
+      'customer_ride_updates_v7_default',
+      'ride_chat_messages_v6_default',
+      'ride_chat_messages_v5_default',
+      'ride_chat_messages_v4_default',
+      'general_updates_v3',
+      'general_updates_v2',
+      'general_updates_v1',
+      'admin_announcements_v3',
+      'admin_announcements_v2',
+      'admin_announcements',
+    ]) {
+      try {
+        await androidPlugin.deleteNotificationChannel(stale);
+      } catch (_) {}
+    }
+
     await androidPlugin.createNotificationChannel(
       const AndroidNotificationChannel(
         _driverChannelId,
@@ -270,7 +295,7 @@ class NotificationService {
     );
     await androidPlugin.createNotificationChannel(
       const AndroidNotificationChannel(
-        'general_updates_v1',
+        _generalChannelId,
         'Updates',
         description: 'Trip updates from Hello Tuk-Tuk',
         importance: Importance.high,
@@ -286,6 +311,24 @@ class NotificationService {
         playSound: true,
       ),
     );
+    // Recreate the previous generation too, so a server that still names
+    // the older channel also uses the phone's default sound.
+    for (final previous in const [
+      ('driver_ride_requests_v15_default', 'Driver ride requests', Importance.max),
+      ('customer_ride_updates_v8_default', 'Customer ride updates', Importance.max),
+      ('ride_chat_messages_v5_default', 'Ride chat messages', Importance.high),
+      ('general_updates_v2', 'Updates', Importance.high),
+      ('admin_announcements_v2', 'Announcements', Importance.high),
+    ]) {
+      await androidPlugin.createNotificationChannel(
+        AndroidNotificationChannel(
+          previous.$1,
+          previous.$2,
+          importance: previous.$3,
+          playSound: true,
+        ),
+      );
+    }
   }
 
   static Future<String?> getToken() async {
@@ -1071,6 +1114,7 @@ class NotificationService {
           priority: Priority.max,
           playSound: true,
           enableVibration: true,
+          audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,
           category: isChat
               ? AndroidNotificationCategory.message
@@ -1097,12 +1141,13 @@ class NotificationService {
     );
   }
 
-  static Future<void> previewRideAlert(DriverRideAlertSettings settings) async {
-    await _showLocalNotification(
-      type: RideAlertType.driverRideRequest,
-      title: 'طلب مشوار جديد',
-      body: 'لديك طلب مشوار جديد، اضغط لعرض التفاصيل.',
-    );
+  static Future<void> _clearLegacyAndroidSoundPreferences() async {
+    if (!isAndroid) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('driver_ride_alert_sound');
+    await prefs.remove('driver_ride_alert_volume');
+    await prefs.remove('driver_ride_alert_tone');
+    await prefs.remove('driver_ride_alert_vibration');
   }
 
   static Future<void> _playAlertSound(RideAlertType type) async {

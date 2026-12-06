@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/constants/hilla_constants.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
@@ -27,10 +28,17 @@ class CustomerHomeScreen extends StatefulWidget {
 }
 
 class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
-  static final _defaultRegion = RegionSearchContext(
-    districtId: BabilRegions.customerDistrictId,
-    subDistrictId: BabilRegions.customerDistrict.subDistricts.first.id,
-  );
+  static RegionSearchContext get _defaultRegion {
+    final district = BabilRegions.customerDistrict;
+    if (district.id.isEmpty) {
+      return const RegionSearchContext(districtId: '');
+    }
+    return RegionSearchContext(
+      districtId: district.id,
+      subDistrictId:
+          district.subDistricts.isEmpty ? null : district.subDistricts.first.id,
+    );
+  }
 
   final _mapController = MapController();
   PlaceResult? _pickup;
@@ -41,9 +49,20 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
   @override
   void initState() {
     super.initState();
+    ServiceAreaCatalog.instance.addListener(_onAreasChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadCurrentLocation();
     });
+  }
+
+  @override
+  void dispose() {
+    ServiceAreaCatalog.instance.removeListener(_onAreasChanged);
+    super.dispose();
+  }
+
+  void _onAreasChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<LatLng?> _resolveDeviceLocation() async {

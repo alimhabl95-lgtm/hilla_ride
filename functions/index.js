@@ -65,12 +65,12 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       soundName === "ride_alert_loud";
     const isCustomerAlert = soundName === "customer_ride_accepted";
     const channelId = isBroadcast
-      ? "admin_announcements"
+      ? "admin_announcements_v3"
       : isDriverAlert
-        ? "driver_ride_requests_v14_default"
+        ? "driver_ride_requests_v16_default"
         : isCustomerAlert
-          ? "customer_ride_updates_v7_default"
-          : "general_updates_v1";
+          ? "customer_ride_updates_v9_default"
+          : "general_updates_v3";
     const payloadData = Object.fromEntries(
       Object.entries({ ...data, title, body }).map(([key, value]) => [
         key,
@@ -117,7 +117,6 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       message.notification = { title, body };
       message.android.notification = {
         channelId,
-        sound: "default",
         defaultSound: true,
         defaultVibrateTimings: true,
         priority: "max",
@@ -1507,6 +1506,26 @@ exports.saveAppConfig = functions.https.onCall(async (data, context) => {
     forceUpdateMessageAr: readString(data.forceUpdateMessageAr),
     androidStoreUrl: readString(data.androidStoreUrl),
     iosStoreUrl: readString(data.iosStoreUrl),
+    androidUpdateMode: ["optional", "mandatory"].includes(readString(data.androidUpdateMode))
+      ? readString(data.androidUpdateMode)
+      : "off",
+    iosUpdateMode: ["optional", "mandatory"].includes(readString(data.iosUpdateMode))
+      ? readString(data.iosUpdateMode)
+      : "off",
+    androidLatestVersion: readString(data.androidLatestVersion),
+    iosLatestVersion: readString(data.iosLatestVersion),
+    androidLatestBuild: readInt(data.androidLatestBuild, 0),
+    iosLatestBuild: readInt(data.iosLatestBuild, 0),
+    androidStoreConfirmed: readBool(data.androidStoreConfirmed, false),
+    iosStoreConfirmed: readBool(data.iosStoreConfirmed, false),
+    androidOptionalMessageEn: readString(data.androidOptionalMessageEn),
+    androidOptionalMessageAr: readString(data.androidOptionalMessageAr),
+    iosOptionalMessageEn: readString(data.iosOptionalMessageEn),
+    iosOptionalMessageAr: readString(data.iosOptionalMessageAr),
+    androidMandatoryMessageEn: readString(data.androidMandatoryMessageEn),
+    androidMandatoryMessageAr: readString(data.androidMandatoryMessageAr),
+    iosMandatoryMessageEn: readString(data.iosMandatoryMessageEn),
+    iosMandatoryMessageAr: readString(data.iosMandatoryMessageAr),
     aboutEn: readString(data.aboutEn),
     aboutAr: readString(data.aboutAr),
     contactEn: readString(data.contactEn),
@@ -2102,13 +2121,6 @@ exports.registerWithPhonePassword = functions.https.onCall(async (data) => {
   }
 });
 
-const DEFAULT_DRIVER_DISTRICT = {
-  id: "hashimiya",
-  subDistrictId: "hashimiya_center",
-  latitude: 32.374,
-  longitude: 44.665,
-};
-
 exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) => {
   await assertAdminPermissionAny(context, ["allDrivers", "pendingDrivers"]);
 
@@ -2140,26 +2152,43 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
   if (status === "approved") {
     update.isBlocked = false;
 
-    let districtId = String(existingData.assignedDistrictId || "").trim();
-    let subDistrictId = String(existingData.assignedSubDistrictId || "").trim();
-    if (!districtId || !subDistrictId) {
-      const requestedDistrict = String(existingData.requestedDistrictId || "").trim();
-      const requestedSub = String(existingData.requestedSubDistrictId || "").trim();
-      if (requestedDistrict && requestedSub) {
-        districtId = requestedDistrict;
-        subDistrictId = requestedSub;
-        update.assignedDistrictId = districtId;
-        update.assignedSubDistrictId = subDistrictId;
+    const chosenDistrict = String(payload.districtId || "").trim();
+    const chosenSub = String(payload.subDistrictId || "").trim();
+    const chosenProvince = String(payload.provinceId || "").trim();
+    if (chosenDistrict && chosenSub) {
+      update.assignedDistrictId = chosenDistrict;
+      update.assignedSubDistrictId = chosenSub;
+      if (chosenProvince) update.assignedProvinceId = chosenProvince;
+    } else {
+      let districtId = String(existingData.assignedDistrictId || "").trim();
+      let subDistrictId = String(existingData.assignedSubDistrictId || "").trim();
+      if (!districtId || !subDistrictId) {
+        const requestedDistrict = String(existingData.requestedDistrictId || "").trim();
+        const requestedSub = String(existingData.requestedSubDistrictId || "").trim();
+        if (requestedDistrict && requestedSub) {
+          update.assignedDistrictId = requestedDistrict;
+          update.assignedSubDistrictId = requestedSub;
+        }
       }
     }
 
-    if (existingData.latitude == null) {
-      update.latitude = DEFAULT_DRIVER_DISTRICT.latitude;
+    if (existingData.latitude == null || existingData.longitude == null) {
+      const subId = String(
+        update.assignedSubDistrictId || existingData.assignedSubDistrictId || "",
+      ).trim();
+      if (subId) {
+        const subSnap = await db.collection("serviceSubDistricts").doc(subId).get();
+        const sub = subSnap.data() || {};
+        const lat = Number(sub.latitude);
+        const lng = Number(sub.longitude);
+        if (existingData.latitude == null && Number.isFinite(lat)) update.latitude = lat;
+        if (existingData.longitude == null && Number.isFinite(lng)) update.longitude = lng;
+      }
     }
-    if (existingData.longitude == null) {
-      update.longitude = DEFAULT_DRIVER_DISTRICT.longitude;
-    }
-    if (!existingData.locationUpdatedAt) {
+    if (
+      (update.latitude != null || existingData.latitude != null) &&
+      !existingData.locationUpdatedAt
+    ) {
       update.locationUpdatedAt = admin.firestore.FieldValue.serverTimestamp();
     }
   }
@@ -2185,23 +2214,31 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
   if (status === "approved" && previousStatus !== "approved") {
     try {
       const walletConfig = await getWalletConfig();
-      registrationBonusIqd = Math.max(
-        0,
-        Math.trunc(Number(walletConfig.registrationBonusIqd) || 0),
-      );
       const alreadyGranted = Boolean(existingData.registrationBonusGrantedAt);
       const welcomeOn = walletConfig.welcomeCreditEnabled !== false;
-      if (welcomeOn && registrationBonusIqd > 0 && !alreadyGranted) {
-        await applyWalletDelta({
+      const rawPromo = payload.promotionalBalanceIqd;
+      const hasPromoAmount = rawPromo != null && String(rawPromo).trim() !== "";
+      if (hasPromoAmount) {
+        registrationBonusIqd = Math.max(0, Math.trunc(Number(rawPromo) || 0));
+      } else if (welcomeOn) {
+        registrationBonusIqd = Math.max(
+          0,
+          Math.trunc(Number(walletConfig.registrationBonusIqd) || 0),
+        );
+      }
+      if (registrationBonusIqd > 0 && !alreadyGranted) {
+        const credit = await applyWalletDelta({
           driverId,
           amountIqd: registrationBonusIqd,
           type: "bonus",
           createdBy: context.auth.uid,
-          note: "Registration bonus",
+          note: "Promotional balance",
+          description: "Non-withdrawable promotional balance for commissions",
           referenceId: `REG-BONUS-${driverId}`,
           idempotencyKey: `REG-BONUS-${driverId}`,
+          lockPromotional: true,
         });
-        if (promotionsRuntime.mod) {
+        if (promotionsRuntime.mod && credit?.duplicate !== true) {
           await promotionsRuntime.mod
             .recordExpense("welcomeCreditIqd", registrationBonusIqd)
             .catch(() => {});
@@ -2209,33 +2246,34 @@ exports.setDriverApprovalStatus = functions.https.onCall(async (data, context) =
         await driverRef.set(
           {
             registrationBonusGrantedAt: admin.firestore.FieldValue.serverTimestamp(),
-            registrationBonusIqd,
-            walletWelcomeLockedIqd: admin.firestore.FieldValue.increment(registrationBonusIqd),
+            ...(credit?.duplicate === true ? {} : { registrationBonusIqd }),
           },
           { merge: true },
         );
 
-        try {
-          const userSnap = await db.collection("users").doc(driverId).get();
-          const token =
-            userSnap.data()?.fcmToken || existingData.fcmToken || null;
-          await sendToToken(
-            token,
-            "Registration bonus",
-            `You received ${registrationBonusIqd} IQD registration bonus`,
-            {
-              type: "driver_registration_bonus",
-              amountIqd: String(registrationBonusIqd),
-              titleAr: "مكافأة التسجيل",
-              bodyAr: `حصلت على ${registrationBonusIqd} د.ع مكافأة تسجيل`,
-            },
-            "default",
-          );
-        } catch (notifyError) {
-          functions.logger.warn("registration bonus notify failed", {
-            driverId,
-            message: notifyError.message,
-          });
+        if (credit?.duplicate !== true) {
+          try {
+            const userSnap = await db.collection("users").doc(driverId).get();
+            const token =
+              userSnap.data()?.fcmToken || existingData.fcmToken || null;
+            await sendToToken(
+              token,
+              "رصيد ترويجي",
+              `أُضيف ${registrationBonusIqd} د.ع إلى رصيدك الترويجي. يُستخدم للعمولة فقط وغير قابل للسحب.`,
+              {
+                type: "driver_registration_bonus",
+                amountIqd: String(registrationBonusIqd),
+                titleAr: "رصيد ترويجي",
+                bodyAr: `أُضيف ${registrationBonusIqd} د.ع إلى رصيدك الترويجي. يُستخدم للعمولة فقط وغير قابل للسحب.`,
+              },
+              "default",
+            );
+          } catch (notifyError) {
+            functions.logger.warn("registration bonus notify failed", {
+              driverId,
+              message: notifyError.message,
+            });
+          }
         }
       }
     } catch (bonusError) {
@@ -3518,7 +3556,116 @@ async function getWalletConfig() {
     enabledMethods: Array.isArray(data.enabledMethods)
       ? data.enabledMethods.map(String)
       : ["superQi", "cash", "bankTransfer"],
+    paymentMethods: readPaymentMethods(data),
   };
+}
+
+function readPaymentMethod(data, id) {
+  const raw =
+    data && data.paymentMethods && typeof data.paymentMethods === "object"
+      ? data.paymentMethods[id]
+      : null;
+  const stored = raw && typeof raw === "object" ? raw : {};
+  const configured = Object.keys(stored).length > 0;
+  const legacyNumber =
+    id === "superQi" ? String((data && data.companySuperQiNumber) || "") : "";
+  const legacyName =
+    id === "superQi"
+      ? String((data && data.companySuperQiName) || "Hello Tuk-Tuk")
+      : "";
+  return {
+    depositEnabled:
+      stored.depositEnabled != null ? stored.depositEnabled === true : id === "superQi",
+    withdrawalEnabled:
+      stored.withdrawalEnabled != null
+        ? stored.withdrawalEnabled === true
+        : id === "superQi" && !configured,
+    accountNumber: String(stored.accountNumber || legacyNumber).trim(),
+    accountName: String(stored.accountName || legacyName).trim(),
+    instructionsAr: String(stored.instructionsAr || "").trim(),
+    instructionsEn: String(stored.instructionsEn || "").trim(),
+    minAmountIqd: Math.max(1000, Math.trunc(Number(stored.minAmountIqd) || 1000)),
+    maxAmountIqd: Math.max(0, Math.trunc(Number(stored.maxAmountIqd) || 0)),
+  };
+}
+
+function readPaymentMethods(data) {
+  return {
+    superQi: readPaymentMethod(data, "superQi"),
+    zainCash: readPaymentMethod(data, "zainCash"),
+  };
+}
+
+function sanitizePaymentMethods(input) {
+  const raw = input && typeof input === "object" ? input : {};
+  function one(id) {
+    const stored = raw[id] && typeof raw[id] === "object" ? raw[id] : {};
+    return {
+      depositEnabled: stored.depositEnabled === true,
+      withdrawalEnabled: stored.withdrawalEnabled === true,
+      accountNumber: String(stored.accountNumber || "").trim(),
+      accountName: String(stored.accountName || "").trim(),
+      instructionsAr: String(stored.instructionsAr || "").trim(),
+      instructionsEn: String(stored.instructionsEn || "").trim(),
+      minAmountIqd: Math.max(1000, Math.trunc(Number(stored.minAmountIqd) || 1000)),
+      maxAmountIqd: Math.max(0, Math.trunc(Number(stored.maxAmountIqd) || 0)),
+    };
+  }
+  return { superQi: one("superQi"), zainCash: one("zainCash") };
+}
+
+function normalizePaymentReference(value) {
+  return String(value || "").trim().toUpperCase().replace(/\s+/g, "");
+}
+
+function withdrawableIqd(balance, locked, reserved) {
+  return Math.max(
+    0,
+    Math.trunc(Number(balance) || 0) -
+      Math.max(0, Math.trunc(Number(locked) || 0)) -
+      Math.max(0, Math.trunc(Number(reserved) || 0)),
+  );
+}
+
+async function notifyFinanceAdmins(title, body, payload) {
+  const db = admin.firestore();
+  for (const role of ["manager", "assistant"]) {
+    const snap = await db.collection("users").where("role", "==", role).limit(20).get();
+    for (const doc of snap.docs) {
+      await sendToToken(doc.data()?.fcmToken, title, body, payload, "default");
+    }
+  }
+}
+
+async function releaseReservedWithdrawal(requestRef) {
+  const db = admin.firestore();
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(requestRef);
+    if (!snap.exists) return;
+    const req = snap.data() || {};
+    if (req.reserveReleased === true) return;
+    const amount = Math.trunc(Number(req.amountIqd) || 0);
+    const driverId = String(req.driverId || "");
+    if (driverId && amount > 0) {
+      const driverRef = db.collection("drivers").doc(driverId);
+      const driverSnap = await tx.get(driverRef);
+      if (driverSnap.exists) {
+        const current = Math.max(
+          0,
+          Math.trunc(Number(driverSnap.data()?.walletWithdrawalReservedIqd) || 0),
+        );
+        tx.set(
+          driverRef,
+          {
+            walletWithdrawalReservedIqd: Math.max(0, current - amount),
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+    }
+    tx.set(requestRef, { reserveReleased: true }, { merge: true });
+  });
 }
 
 async function getLoyaltyConfig() {
@@ -3582,6 +3729,7 @@ async function applyWalletDelta({
   status = "posted",
   idempotencyKey = "",
   lockPromotional = false,
+  preservePromotional = false,
 }) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
@@ -3626,11 +3774,17 @@ async function applyWalletDelta({
       );
     }
     let welcomeLocked = Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0));
-    if (amountIqd < 0) {
+    if (amountIqd < 0 && !preservePromotional) {
       const debit = -amountIqd;
       welcomeLocked = Math.max(0, welcomeLocked - debit);
     } else if (lockPromotional) {
       welcomeLocked += amountIqd;
+    }
+    if (preservePromotional && next < welcomeLocked) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Promotional balance cannot be withdrawn.",
+      );
     }
     const walletStatus = deriveWalletStatus(
       next,
@@ -3715,6 +3869,23 @@ exports.saveWalletConfig = functions.https.onCall(async (data, context) => {
       rechargeInstructionsEn: String(data.rechargeInstructionsEn || "").trim(),
       rechargeInstructionsAr: String(data.rechargeInstructionsAr || "").trim(),
       enabledMethods,
+      ...(data.paymentMethods && typeof data.paymentMethods === "object"
+        ? {
+            paymentMethods: sanitizePaymentMethods(data.paymentMethods),
+            companySuperQiNumber:
+              String(
+                data.paymentMethods.superQi &&
+                  data.paymentMethods.superQi.accountNumber,
+              ).trim() || String(data.companySuperQiNumber || "").trim(),
+            companySuperQiName:
+              String(
+                data.paymentMethods.superQi &&
+                  data.paymentMethods.superQi.accountName,
+              ).trim() ||
+              String(data.companySuperQiName || "Hello Tuk-Tuk").trim() ||
+              "Hello Tuk-Tuk",
+          }
+        : {}),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedBy: context.auth.uid,
     },
@@ -3805,21 +3976,36 @@ exports.submitWalletRechargeRequest = functions.https.onCall(async (data, contex
   const screenshotUrl = String(data.screenshotUrl || "").trim();
   const referenceNumber = String(data.referenceNumber || "").trim();
   const notes = String(data.notes || "").trim();
-  const allowed = new Set(["superQi", "cash", "bankTransfer", "gateway"]);
+  const allowed = new Set(["superQi", "zainCash"]);
+  const config = await getWalletConfig();
+  const methodConfig = config.paymentMethods[method];
 
-  if (!Number.isFinite(amountIqd) || amountIqd < 1000) {
+  if (!allowed.has(method) || !methodConfig || methodConfig.depositEnabled !== true) {
+    throw new functions.https.HttpsError("invalid-argument", "Invalid payment method.");
+  }
+  if (!Number.isFinite(amountIqd) || amountIqd < methodConfig.minAmountIqd) {
     throw new functions.https.HttpsError(
       "invalid-argument",
-      "Minimum recharge is 1000 IQD.",
+      `Minimum recharge is ${methodConfig.minAmountIqd} IQD.`,
     );
   }
-  if (!allowed.has(method)) {
-    throw new functions.https.HttpsError("invalid-argument", "Invalid payment method.");
+  if (methodConfig.maxAmountIqd > 0 && amountIqd > methodConfig.maxAmountIqd) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      `Maximum recharge is ${methodConfig.maxAmountIqd} IQD.`,
+    );
   }
   if (!screenshotUrl) {
     throw new functions.https.HttpsError(
       "invalid-argument",
       "Payment screenshot is required.",
+    );
+  }
+  const normalizedReference = normalizePaymentReference(referenceNumber);
+  if (normalizedReference.length < 4) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Payment reference is required.",
     );
   }
 
@@ -3830,46 +4016,61 @@ exports.submitWalletRechargeRequest = functions.https.onCall(async (data, contex
   }
   const driver = driverDoc.data() || {};
 
-  const ref = await admin.firestore().collection("walletRechargeRequests").add({
-    driverId,
-    driverName: String(driver.name || ""),
-    driverPhone: String(driver.phone || ""),
-    districtId: String(driver.assignedDistrictId || "").trim(),
-    subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
-    method,
-    amountIqd,
-    screenshotUrl,
-    referenceNumber,
-    notes,
-    status: "pending",
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-
-  // Notify managers (best effort).
-  try {
-    const managers = await admin
-      .firestore()
-      .collection("users")
-      .where("role", "==", "manager")
-      .limit(20)
-      .get();
-    for (const doc of managers.docs) {
-      const token = doc.data()?.fcmToken;
-      await sendToToken(
-        token,
-        "Wallet recharge request",
-        `${driver.name || "Driver"} requested ${amountIqd} IQD`,
-        { type: "wallet_recharge_pending", requestId: ref.id },
-        "default",
+  const db = admin.firestore();
+  const asciiReference = normalizedReference.replace(/[^A-Z0-9_-]/g, "").slice(0, 80);
+  const referenceId =
+    asciiReference.length >= 4
+      ? asciiReference
+      : require("crypto").createHash("sha256").update(normalizedReference).digest("hex").slice(0, 32);
+  const referenceRef = db.collection("walletPaymentReferences").doc(referenceId);
+  const requestRef = db.collection("walletRechargeRequests").doc();
+  await db.runTransaction(async (tx) => {
+    const existing = await tx.get(referenceRef);
+    if (existing.exists) {
+      throw new functions.https.HttpsError(
+        "already-exists",
+        "This payment reference was already used.",
       );
     }
+    tx.set(referenceRef, {
+      referenceNumber: normalizedReference,
+      requestId: requestRef.id,
+      driverId,
+      method,
+      amountIqd,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+    tx.set(requestRef, {
+      driverId,
+      driverName: String(driver.name || ""),
+      driverPhone: String(driver.phone || ""),
+      districtId: String(driver.assignedDistrictId || "").trim(),
+      subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
+      method,
+      amountIqd,
+      screenshotUrl,
+      referenceNumber: normalizedReference,
+      notes,
+      status: "pending",
+      seenByAdmin: false,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  });
+
+  try {
+    const methodLabel = method === "zainCash" ? "زين كاش" : "سوبر كي";
+    await notifyFinanceAdmins(
+      "طلب شحن جديد",
+      `${driver.name || "سائق"} طلب شحن ${amountIqd} د.ع عبر ${methodLabel}`,
+      { type: "wallet_recharge_pending", requestId: requestRef.id },
+    );
   } catch (error) {
     functions.logger.warn("wallet recharge manager notify failed", {
       message: error.message,
     });
   }
 
-  return { ok: true, requestId: ref.id };
+  return { ok: true, requestId: requestRef.id };
 });
 
 exports.reviewWalletRechargeRequest = functions.https.onCall(async (data, context) => {
@@ -3955,15 +4156,36 @@ exports.reviewWalletRechargeRequest = functions.https.onCall(async (data, contex
       result.requestedAmountIqd !== result.amountIqd
         ? `SuperQi/manual recharge approved (${requestId}); requested ${result.requestedAmountIqd}, credited ${result.amountIqd}`
         : `SuperQi/manual recharge approved (${requestId})`;
-    await applyWalletDelta({
-      driverId: result.driverId,
-      amountIqd: result.amountIqd,
-      type: "recharge",
-      createdBy: context.auth.uid,
-      note: amountNote,
-      rechargeRequestId: requestId,
-    });
+    try {
+      await applyWalletDelta({
+        driverId: result.driverId,
+        amountIqd: result.amountIqd,
+        type: "recharge",
+        createdBy: context.auth.uid,
+        note: amountNote,
+        rechargeRequestId: requestId,
+        idempotencyKey: `RECHARGE-${requestId}`,
+        lockPromotional: false,
+      });
+    } catch (error) {
+      await requestRef.set(
+        { status: "pending", reviewedBy: "", reviewedAt: null },
+        { merge: true },
+      );
+      throw error;
+    }
   }
+
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: result.approved ? "wallet.recharge_approved" : "wallet.recharge_rejected",
+    entityType: "walletRechargeRequest",
+    entityId: requestId,
+    details: {
+      amountIqd: result.amountIqd,
+      rejectionReason,
+    },
+  });
 
   if (result.driverId) {
     try {
@@ -3973,10 +4195,10 @@ exports.reviewWalletRechargeRequest = functions.https.onCall(async (data, contex
         driverUser.data()?.fcmToken || driverDoc.data()?.fcmToken || null;
       await sendToToken(
         token,
-        result.approved ? "Wallet recharged" : "Recharge rejected",
+        result.approved ? "تمت الموافقة على الشحن" : "تم رفض طلب الشحن",
         result.approved
-          ? `Your wallet was credited ${result.amountIqd} IQD.`
-          : rejectionReason || "Your recharge request was rejected.",
+          ? `تمت إضافة ${result.amountIqd} د.ع إلى محفظتك.`
+          : rejectionReason || "تم رفض طلب شحن المحفظة.",
         {
           type: result.approved ? "wallet_recharge_approved" : "wallet_recharge_rejected",
           requestId,
@@ -4030,9 +4252,11 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
     throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
   }
   const amountIqd = Math.trunc(Number(data.amountIqd));
-  const cardholderName = String(data.cardholderName || "").trim();
-  const cardNumber = String(data.cardNumber || "").replace(/\D/g, "");
+  const method = String(data.method || "").trim();
+  const destinationName = String(data.destinationName || data.cardholderName || "").trim();
+  const destinationAccount = String(data.destinationAccount || "").trim();
   const config = await getWalletConfig();
+  const methodConfig = config.paymentMethods[method];
 
   if (!config.withdrawalsEnabled) {
     throw new functions.https.HttpsError(
@@ -4040,112 +4264,100 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
       "Withdrawals are temporarily disabled.",
     );
   }
-  if (!Number.isFinite(amountIqd) || amountIqd < config.minWithdrawalIqd) {
+  if (!["superQi", "zainCash"].includes(method) || !methodConfig || methodConfig.withdrawalEnabled !== true) {
     throw new functions.https.HttpsError(
       "invalid-argument",
-      `Minimum withdrawal is ${config.minWithdrawalIqd} IQD.`,
+      "Choose an enabled withdrawal method.",
     );
   }
-  if (config.maxWithdrawalIqd > 0 && amountIqd > config.maxWithdrawalIqd) {
+  const minAmount = Math.max(config.minWithdrawalIqd, methodConfig.minAmountIqd);
+  const maxCandidates = [config.maxWithdrawalIqd, methodConfig.maxAmountIqd].filter((n) => n > 0);
+  const maxAmount = maxCandidates.length ? Math.min(...maxCandidates) : 0;
+  if (!Number.isFinite(amountIqd) || amountIqd < minAmount) {
     throw new functions.https.HttpsError(
       "invalid-argument",
-      `Maximum withdrawal is ${config.maxWithdrawalIqd} IQD.`,
+      `Minimum withdrawal is ${minAmount} IQD.`,
     );
   }
-  if (!cardholderName || cardholderName.length < 2) {
+  if (maxAmount > 0 && amountIqd > maxAmount) {
     throw new functions.https.HttpsError(
       "invalid-argument",
-      "Cardholder name is required.",
+      `Maximum withdrawal is ${maxAmount} IQD.`,
     );
   }
-  if (!isValidMastercard(cardNumber)) {
+  if (destinationName.length < 2 || destinationAccount.length < 4) {
     throw new functions.https.HttpsError(
       "invalid-argument",
-      "Enter a valid Mastercard number.",
+      "Account name and account number are required.",
     );
   }
 
   const driverId = context.auth.uid;
   const db = admin.firestore();
-  const driverDoc = await db.collection("drivers").doc(driverId).get();
-  if (!driverDoc.exists) {
-    throw new functions.https.HttpsError("failed-precondition", "Driver profile required.");
-  }
-  const driver = driverDoc.data() || {};
-  const balance = Number(driver.walletBalanceIqd) || 0;
-  const welcomeLocked = Math.max(0, Math.trunc(Number(driver.walletWelcomeLockedIqd) || 0));
-  const withdrawable = Math.max(0, balance - welcomeLocked);
-  if (amountIqd > withdrawable) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      welcomeLocked > 0
-        ? `Only ${withdrawable} IQD can be withdrawn. Welcome credit (${welcomeLocked} IQD) is for commission only.`
-        : "Insufficient wallet balance.",
-    );
-  }
-  if (balance < amountIqd) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Insufficient wallet balance.",
-    );
-  }
-
-  const openSnap = await db
-    .collection("walletWithdrawalRequests")
-    .where("driverId", "==", driverId)
-    .where("status", "in", ["pending", "approved", "processing"])
-    .limit(1)
-    .get();
-  if (!openSnap.empty) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "You already have an open withdrawal request.",
-    );
-  }
-
+  const driverRef = db.collection("drivers").doc(driverId);
   const referenceId = makeWithdrawalReferenceId();
   const requestRef = db.collection("walletWithdrawalRequests").doc();
-  const secretRef = db.collection("walletWithdrawalSecrets").doc(requestRef.id);
-  const batch = db.batch();
-  batch.set(requestRef, {
-    driverId,
-    driverName: String(driver.name || ""),
-    driverPhone: String(driver.phone || ""),
-    districtId: String(driver.assignedDistrictId || "").trim(),
-    subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
-    amountIqd,
-    cardholderName,
-    cardLast4: cardNumber.slice(-4),
-    cardBrand: "mastercard",
-    status: "pending",
-    adminNote: "",
-    rejectionReason: "",
-    referenceId,
-    ledgerEntryId: "",
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-  batch.set(secretRef, {
-    cardNumber,
-    createdAt: admin.firestore.FieldValue.serverTimestamp(),
-  });
-  await batch.commit();
+  let driverName = "";
 
-  try {
-    const managers = await db
-      .collection("users")
-      .where("role", "==", "manager")
-      .limit(20)
-      .get();
-    for (const doc of managers.docs) {
-      await sendToToken(
-        doc.data()?.fcmToken,
-        "Wallet withdrawal request",
-        `${driver.name || "Driver"} requested ${amountIqd} IQD`,
-        { type: "wallet_withdrawal_pending", requestId: requestRef.id },
-        "default",
+  await db.runTransaction(async (tx) => {
+    const driverSnap = await tx.get(driverRef);
+    if (!driverSnap.exists) {
+      throw new functions.https.HttpsError("failed-precondition", "Driver profile required.");
+    }
+    const driver = driverSnap.data() || {};
+    driverName = String(driver.name || "");
+    const available = withdrawableIqd(
+      driver.walletBalanceIqd,
+      driver.walletWelcomeLockedIqd,
+      driver.walletWithdrawalReservedIqd,
+    );
+    if (amountIqd > available) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Amount is above the withdrawable balance.",
       );
     }
+    const reserved = Math.max(0, Math.trunc(Number(driver.walletWithdrawalReservedIqd) || 0));
+    tx.set(
+      driverRef,
+      {
+        walletWithdrawalReservedIqd: reserved + amountIqd,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    tx.set(requestRef, {
+      driverId,
+      driverName,
+      driverPhone: String(driver.phone || ""),
+      districtId: String(driver.assignedDistrictId || "").trim(),
+      subDistrictId: String(driver.assignedSubDistrictId || "").trim(),
+      amountIqd,
+      method,
+      destinationName,
+      destinationAccount,
+      cardholderName: destinationName,
+      cardLast4: "",
+      cardBrand: method,
+      status: "pending",
+      reserveReleased: false,
+      seenByAdmin: false,
+      adminNote: "",
+      rejectionReason: "",
+      referenceId,
+      ledgerEntryId: "",
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  });
+
+  try {
+    const methodLabel = method === "zainCash" ? "زين كاش" : "سوبر كي";
+    await notifyFinanceAdmins(
+      "طلب سحب جديد",
+      `${driverName || "سائق"} طلب سحب ${amountIqd} د.ع عبر ${methodLabel}`,
+      { type: "wallet_withdrawal_pending", requestId: requestRef.id },
+    );
   } catch (error) {
     functions.logger.warn("wallet withdrawal manager notify failed", {
       message: error.message,
@@ -4165,7 +4377,7 @@ exports.cancelWalletWithdrawalRequest = functions.https.onCall(async (data, cont
   }
   const db = admin.firestore();
   const ref = db.collection("walletWithdrawalRequests").doc(requestId);
-  await db.runTransaction(async (tx) => {
+  const cancelled = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) {
       throw new functions.https.HttpsError("not-found", "Request not found.");
@@ -4184,7 +4396,9 @@ exports.cancelWalletWithdrawalRequest = functions.https.onCall(async (data, cont
       status: "cancelled",
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     });
+    return true;
   });
+  if (cancelled) await releaseReservedWithdrawal(ref);
   await deleteWithdrawalSecret(requestId);
   return { ok: true };
 });
@@ -4257,6 +4471,7 @@ exports.reviewWalletWithdrawalRequest = functions.https.onCall(async (data, cont
   });
 
   if (!result.approved) {
+    await releaseReservedWithdrawal(ref);
     await deleteWithdrawalSecret(requestId);
   }
 
@@ -4281,10 +4496,10 @@ exports.reviewWalletWithdrawalRequest = functions.https.onCall(async (data, cont
         driverUser.data()?.fcmToken || driverDoc.data()?.fcmToken || null;
       await sendToToken(
         token,
-        result.approved ? "Withdrawal approved" : "Withdrawal rejected",
+        result.approved ? "تمت الموافقة على السحب" : "تم رفض طلب السحب",
         result.approved
-          ? `Your withdrawal of ${result.amountIqd} IQD was approved.`
-          : rejectionReason || "Your withdrawal request was rejected.",
+          ? `تمت الموافقة على سحب ${result.amountIqd} د.ع. سيتم التحويل بعد التأكيد.`
+          : rejectionReason || "تم رفض طلب السحب وأُعيد المبلغ إلى رصيدك القابل للسحب.",
         {
           type: result.approved
             ? "wallet_withdrawal_approved"
@@ -4383,10 +4598,8 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     );
   }
   if (req.ledgerEntryId) {
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      "Withdrawal already completed.",
-    );
+    await releaseReservedWithdrawal(ref);
+    return { ok: true, alreadyCompleted: true, ledgerEntryId: req.ledgerEntryId };
   }
 
   const driverId = String(req.driverId || "");
@@ -4402,10 +4615,12 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     type: "withdrawal",
     createdBy: context.auth.uid,
     note: `Withdrawal ${referenceId}`,
-    description: `Mastercard withdrawal ${referenceId}`,
+    description: `Withdrawal ${referenceId}`,
     withdrawalRequestId: requestId,
     referenceId,
     status: "posted",
+    idempotencyKey: `WITHDRAW-${requestId}`,
+    preservePromotional: true,
   });
 
   await ref.update({
@@ -4417,6 +4632,7 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
     completedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+  await releaseReservedWithdrawal(ref);
   await deleteWithdrawalSecret(requestId);
 
   await writeAdminAuditLog({
@@ -4439,8 +4655,8 @@ exports.completeWalletWithdrawalRequest = functions.https.onCall(async (data, co
       driverUser.data()?.fcmToken || driverDoc.data()?.fcmToken || null;
     await sendToToken(
       token,
-      "Withdrawal completed",
-      `${amountIqd} IQD was sent to your Mastercard.`,
+      "اكتمل السحب",
+      `تم تحويل ${amountIqd} د.ع وخصمه من رصيدك القابل للسحب.`,
       { type: "wallet_withdrawal_completed", requestId },
       "default",
     );
@@ -4564,6 +4780,7 @@ async function cascadeServiceAreaStatus({
   const db = admin.firestore();
   const stamp = {
     status,
+    customerVisible: status === "active",
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedBy: actorUid,
     ...(deletedAt
@@ -4649,6 +4866,7 @@ exports.setServiceAreaStatus = functions.https.onCall(async (data, context) => {
     await admin.firestore().collection(serviceAreaCollections[kind]).doc(id).set(
       {
         status,
+        customerVisible: status === "active",
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedBy: context.auth.uid,
       },
@@ -4677,100 +4895,158 @@ exports.deleteServiceArea = functions.https.onCall(async (data, context) => {
   return { ok: true };
 });
 
+function normAreaName(value) {
+  return String(value || "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[ً-ْ]/g, "")
+    .replace(/محافظة|قضاء|ناحية/g, "")
+    .replace(/\s+/g, "")
+    .replace(/^ال/, "");
+}
+
 exports.seedServiceAreas = functions.https.onCall(async (data, context) => {
   await assertAdminPermissionAny(context, ["serviceAreas", "pricing"]);
+  const catalog = require("./iraq_admin.json");
   const db = admin.firestore();
-  const batch = db.batch();
+  const actor = context.auth.uid;
+  const stamp = () => ({
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedBy: actor,
+  });
+  let created = 0;
+
+  async function loadIndex(collection, parentField) {
+    const snap = await db.collection(collection).get();
+    const ids = new Set();
+    const byParentName = new Map();
+    for (const doc of snap.docs) {
+      ids.add(doc.id);
+      const parent = String((doc.data() || {})[parentField] || "");
+      const key = `${parent}|${normAreaName((doc.data() || {}).nameAr)}`;
+      if (!byParentName.has(key)) byParentName.set(key, doc.id);
+    }
+    return { ids, byParentName };
+  }
+
+  function resolveId(index, preferredId, parentId, nameAr) {
+    if (index.ids.has(preferredId)) return preferredId;
+    const existing = index.byParentName.get(`${parentId}|${normAreaName(nameAr)}`);
+    return existing || preferredId;
+  }
+
+  async function ensure(collection, id, payload, index, parentId, nameAr) {
+    const resolved = resolveId(index, id, parentId, nameAr);
+    if (index.ids.has(resolved)) return resolved;
+    await db.collection(collection).doc(resolved).set({ ...payload, ...stamp() });
+    index.ids.add(resolved);
+    index.byParentName.set(`${parentId}|${normAreaName(nameAr)}`, resolved);
+    created += 1;
+    return resolved;
+  }
+
   const countryRef = db.collection("serviceCountries").doc("iq");
-  batch.set(
-    countryRef,
-    {
+  const countrySnap = await countryRef.get();
+  if (!countrySnap.exists) {
+    await countryRef.set({
       nameEn: "Iraq",
       nameAr: "العراق",
       code: "IQ",
       currency: "IQD",
       status: "active",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedBy: context.auth.uid,
-    },
-    { merge: true },
-  );
-  const provinceRef = db.collection("serviceProvinces").doc("babil");
-  batch.set(
-    provinceRef,
-    {
-      countryId: "iq",
-      nameEn: "Babil Province",
-      nameAr: "محافظة بابل",
-      customerVisible: true,
-      status: "active",
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedBy: context.auth.uid,
-    },
-    { merge: true },
-  );
-
-  const districts = [
-    { id: "hilla", nameEn: "Al-Hillah District", nameAr: "قضاء الحلة", customerVisible: false },
-    { id: "mahawil", nameEn: "Al-Mahawil District", nameAr: "قضاء المحاويل", customerVisible: false },
-    { id: "musayab", nameEn: "Al-Musayab District", nameAr: "قضاء المسيب", customerVisible: false },
-    { id: "hashimiya", nameEn: "Al-Hashimiya District", nameAr: "قضاء الهاشمية", customerVisible: true },
-  ];
-  for (const d of districts) {
-    batch.set(
-      db.collection("serviceDistricts").doc(d.id),
-      {
-        provinceId: "babil",
-        countryId: "iq",
-        nameEn: d.nameEn,
-        nameAr: d.nameAr,
-        customerVisible: d.customerVisible,
-        status: "active",
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedBy: context.auth.uid,
-      },
-      { merge: true },
-    );
+      ...stamp(),
+    });
+    created += 1;
   }
 
-  const subs = [
-    { id: "hilla_center", districtId: "hilla", nameEn: "Hilla Center", nameAr: "ناحية مركز الحلة", lat: 32.4637, lng: 44.4197, r: 22 },
-    { id: "jameaa", districtId: "hilla", nameEn: "Al-Jamiyah", nameAr: "ناحية الجامعة", lat: 32.461, lng: 44.415, r: 22 },
-    { id: "qadisiyah", districtId: "hilla", nameEn: "Al-Qadisiyah", nameAr: "حي القادسية", lat: 32.471, lng: 44.425, r: 22 },
-    { id: "mahawil_center", districtId: "mahawil", nameEn: "Mahawil Center", nameAr: "ناحية مركز المحاويل", lat: 32.655, lng: 44.385, r: 22 },
-    { id: "musayab_center", districtId: "musayab", nameEn: "Musayab Center", nameAr: "ناحية مركز المسيب", lat: 32.778, lng: 44.29, r: 22 },
-    { id: "hashimiya_center", districtId: "hashimiya", nameEn: "Hashimiya Center", nameAr: "ناحية مركز الهاشمية", lat: 32.374, lng: 44.665, r: 22 },
-    { id: "qasim", districtId: "hashimiya", nameEn: "Al-Qasim", nameAr: "ناحية القاسم", lat: 32.3014, lng: 44.6892, r: 25 },
-    { id: "madhatiyah", districtId: "hashimiya", nameEn: "Al-Madhatiyah", nameAr: "ناحية المدحتية", lat: 32.3964, lng: 44.6536, r: 25 },
-    { id: "shumali", districtId: "hashimiya", nameEn: "Al-Shumali", nameAr: "ناحية الشوملي", lat: 32.328, lng: 44.918, r: 28 },
-    { id: "taleaa", districtId: "hashimiya", nameEn: "Al-Taleaa", nameAr: "ناحية الطليعة", lat: 32.35, lng: 44.78, r: 25 },
-  ];
-  for (const s of subs) {
-    batch.set(
-      db.collection("serviceSubDistricts").doc(s.id),
+  const provinces = await loadIndex("serviceProvinces", "countryId");
+  const districts = await loadIndex("serviceDistricts", "provinceId");
+  const subs = await loadIndex("serviceSubDistricts", "districtId");
+  const provinceIdByOfficial = new Map();
+
+  for (const province of catalog.governorates) {
+    const provinceId = await ensure(
+      "serviceProvinces",
+      province.id,
       {
-        districtId: s.districtId,
-        provinceId: "babil",
         countryId: "iq",
-        nameEn: s.nameEn,
-        nameAr: s.nameAr,
-        latitude: s.lat,
-        longitude: s.lng,
-        searchRadiusKm: s.r,
-        status: "active",
+        nameEn: province.nameEn,
+        nameAr: province.nameAr,
+        customerVisible: false,
+        status: "inactive",
+        latitude: province.lat,
+        longitude: province.lng,
+        officialId: province.officialId,
+      },
+      provinces,
+      "iq",
+      province.nameAr,
+    );
+    provinceIdByOfficial.set(province.id, provinceId);
+  }
+
+  const districtIdByOfficial = new Map();
+  for (const district of catalog.districts) {
+    const provinceId = provinceIdByOfficial.get(district.provinceId) || district.provinceId;
+    const districtId = await ensure(
+      "serviceDistricts",
+      district.id,
+      {
+        provinceId,
+        countryId: "iq",
+        nameEn: district.nameEn,
+        nameAr: district.nameAr,
+        customerVisible: false,
+        status: "inactive",
+        latitude: district.lat,
+        longitude: district.lng,
+        officialId: district.officialId,
+      },
+      districts,
+      provinceId,
+      district.nameAr,
+    );
+    districtIdByOfficial.set(district.id, districtId);
+  }
+
+  for (const sub of catalog.subdistricts) {
+    const districtId = districtIdByOfficial.get(sub.districtId) || sub.districtId;
+    const district = catalog.districts.find((item) => item.id === sub.districtId);
+    const provinceId = district
+      ? provinceIdByOfficial.get(district.provinceId) || district.provinceId
+      : "";
+    await ensure(
+      "serviceSubDistricts",
+      sub.id,
+      {
+        districtId,
+        provinceId,
+        countryId: "iq",
+        nameEn: sub.nameEn,
+        nameAr: sub.nameAr,
+        latitude: sub.lat,
+        longitude: sub.lng,
+        searchRadiusKm: 18,
+        status: "inactive",
         services: ["ride"],
         useGlobalCommission: true,
-        pricing: { useGlobalPricing: true },
-        operatingHours: { alwaysOpen: true },
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedBy: context.auth.uid,
+        customerVisible: false,
+        officialId: sub.officialId,
       },
-      { merge: true },
+      subs,
+      districtId,
+      sub.nameAr,
     );
   }
 
-  await batch.commit();
-  return { ok: true, districts: districts.length, subDistricts: subs.length };
+  return {
+    ok: true,
+    created,
+    governorates: catalog.governorates.length,
+    districts: catalog.districts.length,
+    subdistricts: catalog.subdistricts.length,
+  };
 });
 
 // --- Ride lifecycle (server-authoritative) ---
@@ -4779,6 +5055,8 @@ const ridesRuntime = createRidesModule({
   admin,
   functions,
   assertAdminPermissionAny,
+  sendToToken,
+  promotionsRuntime,
 });
 exports.createRide = ridesRuntime.createRide;
 exports.acceptRide = ridesRuntime.acceptRide;

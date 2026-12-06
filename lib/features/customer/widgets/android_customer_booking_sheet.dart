@@ -313,7 +313,7 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
         ServiceAreaCatalog.instance.provinceIdForDistrict(districtId);
     if (owning != null && owning.isNotEmpty) return owning;
     final provinces = ServiceAreaCatalog.instance.customerProvinces;
-    return provinces.isNotEmpty ? provinces.first.id : 'babil';
+    return provinces.isNotEmpty ? provinces.first.id : '';
   }
 
   @override
@@ -348,18 +348,15 @@ class _AndroidRegionFieldsState extends State<_AndroidRegionFields> {
   List<BabilDistrict> _districtOptions() {
     final effectiveDistrictId =
         _effectiveDistrictId(widget.districtId, widget.subDistrictId);
-    var options =
+    final options =
         ServiceAreaCatalog.instance.customerDistrictsForProvince(_provinceId);
-    if (options.isEmpty) {
-      options = BabilRegions.customerDistricts;
+    if (effectiveDistrictId.isEmpty ||
+        options.any((district) => district.id == effectiveDistrictId)) {
+      return options;
     }
-    if (!options.any((district) => district.id == effectiveDistrictId)) {
-      options = [
-        BabilRegions.districtById(effectiveDistrictId),
-        ...options.where((district) => district.id != effectiveDistrictId),
-      ];
-    }
-    return options;
+    final known = BabilRegions.districtById(effectiveDistrictId);
+    if (known.id.isEmpty) return options;
+    return [known, ...options];
   }
 
   @override
