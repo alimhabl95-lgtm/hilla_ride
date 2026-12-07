@@ -135,6 +135,25 @@ class StorageService {
     );
   }
 
+  /// Tuk-tuk photo. The driver uploads their own file. An admin can upload
+  /// for a driver they are correcting. This is never the identity document.
+  Future<String> uploadVehiclePhoto({
+    required String driverId,
+    required Uint8List bytes,
+  }) async {
+    final currentUid = _auth.currentUser?.uid;
+    if (currentUid != null && currentUid == driverId) {
+      return uploadDriverDocument(
+        uid: driverId,
+        bytes: bytes,
+        fileName: 'vehicle_photo.jpg',
+      );
+    }
+    final ref = _driverPhotoRef(driverId: driverId, fileName: 'vehicle_photo.jpg');
+    await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
+    return ref.getDownloadURL();
+  }
+
   Future<String> uploadDriverDocument({
     required String uid,
     required Uint8List bytes,

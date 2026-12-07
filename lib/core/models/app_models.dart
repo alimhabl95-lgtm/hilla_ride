@@ -238,6 +238,8 @@ class DriverProfile {
     required this.approvalStatus,
     required this.isOnline,
     this.vehicleColor = '',
+    this.vehicleColorNote = '',
+    this.vehiclePhotoUrl = '',
     this.rating = 5.0,
     this.ratingCount = 0,
     this.latitude,
@@ -290,6 +292,8 @@ class DriverProfile {
   final String vehicleType;
   final String vehiclePlate;
   final String vehicleColor;
+  final String vehicleColorNote;
+  final String vehiclePhotoUrl;
   final String licenseNumber;
   final DriverApprovalStatus approvalStatus;
   final bool isOnline;
@@ -369,6 +373,8 @@ class DriverProfile {
       vehicleType: data['vehicleType'] as String? ?? '',
       vehiclePlate: data['vehiclePlate'] as String? ?? '',
       vehicleColor: data['vehicleColor'] as String? ?? '',
+      vehicleColorNote: data['vehicleColorNote'] as String? ?? '',
+      vehiclePhotoUrl: data['vehiclePhotoUrl'] as String? ?? '',
       licenseNumber: data['licenseNumber'] as String? ?? '',
       approvalStatus: DriverApprovalStatusX.fromString(
         data['approvalStatus'] as String?,
@@ -454,6 +460,8 @@ class DriverProfile {
       'vehicleType': vehicleType,
       'vehiclePlate': vehiclePlate,
       'vehicleColor': vehicleColor,
+      if (vehicleColorNote.isNotEmpty) 'vehicleColorNote': vehicleColorNote,
+      if (vehiclePhotoUrl.isNotEmpty) 'vehiclePhotoUrl': vehiclePhotoUrl,
       'licenseNumber': licenseNumber,
       'approvalStatus': approvalStatus.value,
       'isOnline': isOnline,

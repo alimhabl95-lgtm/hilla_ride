@@ -16,6 +16,7 @@ enum AdminMainNav {
   serviceAreas,
   notifications,
   announcements,
+  competitions,
   reports,
   support,
   settings,
@@ -33,6 +34,7 @@ extension AdminMainNavX on AdminMainNav {
         return 'people';
       case AdminMainNav.rewards:
       case AdminMainNav.announcements:
+      case AdminMainNav.competitions:
         return 'rewards';
       case AdminMainNav.finance:
       case AdminMainNav.financialRequests:
@@ -88,6 +90,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'إشعارات الدفع' : 'Push notifications';
       case AdminMainNav.announcements:
         return isAr ? 'إدارة الإعلانات' : 'Announcements';
+      case AdminMainNav.competitions:
+        return isAr ? 'المسابقات' : 'Competitions';
       case AdminMainNav.reports:
         return isAr ? 'التقارير المالية' : 'Financial reports';
       case AdminMainNav.support:
@@ -123,6 +127,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.notifications_active_outlined;
       case AdminMainNav.announcements:
         return Icons.campaign_outlined;
+      case AdminMainNav.competitions:
+        return Icons.emoji_events_outlined;
       case AdminMainNav.reports:
         return Icons.insights_outlined;
       case AdminMainNav.support:
@@ -155,6 +161,10 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.notifications:
         return can(AdminPermissions.notifications);
       case AdminMainNav.announcements:
+        return can(AdminPermissions.notifications) ||
+            can(AdminPermissions.rewards) ||
+            can(AdminPermissions.appSettings);
+      case AdminMainNav.competitions:
         return can(AdminPermissions.notifications) ||
             can(AdminPermissions.rewards) ||
             can(AdminPermissions.appSettings);

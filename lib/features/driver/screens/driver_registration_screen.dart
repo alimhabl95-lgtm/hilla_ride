@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
+import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -31,6 +32,8 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
   final _ageController = TextEditingController();
   PickedImage? _idPhoto;
   PickedImage? _profilePhoto;
+  PickedImage? _vehiclePhoto;
+  String _colorKey = '';
   var _acceptedTerms = false;
   var _isSaving = false;
   String? _errorMessage;
@@ -60,13 +63,19 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
     );
   }
 
-  Future<void> _pickPhoto({required bool isIdPhoto, required ImageSource source}) async {
+  Future<void> _pickPhoto({
+    required bool isIdPhoto,
+    required ImageSource source,
+    bool isVehiclePhoto = false,
+  }) async {
     final l10n = AppLocalizations.of(context)!;
     try {
       final image = await pickImageFile(context, source);
       if (image == null || !mounted) return;
       setState(() {
-        if (isIdPhoto) {
+        if (isVehiclePhoto) {
+          _vehiclePhoto = image;
+        } else if (isIdPhoto) {
           _idPhoto = image;
         } else {
           _profilePhoto = image;
@@ -99,7 +108,8 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
       setState(() => _errorMessage = l10n.vehiclePlateRequired);
       return;
     }
-    if (_colorController.text.trim().isEmpty) {
+    if (_colorKey.isEmpty ||
+        (_colorKey == 'other' && _colorController.text.trim().isEmpty)) {
       setState(() => _errorMessage = l10n.vehicleColorRequired);
       return;
     }
@@ -130,6 +140,7 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
     try {
       await user.reload();
       await user.getIdToken(true);
+      if (!mounted) return;
 
       final storage = context.read<AppState>().storageService;
       final idPhotoUrl = await storage.uploadDriverDocument(
@@ -142,6 +153,14 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
         bytes: _profilePhoto!.bytes,
         fileName: 'profile_photo.jpg',
       );
+      var vehiclePhotoUrl = '';
+      if (_vehiclePhoto != null) {
+        vehiclePhotoUrl = await storage.uploadDriverDocument(
+          uid: user.uid,
+          bytes: _vehiclePhoto!.bytes,
+          fileName: 'vehicle_photo.jpg',
+        );
+      }
 
       await auth.saveUserProfile(
         role: UserRole.driver,
@@ -157,7 +176,10 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
             name: name,
             vehicleType: 'Tuk-Tuk',
             vehiclePlate: _plateController.text.trim(),
-            vehicleColor: _colorController.text.trim(),
+            vehicleColor: _colorKey,
+            vehicleColorNote:
+                _colorKey == 'other' ? _colorController.text.trim() : '',
+            vehiclePhotoUrl: vehiclePhotoUrl,
             idPhotoUrl: idPhotoUrl,
             profilePhotoUrl: profilePhotoUrl,
             requestedDistrictId: requestedDistrictId,
@@ -234,9 +256,11 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
               decoration: InputDecoration(labelText: l10n.vehiclePlateOptional),
             ),
             const SizedBox(height: 12),
-            TextField(
-              controller: _colorController,
-              decoration: InputDecoration(labelText: l10n.vehicleColor),
+            TukTukColorDropdown(
+              colorKey: _colorKey,
+              otherController: _colorController,
+              isAr: l10n.localeName.startsWith('ar'),
+              onColorKey: (value) => setState(() => _colorKey = value),
             ),
             const SizedBox(height: 12),
             ListenableBuilder(
@@ -345,6 +369,23 @@ class _DriverRegistrationScreenState extends State<DriverRegistrationScreen> {
               image: _profilePhoto,
               onPickGallery: () => _pickPhoto(isIdPhoto: false, source: ImageSource.gallery),
               onPickCamera: () => _pickPhoto(isIdPhoto: false, source: ImageSource.camera),
+            ),
+            const SizedBox(height: 12),
+            PhotoUploadTile(
+              label: l10n.localeName.startsWith('ar')
+                  ? 'صورة التكتك (اختياري)'
+                  : 'Tuk-tuk photo (optional)',
+              image: _vehiclePhoto,
+              onPickGallery: () => _pickPhoto(
+                isIdPhoto: false,
+                isVehiclePhoto: true,
+                source: ImageSource.gallery,
+              ),
+              onPickCamera: () => _pickPhoto(
+                isIdPhoto: false,
+                isVehiclePhoto: true,
+                source: ImageSource.camera,
+              ),
             ),
             const SizedBox(height: 16),
             Card(

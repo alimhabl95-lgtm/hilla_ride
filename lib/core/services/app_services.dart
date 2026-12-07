@@ -547,6 +547,8 @@ class DriverService {
     required String vehicleType,
     String vehiclePlate = '',
     String vehicleColor = '',
+    String vehicleColorNote = '',
+    String vehiclePhotoUrl = '',
     String licenseNumber = '',
     required String idPhotoUrl,
     required String profilePhotoUrl,
@@ -559,6 +561,8 @@ class DriverService {
       'vehicleType': vehicleType,
       'vehiclePlate': vehiclePlate,
       'vehicleColor': vehicleColor,
+      if (vehicleColorNote.isNotEmpty) 'vehicleColorNote': vehicleColorNote,
+      if (vehiclePhotoUrl.isNotEmpty) 'vehiclePhotoUrl': vehiclePhotoUrl,
       'licenseNumber': licenseNumber,
       'idPhotoUrl': idPhotoUrl,
       'profilePhotoUrl': profilePhotoUrl,
@@ -591,6 +595,26 @@ class DriverService {
 
     await _firestore.collection('users').doc(uid).set(
       {'name': name.trim()},
+      SetOptions(merge: true),
+    );
+  }
+
+  /// Colour, plate, and tuk-tuk photo. Does not change wallet or approval.
+  Future<void> updateVehicleDetails({
+    required String uid,
+    required String vehicleColor,
+    String vehicleColorNote = '',
+    String? vehiclePlate,
+    String? vehiclePhotoUrl,
+  }) async {
+    await _firestore.collection('drivers').doc(uid).set(
+      {
+        'vehicleColor': vehicleColor.trim(),
+        'vehicleColorNote': vehicleColorNote.trim(),
+        if (vehiclePlate != null) 'vehiclePlate': vehiclePlate.trim(),
+        if (vehiclePhotoUrl != null && vehiclePhotoUrl.isNotEmpty)
+          'vehiclePhotoUrl': vehiclePhotoUrl,
+      },
       SetOptions(merge: true),
     );
   }

@@ -30,6 +30,7 @@ enum WalletLedgerType {
   penalty,
   reward,
   withdrawal,
+  competitionReward,
 }
 
 enum WalletLedgerStatus {
@@ -73,6 +74,9 @@ extension WalletLedgerTypeX on WalletLedgerType {
   String get value => name;
 
   static WalletLedgerType fromString(String? raw) {
+    if (raw == 'competition_reward' || raw == 'competitionReward') {
+      return WalletLedgerType.competitionReward;
+    }
     return WalletLedgerType.values.firstWhere(
       (e) => e.name == raw,
       orElse: () => WalletLedgerType.adjustment,

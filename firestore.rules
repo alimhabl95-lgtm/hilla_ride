@@ -673,6 +673,42 @@ service cloud.firestore {
 
     }
 
+    match /competitions/{competitionId} {
+      allow read: if hasPermission('rewards')
+        || hasPermission('notifications')
+        || hasPermission('appSettings')
+        || (
+          signedIn()
+          && (
+            (resource.data.audienceKey == 'customer_visible' && userDoc().role == 'customer')
+            || (resource.data.audienceKey == 'driver_visible' && userDoc().role == 'driver')
+          )
+        );
+      allow write: if false;
+
+      match /entries/{entryId} {
+        allow get: if hasPermission('rewards')
+          || hasPermission('notifications')
+          || hasPermission('appSettings')
+          || (signedIn() && request.auth.uid == entryId);
+        allow list: if hasPermission('rewards')
+          || hasPermission('notifications')
+          || hasPermission('appSettings');
+        allow write: if false;
+
+        match /rides/{rideId} {
+          allow read: if hasPermission('rewards')
+            || hasPermission('notifications')
+            || hasPermission('appSettings');
+          allow write: if false;
+        }
+      }
+    }
+
+    match /competitionRideCredits/{creditId} {
+      allow read, write: if false;
+    }
+
     match /announcements/{announcementId} {
 
       allow read: if signedIn() && (

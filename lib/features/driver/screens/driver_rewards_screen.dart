@@ -3,6 +3,8 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/reward_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/features/shared/widgets/competition_offers_section.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -25,6 +27,21 @@ class DriverRewardsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          ListenableBuilder(
+            listenable: ServiceAreaCatalog.instance,
+            builder: (context, _) {
+              final catalog = ServiceAreaCatalog.instance;
+              return CompetitionOffersSection(
+                audience: 'driver',
+                userId: driver.uid,
+                provinceId:
+                    catalog.provinceIdForDistrict(driver.assignedDistrictId) ?? '',
+                districtId: driver.assignedDistrictId,
+                subDistrictId: driver.assignedSubDistrictId,
+              );
+            },
+          ),
+          const SizedBox(height: 16),
           Text(
             isAr ? 'الحملات النشطة' : 'Active campaigns',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(

@@ -3,7 +3,9 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_customers_panel.dart';
+import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_district_panel.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:hilla_ride/features/shared/widgets/ride_earnings_summary.dart';
 import 'package:intl/intl.dart';
@@ -101,8 +103,37 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                   Text(
                                     '${driver.vehiclePlate.isEmpty ? '—' : driver.vehiclePlate} • '
                                     '${driver.vehicleType.isEmpty ? '—' : driver.vehicleType} • '
-                                    '${driver.vehicleColor.isEmpty ? '—' : driver.vehicleColor}',
+                                    '${driver.vehicleColor.isEmpty ? '—' : TukTukColors.label(stored: driver.vehicleColor, note: driver.vehicleColorNote, isAr: l10n.localeName.startsWith('ar'))}',
                                   ),
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: () => showDriverVehicleEditor(
+                                      context,
+                                      driverId: driver.uid,
+                                      vehicleColor: driver.vehicleColor,
+                                      vehicleColorNote: driver.vehicleColorNote,
+                                      vehiclePlate: driver.vehiclePlate,
+                                      allowPlateEdit: true,
+                                    ),
+                                    icon: const Icon(Icons.edit_outlined),
+                                    label: Text(
+                                      l10n.localeName.startsWith('ar')
+                                          ? 'تصحيح معلومات التكتك'
+                                          : 'Correct tuk-tuk details',
+                                    ),
+                                  ),
+                                  if (driver.vehiclePhotoUrl.isNotEmpty) ...[
+                                    const SizedBox(height: 8),
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Image.network(
+                                        driver.vehiclePhotoUrl,
+                                        height: 120,
+                                        width: double.infinity,
+                                        fit: BoxFit.cover,
+                                      ),
+                                    ),
+                                  ],
                                   const SizedBox(height: 12),
                                   Text(
                                     '${l10n.monthlyRidesCount}: ${driver.monthlyRideCount}',

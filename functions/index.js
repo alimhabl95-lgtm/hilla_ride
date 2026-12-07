@@ -2616,7 +2616,7 @@ exports.uploadDriverApplicationPhoto = functions.https.onCall(async (data, conte
   const fileName = String(payload.fileName || "").trim();
   const base64 = String(payload.base64 || "").trim();
 
-  if (!["id_photo.jpg", "profile_photo.jpg"].includes(fileName)) {
+  if (!["id_photo.jpg", "profile_photo.jpg", "vehicle_photo.jpg"].includes(fileName)) {
     throw new functions.https.HttpsError("invalid-argument", "Invalid photo file name.");
   }
   if (!base64) {
@@ -2681,6 +2681,8 @@ exports.submitDriverRegistration = functions.https.onCall(async (data, context) 
   const vehicleType = String(payload.vehicleType || "Tuk-Tuk").trim() || "Tuk-Tuk";
   const vehiclePlate = String(payload.vehiclePlate || "").trim();
   const vehicleColor = String(payload.vehicleColor || "").trim();
+  const vehicleColorNote = String(payload.vehicleColorNote || "").trim();
+  const vehiclePhotoUrl = String(payload.vehiclePhotoUrl || "").trim();
   const licenseNumber = String(payload.licenseNumber || "").trim();
   const idPhotoUrl = String(payload.idPhotoUrl || "").trim();
   const profilePhotoUrl = String(payload.profilePhotoUrl || "").trim();
@@ -2728,6 +2730,8 @@ exports.submitDriverRegistration = functions.https.onCall(async (data, context) 
       vehicleType,
       vehiclePlate,
       vehicleColor,
+      ...(vehicleColorNote ? { vehicleColorNote } : {}),
+      ...(vehiclePhotoUrl ? { vehiclePhotoUrl } : {}),
       licenseNumber,
       profilePhotoUrl,
       requestedDistrictId,
@@ -5194,6 +5198,22 @@ exports.assignNearestDriver = ridesRuntime.assignNearestDriver;
 exports.onRideDispatchSync = ridesRuntime.onRideDispatchSync;
 exports.submitDriverRating = ridesRuntime.submitDriverRating;
 exports.applyPendingRideEarnings = ridesRuntime.applyPendingRideEarnings;
+
+const { createCompetitionsModule } = require("./competitions");
+const competitionsRuntime = createCompetitionsModule({
+  admin,
+  functions,
+  assertAdminPermissionAny,
+  sendToToken,
+  applyWalletDelta,
+});
+exports.onCompetitionRideCredit = competitionsRuntime.onCompetitionRideCredit;
+exports.closeEndedCompetitions = competitionsRuntime.closeEndedCompetitions;
+exports.saveCompetition = competitionsRuntime.saveCompetition;
+exports.closeCompetitionNow = competitionsRuntime.closeCompetitionNow;
+exports.approveCompetitionWinners = competitionsRuntime.approveCompetitionWinners;
+exports.rejectCompetitionWinner = competitionsRuntime.rejectCompetitionWinner;
+exports.recordCompetitionPayment = competitionsRuntime.recordCompetitionPayment;
 
 // --- Driver Rewards & Incentives ---
 const { createRewardsModule } = require("./rewards");

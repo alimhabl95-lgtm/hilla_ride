@@ -7,6 +7,8 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/widgets/arabic_text_field.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/auth/widgets/password_text_field.dart';
+import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
 import 'package:hilla_ride/features/shared/widgets/photo_upload_tile.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:image_picker/image_picker.dart';
@@ -380,6 +382,22 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
           onPressed: _saveDriverPhoto,
           isLoading: _saving,
         ),
+        const SizedBox(height: 12),
+        AppSecondaryButton(
+          label: (driver?.vehicleColor.trim().isEmpty ?? true)
+              ? (isAr ? 'أضف لون التكتك' : 'Add tuk-tuk colour')
+              : (isAr ? 'تعديل لون التكتك وصورته' : 'Update tuk-tuk colour and photo'),
+          icon: Icons.palette_outlined,
+          onPressed: driver == null
+              ? null
+              : () => showDriverVehicleEditor(
+                    context,
+                    driverId: driver.uid,
+                    vehicleColor: driver.vehicleColor,
+                    vehicleColorNote: driver.vehicleColorNote,
+                    vehiclePlate: driver.vehiclePlate,
+                  ),
+        ),
         const SizedBox(height: 24),
         AppCard(
           child: Column(
@@ -403,7 +421,14 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               lockedRow(l10n.phoneHint, user.phone),
               if (driver != null) ...[
                 lockedRow(l10n.vehicleType, driver.vehicleType),
-                lockedRow(l10n.vehicleColor, driver.vehicleColor),
+                lockedRow(
+                  l10n.vehicleColor,
+                  TukTukColors.label(
+                    stored: driver.vehicleColor,
+                    note: driver.vehicleColorNote,
+                    isAr: isAr,
+                  ),
+                ),
                 lockedRow(l10n.vehiclePlate, driver.vehiclePlate),
                 lockedRow(l10n.licenseNumber, driver.licenseNumber),
               ],

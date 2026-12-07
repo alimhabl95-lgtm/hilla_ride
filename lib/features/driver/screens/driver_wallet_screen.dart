@@ -364,6 +364,11 @@ String _ledgerTitle(WalletLedgerEntry entry, bool isAr) {
   if (ref.startsWith('REG-BONUS')) {
     return isAr ? 'رصيد ترويجي للتشغيل' : 'Promotional operating credit';
   }
+  if (entry.type == WalletLedgerType.competitionReward ||
+      entry.note == 'Competition Reward' ||
+      entry.description == 'Competition Reward') {
+    return isAr ? 'مكافأة مسابقة' : 'Competition Reward';
+  }
   return _ledgerTypeLabel(entry.type, isAr);
 }
 
@@ -377,6 +382,7 @@ String _ledgerTypeLabel(WalletLedgerType type, bool isAr) {
     WalletLedgerType.penalty => isAr ? 'غرامة' : 'Penalty',
     WalletLedgerType.reward => isAr ? 'حافز / مكافأة' : 'Reward',
     WalletLedgerType.withdrawal => isAr ? 'سحب' : 'Withdrawal',
+    WalletLedgerType.competitionReward => isAr ? 'مكافأة مسابقة' : 'Competition Reward',
   };
 }
 

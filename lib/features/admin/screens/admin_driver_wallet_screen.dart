@@ -223,6 +223,8 @@ class _AdminDriverWalletScreenState extends State<AdminDriverWalletScreen> {
                                 isAr ? 'حافز / مكافأة' : 'Reward',
                               WalletLedgerType.withdrawal =>
                                 isAr ? 'سحب' : 'Withdrawal',
+                              WalletLedgerType.competitionReward =>
+                                isAr ? 'مكافأة مسابقة' : 'Competition Reward',
                             },
                           ),
                           subtitle: Text(

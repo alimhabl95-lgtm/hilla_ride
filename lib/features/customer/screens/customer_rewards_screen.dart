@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:hilla_ride/features/shared/widgets/competition_offers_section.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -24,6 +26,20 @@ class CustomerRewardsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
+          ListenableBuilder(
+            listenable: ServiceAreaCatalog.instance,
+            builder: (context, _) {
+              final catalog = ServiceAreaCatalog.instance;
+              return CompetitionOffersSection(
+                audience: 'customer',
+                userId: user.uid,
+                provinceId: catalog.provinceIdForDistrict(user.lastBookedDistrictId) ?? '',
+                districtId: user.lastBookedDistrictId,
+                subDistrictId: user.lastBookedSubDistrictId,
+              );
+            },
+          ),
+          const SizedBox(height: 16),
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

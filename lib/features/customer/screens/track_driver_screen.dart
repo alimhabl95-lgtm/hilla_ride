@@ -18,6 +18,7 @@ import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/core/utils/android_waze_navigation.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
+import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
@@ -513,6 +514,11 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                                   ),
                                 ),
                               ],
+                            ),
+                            AssignedTukTukDetails(
+                              driver: driver,
+                              showName: false,
+                              showPlate: false,
                             ),
                             if (_etaMinutes != null || _distanceKm != null) ...[
                               const SizedBox(height: AppSpacing.md),

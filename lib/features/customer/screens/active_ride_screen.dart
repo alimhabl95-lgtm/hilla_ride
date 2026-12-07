@@ -7,6 +7,8 @@ import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/widgets/animated_tuk_tuk.dart';
 import 'package:hilla_ride/core/widgets/app_map.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
+import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
+import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
@@ -145,7 +147,31 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                           Text(l10n.paymentMethodCash),
                           if (driver != null) ...[
                             const SizedBox(height: 8),
-                            Text('${driver.name} • ${driver.vehiclePlate}'),
+                            AssignedTukTukDetails(
+                              driver: driver,
+                              onContact: () {
+                                final user = context
+                                    .read<AppState>()
+                                    .authService
+                                    .currentUser;
+                                if (user == null) return;
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => RideChatScreen(
+                                      rideId: widget.rideId,
+                                      currentUserId: user.uid,
+                                      currentUserRole: UserRole.customer,
+                                      currentUserName:
+                                          user.displayName?.trim().isNotEmpty ==
+                                                  true
+                                              ? user.displayName!.trim()
+                                              : l10n.roleCustomer,
+                                    ),
+                                  ),
+                                );
+                              },
+                              contactLabel: l10n.openChat,
+                            ),
                           ],
                           const SizedBox(height: 12),
                           if (customerCanCancelRide(ride.status))

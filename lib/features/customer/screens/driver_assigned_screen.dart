@@ -6,6 +6,8 @@ import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
+import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
+import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_ride_waiting_map_view.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -222,51 +224,27 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                     const SizedBox(height: AppSpacing.md),
                     AppCard(
                       padding: const EdgeInsets.all(AppSpacing.md),
-                      child: Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: AppBrandAssets.brandTeal
-                                  .withValues(alpha: 0.12),
-                              borderRadius:
-                                  BorderRadius.circular(AppRadii.sm),
+                      child: AssignedTukTukDetails(
+                        driver: driver,
+                        showName: false,
+                        showPlate: false,
+                        onContact: () {
+                          final user = context.read<AppState>().authService.currentUser;
+                          if (user == null) return;
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => RideChatScreen(
+                                rideId: widget.rideId,
+                                currentUserId: user.uid,
+                                currentUserRole: UserRole.customer,
+                                currentUserName: user.displayName?.trim().isNotEmpty == true
+                                    ? user.displayName!.trim()
+                                    : l10n.roleCustomer,
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.directions_car,
-                              color: AppBrandAssets.brandTealDark,
-                              size: 22,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  driver?.vehicleType ?? '—',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium
-                                      ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: AppBrandAssets.brandNavy,
-                                      ),
-                                ),
-                                if (driver?.vehicleColor.isNotEmpty ?? false)
-                                  Text(
-                                    driver!.vehicleColor,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodyMedium
-                                        ?.copyWith(
-                                          color: AppBrandAssets.brandMuted,
-                                        ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ],
+                          );
+                        },
+                        contactLabel: l10n.openChat,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xxxl),

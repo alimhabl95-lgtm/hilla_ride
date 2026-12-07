@@ -17,6 +17,7 @@ import 'package:hilla_ride/features/driver/screens/driver_rewards_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_android_side_menu.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_announcements_card.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_reward_progress_card.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_daily_stat_cards.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_monthly_stat_cards.dart';
@@ -539,6 +540,33 @@ class _IdleDriverPanel extends StatelessWidget {
               ),
           ],
         ),
+        if (driver.vehicleColor.trim().isEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr
+                      ? 'أضف لون التكتك لإكمال ملفك. الزبون يراه بعد قبول الرحلة.'
+                      : 'Add your tuk-tuk colour to complete your profile. Customers see it after you accept a ride.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                AppPrimaryButton(
+                  label: isAr ? 'اختيار اللون' : 'Choose colour',
+                  onPressed: () => showDriverVehicleEditor(
+                    context,
+                    driverId: driver.uid,
+                    vehicleColor: driver.vehicleColor,
+                    vehicleColorNote: driver.vehicleColorNote,
+                    vehiclePlate: driver.vehiclePlate,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.lg),
         AppCard(
           child: Column(
