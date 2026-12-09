@@ -2790,6 +2790,378 @@ exports.submitDriverRegistration = functions.https.onCall(async (data, context) 
   return { ok: true };
 });
 
+function decodeDriverPhoto(raw) {
+  let text = String(raw || "").trim();
+  const comma = text.indexOf(",");
+  if (text.startsWith("data:") && comma >= 0) {
+    text = text.substring(comma + 1);
+  }
+  const buffer = Buffer.from(text, "base64");
+  if (!buffer.length || buffer.length > 5 * 1024 * 1024) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Each photo must be a non-empty image under 5 MB.",
+    );
+  }
+  let contentType = "image/jpeg";
+  if (buffer[0] === 0x89 && buffer[1] === 0x50) contentType = "image/png";
+  else if (buffer[0] === 0x52 && buffer[1] === 0x49) contentType = "image/webp";
+  return { buffer, contentType };
+}
+
+async function saveCreatedDriverPhoto(uid, fileName, photo) {
+  const bucket = admin.storage().bucket();
+  const objectPath = `driver_applications/${uid}/${fileName}`;
+  const token = require("crypto").randomUUID();
+  await bucket.file(objectPath).save(photo.buffer, {
+    metadata: {
+      contentType: photo.contentType,
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
+  });
+  return driverPhotoDownloadUrl(bucket.name, objectPath, token);
+}
+
+async function assertActiveDriverWorkArea(provinceId, districtId, subDistrictId) {
+  const db = admin.firestore();
+  const [provinceSnap, districtSnap, subSnap] = await Promise.all([
+    db.collection("serviceProvinces").doc(provinceId).get(),
+    db.collection("serviceDistricts").doc(districtId).get(),
+    db.collection("serviceSubDistricts").doc(subDistrictId).get(),
+  ]);
+  if (!provinceSnap.exists || !districtSnap.exists || !subSnap.exists) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Choose an active work area.",
+    );
+  }
+  const province = provinceSnap.data() || {};
+  const district = districtSnap.data() || {};
+  const sub = subSnap.data() || {};
+  if (String(district.provinceId || "") !== provinceId) {
+    throw new functions.https.HttpsError("invalid-argument", "District does not match the governorate.");
+  }
+  if (
+    String(sub.districtId || "") !== districtId ||
+    (sub.provinceId && String(sub.provinceId) !== provinceId)
+  ) {
+    throw new functions.https.HttpsError("invalid-argument", "Subdistrict does not match the district.");
+  }
+  if (
+    province.status !== "active" ||
+    district.status !== "active" ||
+    sub.status !== "active"
+  ) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "That work area is not active.",
+    );
+  }
+  const countryId = String(province.countryId || district.countryId || "");
+  if (countryId) {
+    const countrySnap = await db.collection("serviceCountries").doc(countryId).get();
+    if (countrySnap.exists && countrySnap.data()?.status !== "active") {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "That work area is not active.",
+      );
+    }
+  }
+  const lat = Number(sub.latitude);
+  const lng = Number(sub.longitude);
+  return {
+    latitude: Number.isFinite(lat) ? lat : null,
+    longitude: Number.isFinite(lng) ? lng : null,
+  };
+}
+
+async function deleteCreatedDriverArtifacts(uid) {
+  const db = admin.firestore();
+  await admin.auth().deleteUser(uid).catch(() => {});
+  await db.collection("users").doc(uid).delete().catch(() => {});
+  await db.collection("drivers").doc(uid).delete().catch(() => {});
+  const bucket = admin.storage().bucket();
+  await bucket.file(`driver_applications/${uid}/id_photo.jpg`).delete({ ignoreNotFound: true }).catch(() => {});
+  await bucket.file(`driver_applications/${uid}/profile_photo.jpg`).delete({ ignoreNotFound: true }).catch(() => {});
+}
+
+exports.createApprovedDriver = functions
+  .runWith({ timeoutSeconds: 120, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, ["allDrivers"]);
+
+    const payload = parseCallableData(data);
+    const name = String(payload.name || "").trim();
+    const phone = normalizePhone(String(payload.phone || "").trim());
+    const password = String(payload.password || "");
+    const age = Math.trunc(Number(payload.age));
+    const vehiclePlate = String(payload.vehiclePlate || "").trim();
+    const vehicleColor = String(payload.vehicleColor || "").trim();
+    const vehicleColorNote = String(payload.vehicleColorNote || "").trim();
+    const provinceId = String(payload.provinceId || "").trim();
+    const districtId = String(payload.districtId || "").trim();
+    const subDistrictId = String(payload.subDistrictId || "").trim();
+    const promotionalBalanceIqd = Math.max(
+      0,
+      Math.trunc(Number(payload.promotionalBalanceIqd) || 0),
+    );
+    const national = phone.replace(/\D/g, "").replace(/^964/, "");
+
+    if (!name) {
+      throw new functions.https.HttpsError("invalid-argument", "Name is required.");
+    }
+    if (!/^7\d{9}$/.test(national)) {
+      throw new functions.https.HttpsError("invalid-argument", "Enter a valid Iraqi mobile number.");
+    }
+    if (password.length < 6) {
+      throw new functions.https.HttpsError("invalid-argument", "Password must be at least 6 characters.");
+    }
+    if (!Number.isFinite(age) || age < 18 || age > 100) {
+      throw new functions.https.HttpsError("invalid-argument", "Driver must be 18 or older.");
+    }
+    if (!vehiclePlate || !vehicleColor) {
+      throw new functions.https.HttpsError("invalid-argument", "Plate number and tuk-tuk colour are required.");
+    }
+    if (vehicleColor === "other" && !vehicleColorNote) {
+      throw new functions.https.HttpsError("invalid-argument", "Enter the tuk-tuk colour.");
+    }
+    if (!provinceId || !districtId || !subDistrictId) {
+      throw new functions.https.HttpsError("invalid-argument", "Choose an active work area.");
+    }
+    if (promotionalBalanceIqd > 100000000) {
+      throw new functions.https.HttpsError("invalid-argument", "Promotional balance is too large.");
+    }
+
+    const idPhoto = decodeDriverPhoto(payload.idPhotoBase64);
+    const profilePhoto = decodeDriverPhoto(payload.profilePhotoBase64);
+    const area = await assertActiveDriverWorkArea(provinceId, districtId, subDistrictId);
+
+    const authEmail = `${phone.replace(/\D/g, "")}@hello-tiktok.app`;
+    try {
+      await admin.auth().getUserByEmail(authEmail);
+      throw new functions.https.HttpsError(
+        "already-exists",
+        "This phone number is already registered.",
+      );
+    } catch (error) {
+      if (error instanceof functions.https.HttpsError) throw error;
+      if (error.code !== "auth/user-not-found") {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "Could not verify the phone number. Try again.",
+        );
+      }
+    }
+
+    const phoneTaken = await admin
+      .firestore()
+      .collection("users")
+      .where("phone", "==", phone)
+      .limit(1)
+      .get();
+    if (!phoneTaken.empty) {
+      throw new functions.https.HttpsError(
+        "already-exists",
+        "This phone number is already registered.",
+      );
+    }
+
+    let userRecord;
+    try {
+      userRecord = await admin.auth().createUser({
+        email: authEmail,
+        password,
+        displayName: name,
+      });
+    } catch (error) {
+      if (error.code === "auth/email-already-exists") {
+        throw new functions.https.HttpsError(
+          "already-exists",
+          "This phone number is already registered.",
+        );
+      }
+      functions.logger.error("createApprovedDriver auth failed", {
+        code: error.code,
+        message: error.message,
+      });
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Could not create the driver login. Try again.",
+      );
+    }
+
+    const uid = userRecord.uid;
+    try {
+      const profilePhotoUrl = await saveCreatedDriverPhoto(uid, "profile_photo.jpg", profilePhoto);
+      await saveCreatedDriverPhoto(uid, "id_photo.jpg", idPhoto);
+
+      const db = admin.firestore();
+      const driverRef = db.collection("drivers").doc(uid);
+      const lat = area.latitude;
+      const lng = area.longitude;
+      const hasCenter = lat != null && lng != null && !(lat === 0 && lng === 0);
+      await db.collection("users").doc(uid).set({
+        phone,
+        name,
+        role: "driver",
+        age,
+        profilePhotoUrl,
+        isBlocked: false,
+        isRemoved: false,
+        cancelledRidesCount: 0,
+        mustChangePassword: true,
+        createdBy: context.auth.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      await driverRef.set({
+        phone,
+        name,
+        vehicleType: "Tuk-Tuk",
+        vehiclePlate,
+        vehicleColor,
+        ...(vehicleColorNote ? { vehicleColorNote } : {}),
+        licenseNumber: "",
+        profilePhotoUrl,
+        requestedDistrictId: districtId,
+        requestedSubDistrictId: subDistrictId,
+        assignedProvinceId: provinceId,
+        assignedDistrictId: districtId,
+        assignedSubDistrictId: subDistrictId,
+        approvalStatus: "approved",
+        reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+        isOnline: false,
+        isBlocked: false,
+        isRemoved: false,
+        hasActiveRide: false,
+        cancelledRidesCount: 0,
+        createdBy: context.auth.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        walletBalanceIqd: 0,
+        walletWelcomeLockedIqd: 0,
+        walletWithdrawalReservedIqd: 0,
+        walletStatus: "blocked",
+        walletUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...(hasCenter
+          ? {
+              latitude: lat,
+              longitude: lng,
+              geohash: encodeGeohash(lat, lng),
+              locationUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+            }
+          : {}),
+      });
+
+      const phoneKey = phone.replace(/\D/g, "");
+      if (phoneKey) {
+        await db.collection("released_phones").doc(phoneKey).delete().catch(() => {});
+      }
+
+      let registrationBonusIqd = 0;
+      if (promotionalBalanceIqd > 0) {
+        const credit = await applyWalletDelta({
+          driverId: uid,
+          amountIqd: promotionalBalanceIqd,
+          type: "bonus",
+          createdBy: context.auth.uid,
+          note: "Promotional balance",
+          description: "Non-withdrawable promotional balance for commissions",
+          referenceId: `REG-BONUS-${uid}`,
+          idempotencyKey: `REG-BONUS-${uid}`,
+          lockPromotional: true,
+        });
+        registrationBonusIqd = promotionalBalanceIqd;
+        if (promotionsRuntime.mod && credit?.duplicate !== true) {
+          await promotionsRuntime.mod
+            .recordExpense("welcomeCreditIqd", promotionalBalanceIqd)
+            .catch(() => {});
+        }
+        await driverRef
+          .set(
+            {
+              registrationBonusGrantedAt: admin.firestore.FieldValue.serverTimestamp(),
+              ...(credit?.duplicate === true ? {} : { registrationBonusIqd }),
+            },
+            { merge: true },
+          )
+          .catch((stampError) => {
+            functions.logger.warn("createApprovedDriver bonus stamp failed", {
+              uid,
+              message: stampError.message,
+            });
+          });
+      }
+
+      await writeAdminAuditLog({
+        adminId: context.auth.uid,
+        action: "driver.created",
+        entityType: "driver",
+        entityId: uid,
+        details: {
+          approvalStatus: "approved",
+          registrationBonusIqd,
+          provinceId,
+          districtId,
+          subDistrictId,
+        },
+      });
+
+      return { ok: true, uid, registrationBonusIqd };
+    } catch (error) {
+      await deleteCreatedDriverArtifacts(uid);
+      if (error instanceof functions.https.HttpsError) throw error;
+      functions.logger.error("createApprovedDriver failed", {
+        uid,
+        message: error.message,
+      });
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Could not save the driver account. Try again.",
+      );
+    }
+  });
+
+exports.completeRequiredPasswordChange = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+
+  const payload = parseCallableData(data);
+  const newPassword = String(payload.newPassword || "");
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Password must be at least 6 characters.",
+    );
+  }
+
+  const uid = context.auth.uid;
+  const userRef = admin.firestore().collection("users").doc(uid);
+  const userDoc = await userRef.get();
+  if (!userDoc.exists || userDoc.data()?.mustChangePassword !== true) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "A password change is not required for this account.",
+    );
+  }
+
+  try {
+    await admin.auth().updateUser(uid, { password: newPassword });
+  } catch (error) {
+    functions.logger.error("completeRequiredPasswordChange failed", {
+      uid,
+      code: error.code,
+      message: error.message,
+    });
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Could not update the password. Try again.",
+    );
+  }
+
+  await userRef.set({ mustChangePassword: false }, { merge: true });
+  return { ok: true };
+});
+
 async function resolveStoragePhotoUrl(bucket, objectPath) {
   const file = bucket.file(objectPath);
   const [exists] = await file.exists();

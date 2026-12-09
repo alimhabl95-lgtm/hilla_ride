@@ -127,7 +127,7 @@ service cloud.firestore {
 
           && !request.resource.data.diff(resource.data).affectedKeys()
 
-            .hasAny(['isBlocked', 'cancelledRidesCount', 'blockedAt', 'role', 'permissions', 'createdBy',
+            .hasAny(['isBlocked', 'cancelledRidesCount', 'blockedAt', 'role', 'permissions', 'createdBy', 'mustChangePassword',
               'promoCode', 'promoRidesUsed', 'promoRidesLimit', 'promoAssignedAt', 'promoPromotionId',
               'loyaltyFreeRidesRemaining', 'loyaltyFreeRidesEarned', 'loyaltyFreeRidesRedeemed',
               'completedRidesCount'])
@@ -175,6 +175,18 @@ service cloud.firestore {
             .hasOnly(['promoRidesUsed'])
 
           && request.resource.data.promoRidesUsed > resource.data.get('promoRidesUsed', 0)
+
+        )
+
+        || (
+
+          (isManager() || (isAssistant() && hasPermission('allDrivers')))
+
+          && resource.data.role == 'driver'
+
+          && request.resource.data.diff(resource.data).affectedKeys()
+
+            .hasOnly(['isRemoved', 'removedAt'])
 
         );
 
@@ -625,7 +637,8 @@ service cloud.firestore {
 
     match /config/support {
 
-      allow read: if signedIn();
+      // The driver login screen reads the WhatsApp number before sign-in.
+      allow read: if true;
 
       allow write: if isManager() || hasPermission('supportInbox');
 

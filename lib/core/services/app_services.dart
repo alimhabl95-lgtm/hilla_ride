@@ -356,6 +356,25 @@ class AuthService {
     await user.updatePassword(newPassword);
   }
 
+  Stream<bool> watchMustChangePassword(String uid) {
+    return _firestore.collection('users').doc(uid).snapshots().map((doc) {
+      return doc.data()?['mustChangePassword'] == true;
+    });
+  }
+
+  /// Sets a new password for an admin-created driver on first sign-in.
+  Future<void> completeRequiredPasswordChange(String newPassword) async {
+    if (!PhoneAuthCredentials.isValidPassword(newPassword)) {
+      throw FirebaseAuthException(
+        code: 'weak-password',
+        message: 'Password must be at least 6 characters.',
+      );
+    }
+    await _functions.httpsCallable('completeRequiredPasswordChange').call({
+      'newPassword': newPassword,
+    });
+  }
+
   Future<void> updateAccountPhone({
     required String currentPassword,
     required String newPhoneRaw,
@@ -666,7 +685,12 @@ class DriverService {
     required String driverId,
     required bool blocked,
   }) async {
-    await _firestore.collection('drivers').doc(driverId).update({
+    final ref = _firestore.collection('drivers').doc(driverId);
+    final existing = await ref.get();
+    if (!existing.exists) {
+      throw StateError('driver_profile_missing');
+    }
+    await ref.update({
       'isBlocked': blocked,
       'blockedAt': blocked ? FieldValue.serverTimestamp() : null,
       if (blocked) 'isOnline': false,

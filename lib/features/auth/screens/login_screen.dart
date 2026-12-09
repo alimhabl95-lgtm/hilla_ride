@@ -6,12 +6,14 @@ import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/features/auth/driver_registration_contact.dart';
 import 'package:hilla_ride/features/auth/screens/forgot_password_screen.dart';
 import 'package:hilla_ride/features/auth/screens/signup_screen.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/auth/widgets/password_text_field.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, required this.selectedMode});
@@ -30,6 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
   var _rememberMe = true;
   var _isLoading = false;
+  var _openingWhatsApp = false;
 
   @override
   void dispose() {
@@ -58,6 +61,41 @@ class _LoginScreenState extends State<LoginScreen> {
       showAuthErrorSnackBar(context, error);
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _contactAdminForRegistration() async {
+    if (_openingWhatsApp) return;
+    final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
+    setState(() => _openingWhatsApp = true);
+    try {
+      final contact =
+          await context.read<AppState>().supportService.getContactInfo();
+      if (!mounted) return;
+      final uri = DriverRegistrationContact.whatsAppUri(contact.whatsapp);
+      if (uri == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              isAr
+                  ? 'رقم واتساب الإدارة غير مُعد في لوحة الإدارة'
+                  : 'The admin WhatsApp number is not set',
+            ),
+          ),
+        );
+        return;
+      }
+      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!opened && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(isAr ? 'تعذر فتح واتساب' : 'Could not open WhatsApp'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingWhatsApp = false);
     }
   }
 
@@ -159,17 +197,34 @@ class _LoginScreenState extends State<LoginScreen> {
                 isLoading: _isLoading,
               ),
               const SizedBox(height: 12),
-              AppSecondaryButton(
-                label: l10n.createAccountButton,
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          SignupScreen(selectedMode: widget.selectedMode),
-                    ),
-                  );
-                },
-              ),
+              if (widget.selectedMode == UserRole.driver) ...[
+                Text(
+                  DriverRegistrationContact.message,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AppBrandAssets.brandMuted,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                AppSecondaryButton(
+                  label: DriverRegistrationContact.buttonLabel,
+                  icon: Icons.chat,
+                  isLoading: _openingWhatsApp,
+                  onPressed: _contactAdminForRegistration,
+                ),
+              ] else
+                AppSecondaryButton(
+                  label: l10n.createAccountButton,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            SignupScreen(selectedMode: widget.selectedMode),
+                      ),
+                    );
+                  },
+                ),
             ],
           ),
         ),

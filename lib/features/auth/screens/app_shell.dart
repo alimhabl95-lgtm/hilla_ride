@@ -15,6 +15,7 @@ import 'package:hilla_ride/features/auth/screens/missing_profile_recovery_screen
 import 'package:hilla_ride/features/auth/screens/mode_chooser_screen.dart';
 import 'package:hilla_ride/features/auth/screens/admin_login_screen.dart';
 import 'package:hilla_ride/features/auth/screens/login_screen.dart';
+import 'package:hilla_ride/features/auth/screens/required_password_change_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_app_entry.dart';
 import 'package:hilla_ride/features/customer/screens/customer_profile_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_rewards_screen.dart';
@@ -446,7 +447,23 @@ class _DriverFlow extends StatelessWidget {
           case DriverApprovalStatus.rejected:
             return const DriverRejectedScreen();
           case DriverApprovalStatus.approved:
-            return DriverHomeScreen(driver: driver);
+            return StreamBuilder<bool>(
+              stream: context
+                  .read<AppState>()
+                  .authService
+                  .watchMustChangePassword(user.uid),
+              builder: (context, passwordSnap) {
+                if (!passwordSnap.hasData) {
+                  return const Scaffold(
+                    body: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (passwordSnap.data == true) {
+                  return const RequiredPasswordChangeScreen();
+                }
+                return DriverHomeScreen(driver: driver);
+              },
+            );
         }
       },
     );
