@@ -6537,6 +6537,7 @@ exports.adminSavePlace = placesAdmin.adminSavePlace;
 exports.adminBulkPublishPlaces = placesAdmin.adminBulkPublishPlaces;
 exports.adminDeletePlace = placesAdmin.adminDeletePlace;
 exports.adminPublishAreaBoundaries = placesAdmin.adminPublishAreaBoundaries;
+exports.adminSavePlacesSettings = placesAdmin.adminSavePlacesSettings;
 const { createCommercialAds } = require("./commercial_ads");
 const commercialAds = createCommercialAds({
   functions,
@@ -6558,6 +6559,13 @@ exports.onRideFeedback = rideFeedback.onRideFeedback;
 exports.submitRideFeedback = rideFeedback.submitRideFeedback;
 exports.dismissRideFeedback = rideFeedback.dismissRideFeedback;
 exports.adminSaveFeedbackCampaigns = rideFeedback.adminSaveFeedbackCampaigns;
+const { createHelpCenter } = require("./help_center");
+const helpCenter = createHelpCenter({
+  functions,
+  admin,
+  assertAdminPermissionAny,
+});
+exports.adminSaveHelpCenter = helpCenter.adminSaveHelpCenter;
 exports.acceptRide = ridesRuntime.acceptRide;
 exports.rejectRide = ridesRuntime.rejectRide;
 exports.startRide = ridesRuntime.startRide;

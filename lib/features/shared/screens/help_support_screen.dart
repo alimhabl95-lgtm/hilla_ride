@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/chat_models.dart';
+import 'package:hilla_ride/core/services/help_center.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/shared/screens/support_screen.dart';
@@ -17,11 +20,23 @@ class HelpSupportScreen extends StatefulWidget {
 
 class _HelpSupportScreenState extends State<HelpSupportScreen> {
   SupportContactInfo? _contact;
+  HelpCenterContent _help = HelpCenterContent.fallback();
+  StreamSubscription<HelpCenterContent>? _helpSub;
 
   @override
   void initState() {
     super.initState();
     _loadContact();
+    HelpCenterStore.load().then((_) => HelpCenterStore.refresh());
+    _helpSub = HelpCenterStore.changes.stream.listen((content) {
+      if (mounted) setState(() => _help = content);
+    });
+  }
+
+  @override
+  void dispose() {
+    _helpSub?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadContact() async {
@@ -38,38 +53,53 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     }
   }
 
-  List<_FaqItem> _faqs(bool isAr) => [
-        _FaqItem(
-          question: isAr ? 'كيف أطلب رحلة؟' : 'How do I request a ride?',
-          answer: isAr
-              ? 'افتح الخريطة، اختر نقطة الانطلاق ونقطة الوصول، ثم اضغط "احجز مشوار".'
-              : 'Open the map, pick pickup and destination, then tap Book ride.',
-        ),
-        _FaqItem(
-          question: isAr ? 'كيف ألغي رحلة؟' : 'How do I cancel a ride?',
-          answer: isAr
-              ? 'يمكنك الإلغاء قبل بدء الرحلة من شاشة تتبع السائق.'
-              : 'You can cancel before the trip starts from the track-driver screen.',
-        ),
-        _FaqItem(
-          question: isAr ? 'كيف أدفع؟' : 'How do I pay?',
-          answer: isAr
-              ? 'الدفع نقداً للسائق بعد انتهاء الرحلة ما لم يُفعّل الدفع المسبق.'
-              : 'Pay the driver in cash after the trip unless prepaid wallet is enabled.',
-        ),
-        _FaqItem(
-          question: isAr ? 'كيف أبلّغ عن مشكلة؟' : 'How do I report a problem?',
-          answer: isAr
-              ? 'استخدم "الإبلاغ عن مشكلة" أدناه أو تواصل مع الدعم مباشرة.'
-              : 'Use Report a problem below or contact support directly.',
-        ),
-        _FaqItem(
-          question: isAr ? 'متى يتم الرد على الشكاوى؟' : 'When will complaints be answered?',
-          answer: isAr
-              ? 'يراجع فريق الإدارة الشكاوى خلال 24–48 ساعة.'
-              : 'Management reviews complaints within 24–48 hours.',
-        ),
-      ];
+  SupportContactInfo _shownContact(SupportContactInfo contact) {
+    return SupportContactInfo(
+      phone: _help.phone.trim().isNotEmpty ? _help.phone.trim() : contact.phone,
+      whatsapp: _help.whatsapp.trim().isNotEmpty ? _help.whatsapp.trim() : contact.whatsapp,
+      email: contact.email,
+    );
+  }
+
+  Widget _faqCard(bool isAr, String audience) {
+    final rows = _help.visible(audience);
+    final faqs = rows.isEmpty ? HelpCenterContent.fallback().visible(audience) : rows;
+    final video = audience == 'driver' ? _help.driverVideoUrl : _help.customerVideoUrl;
+    return AppCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            isAr ? 'الأسئلة الشائعة' : 'FAQ',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          ...faqs.map(
+            (faq) => ExpansionTile(
+              title: Text(faq.question(isAr)),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(faq.answer(isAr)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (video.trim().isNotEmpty) ...[
+            const SizedBox(height: 8),
+            AppSecondaryButton(
+              label: isAr ? 'فيديو الشرح' : 'Watch the tutorial',
+              icon: Icons.play_circle_outline,
+              onPressed: () => _openSupportLink(video.trim()),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   Future<void> _openReportSheet({
     required AppUser profile,
@@ -208,7 +238,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
     final authService = context.read<AppState>().authService;
-    final contact = _contact ?? SupportContactInfo.defaults;
+    final contact = _shownContact(_contact ?? SupportContactInfo.defaults);
 
     return Scaffold(
       appBar: AppBar(
@@ -225,37 +255,15 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
             return const Center(child: CircularProgressIndicator());
           }
           if (profile == null) {
-            return _guestSupport(context, isAr, l10n, contact);
+            return _guestSupport(context, isAr, l10n, contact, _faqCard(isAr, 'customer'));
           }
 
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      isAr ? 'الأسئلة الشائعة' : 'FAQ',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    ..._faqs(isAr).map(
-                      (faq) => ExpansionTile(
-                        title: Text(faq.question),
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                            child: Align(
-                              alignment: AlignmentDirectional.centerStart,
-                              child: Text(faq.answer),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              _faqCard(
+                isAr,
+                profile.role == UserRole.driver ? 'driver' : 'customer',
               ),
               const SizedBox(height: 16),
               AppCard(
@@ -362,13 +370,6 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
   }
 }
 
-class _FaqItem {
-  const _FaqItem({required this.question, required this.answer});
-
-  final String question;
-  final String answer;
-}
-
 Future<void> _openSupportLink(String url) async {
   final uri = Uri.parse(url);
   if (await canLaunchUrl(uri)) {
@@ -381,56 +382,12 @@ Widget _guestSupport(
   bool isAr,
   AppLocalizations l10n,
   SupportContactInfo contact,
+  Widget faqCard,
 ) {
-  final faqs = [
-    _FaqItem(
-      question: isAr ? 'كيف أطلب رحلة؟' : 'How do I request a ride?',
-      answer: isAr
-          ? 'افتح الخريطة، اختر نقطة الانطلاق ونقطة الوصول، ثم اضغط "احجز مشوار".'
-          : 'Open the map, pick pickup and destination, then tap Book ride.',
-    ),
-    _FaqItem(
-      question: isAr ? 'كيف ألغي رحلة؟' : 'How do I cancel a ride?',
-      answer: isAr
-          ? 'يمكنك الإلغاء قبل بدء الرحلة من شاشة تتبع السائق.'
-          : 'You can cancel before the trip starts from the track-driver screen.',
-    ),
-    _FaqItem(
-      question: isAr ? 'كيف أدفع؟' : 'How do I pay?',
-      answer: isAr
-          ? 'الدفع نقداً للسائق بعد انتهاء الرحلة ما لم يُفعّل الدفع المسبق.'
-          : 'Pay the driver in cash after the trip unless prepaid wallet is enabled.',
-    ),
-  ];
   return ListView(
     padding: const EdgeInsets.all(16),
     children: [
-      AppCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              isAr ? 'الأسئلة الشائعة' : 'FAQ',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            ...faqs.map(
-              (faq) => ExpansionTile(
-                title: Text(faq.question),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(faq.answer),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
+      faqCard,
       const SizedBox(height: 16),
       AppCard(
         child: Column(

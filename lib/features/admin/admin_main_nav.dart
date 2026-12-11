@@ -26,6 +26,7 @@ enum AdminMainNav {
   reports,
   costs,
   support,
+  helpCenter,
   appUpdates,
   settings,
 }
@@ -59,6 +60,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.places:
       case AdminMainNav.notifications:
       case AdminMainNav.support:
+      case AdminMainNav.helpCenter:
       case AdminMainNav.appUpdates:
       case AdminMainNav.settings:
         return 'system';
@@ -126,6 +128,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'مراقبة التكاليف' : 'Cost monitoring';
       case AdminMainNav.support:
         return isAr ? 'الشكاوى والدعم' : 'Complaints & support';
+      case AdminMainNav.helpCenter:
+        return isAr ? 'إدارة الأسئلة الشائعة والدعم' : 'FAQ and support';
       case AdminMainNav.appUpdates:
         return isAr ? 'إدارة تحديثات التطبيق' : 'App updates';
       case AdminMainNav.settings:
@@ -179,6 +183,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.payments_outlined;
       case AdminMainNav.support:
         return Icons.support_agent_outlined;
+      case AdminMainNav.helpCenter:
+        return Icons.quiz_outlined;
       case AdminMainNav.appUpdates:
         return Icons.system_update_alt;
       case AdminMainNav.settings:
@@ -241,6 +247,10 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.support:
         return can(AdminPermissions.supportInbox) ||
             can(AdminPermissions.complaints);
+      case AdminMainNav.helpCenter:
+        return can(AdminPermissions.supportInbox) ||
+            can(AdminPermissions.notifications) ||
+            can(AdminPermissions.appSettings);
       case AdminMainNav.appUpdates:
         return can(AdminPermissions.appSettings);
       case AdminMainNav.settings:

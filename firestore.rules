@@ -869,6 +869,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /config/helpCenter {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /ride_feedback/{feedbackId} {
       allow read: if isAdminUser()
         || (signedIn() && resource.data.userId == request.auth.uid);

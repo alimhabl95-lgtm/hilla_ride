@@ -18,6 +18,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
 import 'package:hilla_ride/features/admin/screens/admin_cost_monitoring_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_failed_bookings_screen.dart';
+import 'package:hilla_ride/features/admin/screens/admin_help_center_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_feedback_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_commercial_ads_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
@@ -120,6 +121,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminCostMonitoringScreen();
       case AdminMainNav.support:
         return AdminSupportWorkspace(adminUser: user);
+      case AdminMainNav.helpCenter:
+        return const AdminHelpCenterScreen();
       case AdminMainNav.appUpdates:
         return const AdminAppUpdatesPage();
       case AdminMainNav.settings:

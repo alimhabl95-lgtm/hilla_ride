@@ -98,7 +98,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       const existing = await db().getAll(...refs);
       const batch = db().batch();
       existing.forEach((snap, offset) => {
-        if (snap.exists && snap.get("adminEdited") === true) {
+        if (snap.exists && (snap.get("adminEdited") === true || snap.get("published") === true)) {
           skipped += 1;
           return;
         }
@@ -151,10 +151,10 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     });
 
   const adminImportPlaces = functions
-    .runWith({ timeoutSeconds: 120, memory: "256MB" })
+    .runWith({ timeoutSeconds: 300, memory: "1GB" })
     .https.onCall(async (data, context) => {
       await assertAdminPermission(context, "serviceAreas");
-      const records = Array.isArray(data.records) ? data.records.slice(0, 500) : [];
+      const records = Array.isArray(data.records) ? data.records.slice(0, 800) : [];
       if (records.length === 0) {
         throw new functions.https.HttpsError("invalid-argument", "No places to import.");
       }
@@ -166,54 +166,31 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
         data: {
           ...asPlace({ ...place, status: "review", source: place.source || "import" }, { published: false }),
           importBatchId: batchId,
+          validation: String(place.validation || "review").slice(0, 24),
+          fileName: String(data.fileName || "").slice(0, 180),
         },
       })).filter((row) => row.data.nameAr && Number.isFinite(row.data.lat) && Number.isFinite(row.data.lng));
       if (rows.length === 0) {
         throw new functions.https.HttpsError("invalid-argument", "No places to import.");
       }
-      const fresh = [];
-      let duplicates = 0;
-      const byArea = new Map();
-      for (const row of rows) {
-        const areaId = row.data.areaId || "";
-        if (!byArea.has(areaId)) byArea.set(areaId, []);
-        byArea.get(areaId).push(row);
-      }
-      for (const [areaId, areaRows] of byArea) {
-        const existing = areaId
-          ? (await db().collection("places").where("areaId", "==", areaId).limit(1000).get()).docs
-          : [];
-        const known = existing.map((doc) => ({
-          id: doc.id,
-          name: normalizeName(doc.get("nameAr")),
-          lat: Number(doc.get("lat")),
-          lng: Number(doc.get("lng")),
-        }));
-        for (const row of areaRows) {
-          const name = normalizeName(row.data.nameAr);
-          const duplicate = known.some((item) => {
-            if (item.id === row.id) return true;
-            const near = Math.abs(item.lat - row.data.lat) < 0.0008
-              && Math.abs(item.lng - row.data.lng) < 0.0008;
-            return near && item.name && item.name === name;
-          });
-          if (duplicate) {
-            duplicates += 1;
-            continue;
-          }
-          fresh.push(row);
-          known.push({ id: row.id, name, lat: row.data.lat, lng: row.data.lng });
-        }
-      }
-      const result = fresh.length > 0 ? await writeMany(fresh) : { written: 0, skipped: 0 };
+      const result = await writeMany(rows);
+      const summary = data.summary && typeof data.summary === "object" ? data.summary : {};
       await db().collection("placeImports").doc(batchId).set({
-        count: fresh.length,
-        duplicates,
-        status: "imported",
+        fileName: String(data.fileName || "").slice(0, 180),
+        areaId: String(data.areaId || "").slice(0, 80),
+        provinceId: String(data.provinceId || "").slice(0, 80),
+        total: Number(summary.total) || rows.length,
+        valid: Number(summary.valid) || 0,
+        duplicates: Number(summary.duplicates) || 0,
+        invalid: Number(summary.invalid) || 0,
+        outside: Number(summary.outside) || 0,
+        pending: Number(summary.pending) || rows.length,
+        count: rows.length,
+        status: "review",
         createdBy: context.auth.uid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
-      return { ok: true, ...result, queued: fresh.length, duplicates, batchId };
+      return { ok: true, ...result, queued: rows.length, batchId };
     });
 
   const adminRollbackPlaceImport = functions.https.onCall(async (data, context) => {
@@ -308,7 +285,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       (Array.isArray(data.ids) ? data.ids : [])
         .map((id) => String(id || "").trim())
         .filter(Boolean),
-    )].slice(0, 200);
+    )].slice(0, 500);
     if (ids.length === 0) {
       throw new functions.https.HttpsError("invalid-argument", "Choose places to publish.");
     }
@@ -324,7 +301,6 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       batch.set(snap.ref, {
         published: true,
         status: "published",
-        adminEdited: true,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
       updated.push(snap.id);
@@ -353,6 +329,18 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       return { ok: true, ...result };
     });
 
+  const adminSavePlacesSettings = functions.https.onCall(async (data, context) => {
+    await assertAdminPermission(context, "serviceAreas");
+    const meters = Number(data.pinMatchMeters);
+    if (!Number.isFinite(meters) || meters < 30 || meters > 1000) {
+      throw new functions.https.HttpsError("invalid-argument", "Pin distance must be between 30 and 1000 metres.");
+    }
+    await db().collection("config").doc("placesCatalog").set({
+      pinMatchMeters: Math.round(meters),
+    }, { merge: true });
+    return { ok: true, pinMatchMeters: Math.round(meters) };
+  });
+
   return {
     adminSeedPlaces,
     adminImportPlaces,
@@ -361,6 +349,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     adminBulkPublishPlaces,
     adminDeletePlace,
     adminPublishAreaBoundaries,
+    adminSavePlacesSettings,
   };
 }
 

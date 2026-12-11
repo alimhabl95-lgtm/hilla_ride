@@ -14,6 +14,10 @@ import 'package:hilla_ride/core/services/places_local_store.dart';
 class PlacesCatalogSync {
   PlacesCatalogSync._();
 
+  /// Nearest local place used for a manually moved pin. Read from
+  /// config/placesCatalog.pinMatchMeters when an administrator changes it.
+  static int pinMatchMeters = 300;
+
   static StreamSubscription<User?>? _authSub;
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _catalogSub;
   static Future<void>? _inFlight;
@@ -91,6 +95,10 @@ class PlacesCatalogSync {
           await FirebaseFirestore.instance.doc('config/placesCatalog').get();
       final data = remote.data();
       if (data == null) return;
+      final meters = data['pinMatchMeters'];
+      if (meters is num && meters >= 30 && meters <= 1000) {
+        pinMatchMeters = meters.round();
+      }
       final version = (data['version'] as num?)?.toInt() ?? 0;
       if (version <= 0) return;
       final expected = (data['publishedCount'] as num?)?.toInt();
@@ -157,14 +165,23 @@ class PlacesCatalogSync {
   }
 
   static Future<List<Map<String, Object>>> _publishedPlaces() async {
-    final snap = await FirebaseFirestore.instance
-        .collection('places')
-        .where('published', isEqualTo: true)
-        .limit(2000)
-        .get();
-    return [
-      for (final doc in snap.docs) _row(doc.data(), doc.id),
-    ];
+    final rows = <Map<String, Object>>[];
+    QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
+    while (rows.length < 8000) {
+      var query = FirebaseFirestore.instance
+          .collection('places')
+          .where('published', isEqualTo: true)
+          .orderBy('updatedAt')
+          .limit(500);
+      if (cursor != null) query = query.startAfterDocument(cursor);
+      final snap = await query.get();
+      for (final doc in snap.docs) {
+        rows.add(_row(doc.data(), doc.id));
+      }
+      if (snap.docs.length < 500) break;
+      cursor = snap.docs.last;
+    }
+    return rows;
   }
 
   /// Returns null when the incremental query cannot run, so the caller
@@ -188,19 +205,27 @@ class PlacesCatalogSync {
 
   static Future<List<Map<String, Object>>?> _placesChangedSince(DateTime since) async {
     try {
-      final snap = await FirebaseFirestore.instance
-          .collection('places')
-          .where('published', isEqualTo: true)
-          .where(
-            'updatedAt',
-            isGreaterThan: Timestamp.fromDate(since.toUtc()),
-          )
-          .orderBy('updatedAt')
-          .limit(500)
-          .get();
-      return [
-        for (final doc in snap.docs) _row(doc.data(), doc.id),
-      ];
+      final rows = <Map<String, Object>>[];
+      QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
+      while (rows.length < 8000) {
+        var query = FirebaseFirestore.instance
+            .collection('places')
+            .where('published', isEqualTo: true)
+            .where(
+              'updatedAt',
+              isGreaterThan: Timestamp.fromDate(since.toUtc()),
+            )
+            .orderBy('updatedAt')
+            .limit(500);
+        if (cursor != null) query = query.startAfterDocument(cursor);
+        final snap = await query.get();
+        for (final doc in snap.docs) {
+          rows.add(_row(doc.data(), doc.id));
+        }
+        if (snap.docs.length < 500) break;
+        cursor = snap.docs.last;
+      }
+      return rows;
     } catch (_) {
       return null;
     }

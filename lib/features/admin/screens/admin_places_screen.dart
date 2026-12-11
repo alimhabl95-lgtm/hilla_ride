@@ -5,9 +5,12 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
+import 'package:flutter/services.dart';
+import 'package:hilla_ride/core/services/place_import_review.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/place_text_match.dart';
 import 'package:hilla_ride/core/widgets/app_map.dart';
+import 'package:hilla_ride/features/admin/screens/admin_place_import_review.dart';
 import 'package:hilla_ride/features/admin/screens/import_file_bytes.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
@@ -23,12 +26,14 @@ class AdminPlacesScreen extends StatefulWidget {
 }
 
 class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
-  static const _pageSize = 20;
+  static const _pageSize = 40;
 
   final _search = TextEditingController();
   var _area = 'all';
+  var _province = 'all';
   var _category = 'all';
   var _status = 'all';
+  var _batch = 'all';
   var _page = 0;
   var _loading = true;
   var _syncing = false;
@@ -146,7 +151,14 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
   List<_AreaChoice> get _areas {
     final byId = <String, _AreaChoice>{};
     for (final sub in ServiceAreaCatalog.instance.activeSubs) {
-      byId[sub.id] = _AreaChoice(sub.id, sub.nameAr, sub.center);
+      byId[sub.id] = _AreaChoice(
+        sub.id,
+        sub.nameAr,
+        sub.center,
+        provinceId: sub.provinceId,
+        radiusKm: sub.searchRadiusKm,
+        boundary: sub.boundary ?? const [],
+      );
     }
     for (final place in _places) {
       byId.putIfAbsent(
@@ -164,6 +176,20 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
       if (area.id == id) return area.label;
     }
     return id;
+  }
+
+  String _provinceOf(String areaId) {
+    for (final area in _areas) {
+      if (area.id == areaId) return area.provinceId;
+    }
+    return '';
+  }
+
+  List<String> get _batches {
+    final ids = _places.map((place) => place.importBatchId).where((id) => id.isNotEmpty).toSet().toList();
+    ids.sort();
+    if (ids.length <= 30) return ids.reversed.toList();
+    return ids.reversed.take(30).toList();
   }
 
   List<String> get _categories {
@@ -190,7 +216,9 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
   List<_PlaceRow> get _filtered {
     return _places.where((place) {
       if (_area != 'all' && place.areaId != _area) return false;
+      if (_province != 'all' && _provinceOf(place.areaId) != _province) return false;
       if (_category != 'all' && place.category != _category) return false;
+      if (_batch != 'all' && place.importBatchId != _batch) return false;
       if (!_statusMatches(place)) return false;
       return placeTextMatches(_search.text, [place.nameAr, place.nameEn, place.category]);
     }).toList()
@@ -386,10 +414,17 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
       return;
     }
     try {
-      final result = await _call('adminBulkPublishPlaces', {'ids': ids});
+      var updatedCount = 0;
+      for (var index = 0; index < ids.length; index += 400) {
+        final end = index + 400 > ids.length ? ids.length : index + 400;
+        final result = await _call('adminBulkPublishPlaces', {'ids': ids.sublist(index, end)});
+        if (result['ok'] == true) {
+          updatedCount += (result['updated'] as num?)?.toInt() ?? 0;
+        }
+      }
       if (!mounted) return;
-      final updated = result['updated'];
-      if (result['ok'] == true && updated is num && updated > 0) {
+      final updated = updatedCount;
+      if (updated > 0) {
         setState(() {
           _places = [
             for (final place in _places)
@@ -403,14 +438,8 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
         _message('تم نشر الأماكن المحددة بنجاح.');
         return;
       }
-      if (result['ok'] == true) {
-        setState(() => _selected.clear());
-        _message(isAr ? 'الأماكن المحددة منشورة بالفعل.' : 'Those places are already published.');
-        return;
-      }
-      final duplicates = result['duplicates'];
-      if (duplicates is List && duplicates.isNotEmpty) return;
-      _message(isAr ? 'تعذر نشر الأماكن المحددة.' : 'Could not publish the selected places.');
+      setState(() => _selected.clear());
+      _message(isAr ? 'الأماكن المحددة منشورة بالفعل.' : 'Those places are already published.');
     } catch (_) {
       _message(isAr ? 'تعذر نشر الأماكن المحددة.' : 'Could not publish the selected places.');
     }
@@ -430,7 +459,12 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
             const SizedBox(height: 8),
             Text('${_areaLabel(place.areaId)} · ${place.category}'),
             Text(place.published ? (isAr ? 'منشور' : 'Published') : (isAr ? 'بانتظار المراجعة' : 'Pending')),
-            Text('${place.lat.toStringAsFixed(5)}, ${place.lng.toStringAsFixed(5)}'),
+            Text('${isAr ? 'خط العرض' : 'Latitude'}: ${place.lat}'),
+            Text('${isAr ? 'خط الطول' : 'Longitude'}: ${place.lng}'),
+            TextButton(
+              onPressed: () => Clipboard.setData(ClipboardData(text: '${place.lat}, ${place.lng}')),
+              child: Text(isAr ? 'نسخ الإحداثيات' : 'Copy coordinates'),
+            ),
           ],
         ),
         actions: [
@@ -440,18 +474,9 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     );
   }
 
-  bool _samePlace(_PlaceRow place, Map<String, Object?> record) {
-    final name = normalizePlaceText('${record['nameAr'] ?? record['name'] ?? ''}');
-    if (name.isEmpty || name != normalizePlaceText(place.nameAr)) return false;
-    final area = '${record['areaId'] ?? ''}'.trim();
-    if (area.isNotEmpty && area != place.areaId) return false;
-    final lat = double.tryParse('${record['lat'] ?? ''}');
-    final lng = double.tryParse('${record['lng'] ?? ''}');
-    if (lat == null || lng == null) return true;
-    return (lat - place.lat).abs() < 0.0008 && (lng - place.lng).abs() < 0.0008;
-  }
-
   Future<void> _importFile() async {
+    final area = await _chooseImportArea();
+    if (area == null) return;
     final file = await pickImportFile();
     final bytes = file?.bytes;
     if (file == null || bytes == null) return;
@@ -459,7 +484,103 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     final records = name.endsWith('.json') || name.endsWith('.csv')
         ? _parseImport(utf8.decode(bytes))
         : _parseExcel(bytes);
-    await _reviewImport(records);
+    await _reviewImport(records, area: area, fileName: file.name);
+  }
+
+  Future<_AreaChoice?> _chooseImportArea() async {
+    if (_areas.isEmpty) {
+      _message('لا توجد منطقة خدمة متاحة.');
+      return null;
+    }
+    var selected = _areas.first.id;
+    return showDialog<_AreaChoice>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final area = _areas.firstWhere((item) => item.id == selected);
+          final province = ServiceAreaCatalog.instance.localizedProvinceName(area.provinceId, isAr: true);
+          return AlertDialog(
+            title: const Text('منطقة الاستيراد'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(province.isEmpty ? 'المحافظة تُقرأ من منطقة الخدمة' : 'المحافظة: $province'),
+                const SizedBox(height: 8),
+                DropdownButton<String>(
+                  value: selected,
+                  isExpanded: true,
+                  items: [
+                    for (final item in _areas)
+                      DropdownMenuItem(value: item.id, child: Text(item.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setLocal(() => selected = value);
+                  },
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, area),
+                child: const Text('متابعة'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  void _downloadTemplate() {
+    final book = Excel.createExcel();
+    final sheet = book['Sheet1'];
+    const headers = [
+      'Name',
+      'Latitude',
+      'Longitude',
+      'English Name',
+      'Category',
+      'Alternative Names',
+      'Data Source',
+    ];
+    for (var column = 0; column < headers.length; column++) {
+      sheet.cell(CellIndex.indexByColumnRow(columnIndex: column, rowIndex: 0)).value = TextCellValue(headers[column]);
+    }
+    final bytes = book.encode();
+    if (bytes == null) return;
+    downloadBytes('places-template.xlsx', bytes);
+  }
+
+  Future<void> _editPinDistance() async {
+    final current = await FirebaseFirestore.instance.doc('config/placesCatalog').get();
+    if (!mounted) return;
+    final existing = current.data()?['pinMatchMeters'];
+    final controller = TextEditingController(text: '${existing is num ? existing.round() : 300}');
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('مسافة اسم الدبوس'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(
+            labelText: 'بالمتر، من 30 إلى 1000',
+            helperText: 'إذا لم يوجد مكان أقرب من هذه المسافة يظهر «موقع محدد على الخريطة».',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ')),
+        ],
+      ),
+    );
+    final meters = int.tryParse(controller.text.trim());
+    controller.dispose();
+    if (saved != true || meters == null) return;
+    await _call('adminSavePlacesSettings', {'pinMatchMeters': meters});
+    _message('تم حفظ مسافة اسم الدبوس.');
   }
 
   Future<void> _importText() async {
@@ -482,63 +603,100 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
       ),
     );
     if (text == null || text.trim().isEmpty) return;
-    await _reviewImport(_parseImport(text));
+    final area = await _chooseImportArea();
+    if (area == null) return;
+    await _reviewImport(_parseImport(text), area: area, fileName: 'pasted.csv');
   }
 
-  Future<void> _reviewImport(List<Map<String, Object?>> records) async {
+  Future<void> _reviewImport(
+    List<Map<String, Object?>> records, {
+    required _AreaChoice area,
+    required String fileName,
+  }) async {
     if (records.isEmpty || !mounted) return;
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    var valid = 0;
-    var invalid = 0;
-    var duplicate = 0;
-    final fresh = <Map<String, Object?>>[];
-    final seen = <String>{};
-    for (final record in records) {
-      final placeName = normalizePlaceText('${record['nameAr'] ?? record['name'] ?? ''}');
-      final lat = double.tryParse('${record['lat'] ?? ''}');
-      final lng = double.tryParse('${record['lng'] ?? ''}');
-      if (placeName.isEmpty || lat == null || lng == null) {
-        invalid += 1;
-        continue;
-      }
-      valid += 1;
-      final key = '$placeName|${record['areaId']}|${lat.toStringAsFixed(4)}|${lng.toStringAsFixed(4)}';
-      final exists = seen.contains(key) || _places.any((place) => _samePlace(place, record));
-      seen.add(key);
-      if (exists) {
-        duplicate += 1;
-        continue;
-      }
-      fresh.add(record);
+    if (records.length > 5000) {
+      _message('الحد الأقصى 5000 مكان في الملف الواحد.');
+      return;
     }
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isAr ? 'مراجعة الاستيراد' : 'Review import'),
-        content: Text(
-          isAr
-              ? 'السجلات ${records.length}\nالصالحة $valid\nالمكررة التي لن تُستورد $duplicate\nإحداثيات غير صالحة $invalid\nالجديد ${fresh.length}\n\nتُحفظ السجلات الجديدة للمراجعة ولا تُنشر تلقائياً.'
-              : 'Records ${records.length}\nValid $valid\nDuplicates skipped $duplicate\nInvalid coordinates $invalid\nNew ${fresh.length}\n\nNew records stay in review and are not published.',
+    final rows = rowsFromRecords(records, areaId: area.id);
+    final existing = [
+      for (final place in _places)
+        ImportExistingPlace(name: place.nameAr, lat: place.lat, lng: place.lng, areaId: place.areaId),
+    ];
+    final result = await Navigator.of(context).push<ImportReviewResult>(
+      MaterialPageRoute(
+        builder: (context) => AdminPlaceImportReview(
+          rows: rows,
+          existing: existing,
+          areaLabel: area.label,
+          areaCenter: area.center,
+          areaRadiusKm: area.radiusKm,
+          boundary: area.boundary,
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
-          FilledButton(
-            onPressed: fresh.isEmpty ? null : () => Navigator.pop(context, true),
-            child: Text(isAr ? 'استيراد الجديد فقط' : 'Import new only'),
-          ),
-        ],
       ),
     );
-    if (approved != true || fresh.isEmpty) return;
+    if (result == null || !mounted) return;
+    final upload = result.rows.where((row) => row.nameAr.trim().isNotEmpty && row.lat != null && row.lng != null).toList();
+    if (upload.isEmpty) return;
+    final publish = result.action == ImportReviewAction.publishValid
+        ? upload.where((row) => row.status == ImportRowStatus.valid).toList()
+        : result.action == ImportReviewAction.publishSelected
+            ? upload.where((row) => row.selected && row.status != ImportRowStatus.invalid && row.status != ImportRowStatus.outside && row.status != ImportRowStatus.reversed).toList()
+            : const <ImportReviewRow>[];
     final batchId = 'imp_${DateTime.now().millisecondsSinceEpoch}';
-    for (var index = 0; index < fresh.length; index += 200) {
-      final end = index + 200 > fresh.length ? fresh.length : index + 200;
-      await _call('adminImportPlaces', {
-        'records': fresh.sublist(index, end),
-        'batchId': batchId,
-      });
+    final summary = classifyImportRows(
+      upload,
+      existing: existing,
+      areaCenter: area.center,
+      areaRadiusKm: area.radiusKm,
+      areaBoundary: area.boundary.isEmpty ? null : area.boundary,
+      resetSelection: false,
+    );
+    var written = 0;
+    var failed = 0;
+    final recordsOut = upload.map((row) => row.toRecord()).toList();
+    for (var index = 0; index < recordsOut.length; index += 400) {
+      final end = index + 400 > recordsOut.length ? recordsOut.length : index + 400;
+      try {
+        final response = await _call('adminImportPlaces', {
+          'records': recordsOut.sublist(index, end),
+          'batchId': batchId,
+          'fileName': fileName,
+          'areaId': area.id,
+          'provinceId': area.provinceId,
+          'summary': {
+            'total': summary.total,
+            'valid': summary.valid,
+            'duplicates': summary.duplicates,
+            'invalid': summary.invalid,
+            'outside': summary.outside,
+            'pending': summary.total,
+          },
+        });
+        written += (response['written'] as num?)?.toInt() ?? 0;
+      } catch (_) {
+        failed += end - index;
+      }
+    }
+    var published = 0;
+    final ids = publish.map((row) => '${row.toRecord()['id']}').toList();
+    for (var index = 0; index < ids.length; index += 400) {
+      final end = index + 400 > ids.length ? ids.length : index + 400;
+      try {
+        final response = await _call('adminBulkPublishPlaces', {'ids': ids.sublist(index, end)});
+        published += (response['updated'] as num?)?.toInt() ?? 0;
+      } catch (_) {
+        failed += end - index;
+      }
     }
     await _sync(full: false);
+    if (!mounted) return;
+    setState(() => _batch = batchId);
+    _message(
+      failed == 0
+          ? 'تم حفظ $written مكان. نُشر $published. السجلات غير المعتمدة تبقى للمراجعة.'
+          : 'تم حفظ $written ونشر $published. تعذر حفظ $failed سجل.',
+    );
   }
 
   List<Map<String, Object?>> _parseImport(String text) {
@@ -578,27 +736,39 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
   String _header(String value) {
     switch (value.trim()) {
       case 'nameAr':
+      case 'Name':
+      case 'name':
+      case 'الاسم':
       case 'اسم المكان بالعربية':
         return 'nameAr';
       case 'nameEn':
+      case 'English Name':
+      case 'english name':
       case 'اسم المكان بالإنجليزية':
         return 'nameEn';
       case 'aliases':
+      case 'Alternative Names':
       case 'أسماء بديلة':
         return 'aliases';
       case 'category':
+      case 'Category':
       case 'التصنيف':
         return 'category';
       case 'areaId':
       case 'منطقة الخدمة':
         return 'areaId';
       case 'lat':
+      case 'Latitude':
+      case 'latitude':
       case 'خط العرض':
         return 'lat';
       case 'lng':
+      case 'Longitude':
+      case 'longitude':
       case 'خط الطول':
         return 'lng';
       case 'source':
+      case 'Data Source':
       case 'المصدر':
         return 'source';
       default:
@@ -627,8 +797,19 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                   children: [
                     for (final doc in snap.docs)
                       ListTile(
-                        title: Text(doc.id),
-                        subtitle: Text('${doc.data()['status'] ?? ''} · ${doc.data()['count'] ?? 0}'),
+                        title: Text('${doc.data()['fileName'] ?? doc.id}'),
+                        subtitle: Text(
+                          '${doc.data()['status'] ?? ''} · الكل ${doc.data()['total'] ?? doc.data()['count'] ?? 0}'
+                          ' · صالح ${doc.data()['valid'] ?? 0} · مكرر ${doc.data()['duplicates'] ?? 0}'
+                          ' · ${doc.data()['areaId'] ?? ''}',
+                        ),
+                        onTap: () {
+                          Navigator.pop(context);
+                          setState(() {
+                            _batch = doc.id;
+                            _page = 0;
+                          });
+                        },
                         trailing: TextButton(
                           onPressed: () async {
                             Navigator.pop(context);
@@ -669,7 +850,7 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            height: 76,
+            height: 52,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -713,6 +894,24 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                   ),
                 ),
                 _filterMenu(
+                  value: _province,
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل المحافظات' : 'All governorates')),
+                    for (final id in {
+                      for (final area in areas)
+                        if (area.provinceId.isNotEmpty) area.provinceId,
+                    })
+                      DropdownMenuItem(
+                        value: id,
+                        child: Text(ServiceAreaCatalog.instance.localizedProvinceName(id, isAr: isAr)),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _province = value ?? 'all';
+                    _page = 0;
+                  }),
+                ),
+                _filterMenu(
                   value: areas.any((area) => area.id == _area) ? _area : 'all',
                   items: [
                     DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل المناطق' : 'All areas')),
@@ -754,16 +953,31 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                   icon: const Icon(Icons.add_location_alt_outlined),
                   label: Text(isAr ? 'إضافة على الخريطة' : 'Add on map'),
                 ),
+                _filterMenu(
+                  value: _batches.contains(_batch) ? _batch : 'all',
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل الدفعات' : 'All batches')),
+                    for (final id in _batches) DropdownMenuItem(value: id, child: Text(id)),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _batch = value ?? 'all';
+                    _page = 0;
+                  }),
+                ),
                 PopupMenuButton<String>(
                   onSelected: (value) {
                     if (value == 'file') _importFile();
                     if (value == 'text') _importText();
+                    if (value == 'template') _downloadTemplate();
                     if (value == 'history') _importHistory();
+                    if (value == 'pin') _editPinDistance();
                   },
                   itemBuilder: (context) => [
                     PopupMenuItem(value: 'file', child: Text(isAr ? 'استيراد Excel أو CSV أو JSON' : 'Import Excel, CSV, or JSON')),
+                    PopupMenuItem(value: 'template', child: Text(isAr ? 'تنزيل قالب Excel' : 'Download Excel template')),
                     PopupMenuItem(value: 'text', child: Text(isAr ? 'لصق JSON أو CSV' : 'Paste JSON or CSV')),
                     PopupMenuItem(value: 'history', child: Text(isAr ? 'سجل الاستيراد' : 'Import history')),
+                    PopupMenuItem(value: 'pin', child: Text(isAr ? 'مسافة اسم الدبوس' : 'Pin name distance')),
                   ],
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -997,6 +1211,8 @@ class _PlaceEditorState extends State<_PlaceEditor> {
   late final TextEditingController _nameAr;
   late final TextEditingController _nameEn;
   late final TextEditingController _category;
+  late final TextEditingController _lat;
+  late final TextEditingController _lng;
   late String _areaId;
   late bool _published;
   late LatLng _point;
@@ -1012,6 +1228,8 @@ class _PlaceEditorState extends State<_PlaceEditor> {
     _areaId = place?.areaId ?? (widget.areas.isEmpty ? '' : widget.areas.first.id);
     _published = place?.published ?? false;
     _point = place == null ? _centerFor(_areaId) : LatLng(place.lat, place.lng);
+    _lat = TextEditingController(text: '${_point.latitude}');
+    _lng = TextEditingController(text: '${_point.longitude}');
     _moved = place != null;
   }
 
@@ -1020,7 +1238,30 @@ class _PlaceEditorState extends State<_PlaceEditor> {
     _nameAr.dispose();
     _nameEn.dispose();
     _category.dispose();
+    _lat.dispose();
+    _lng.dispose();
     super.dispose();
+  }
+
+  void _setPoint(LatLng point, {bool fromFields = false}) {
+    setState(() {
+      _point = point;
+      _moved = true;
+    });
+    if (!fromFields) {
+      _lat.text = '${point.latitude}';
+      _lng.text = '${point.longitude}';
+    }
+    _mapController.move(point, 16);
+  }
+
+  void _applyTypedCoordinates() {
+    final parts = '${_lat.text} ${_lng.text}'.split(RegExp(r'[, ]+')).where((part) => part.isNotEmpty).toList();
+    if (parts.length < 2) return;
+    final lat = double.tryParse(parts[0]);
+    final lng = double.tryParse(parts[1]);
+    if (lat == null || lng == null || lat.abs() > 90 || lng.abs() > 180) return;
+    _setPoint(LatLng(lat, lng), fromFields: true);
   }
 
   LatLng _centerFor(String areaId) {
@@ -1067,17 +1308,14 @@ class _PlaceEditorState extends State<_PlaceEditor> {
               ),
               const SizedBox(height: 8),
               SizedBox(
-                height: 220,
+                height: 360,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: AppMap(
                     mapController: _mapController,
                     center: _point,
                     zoom: 15,
-                    onTap: (_, point) => setState(() {
-                      _point = point;
-                      _moved = true;
-                    }),
+                    onTap: (_, point) => _setPoint(point),
                     markers: [
                       Marker(
                         point: _point,
@@ -1091,7 +1329,23 @@ class _PlaceEditorState extends State<_PlaceEditor> {
                 ),
               ),
               const SizedBox(height: 6),
-              Text('${_point.latitude.toStringAsFixed(5)}, ${_point.longitude.toStringAsFixed(5)}'),
+              TextField(
+                controller: _lat,
+                decoration: InputDecoration(labelText: isAr ? 'خط العرض' : 'Latitude'),
+                onChanged: (_) => _applyTypedCoordinates(),
+              ),
+              TextField(
+                controller: _lng,
+                decoration: InputDecoration(labelText: isAr ? 'خط الطول' : 'Longitude'),
+                onChanged: (_) => _applyTypedCoordinates(),
+              ),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  onPressed: () => Clipboard.setData(ClipboardData(text: '${_point.latitude}, ${_point.longitude}')),
+                  child: Text(isAr ? 'نسخ الإحداثيات' : 'Copy coordinates'),
+                ),
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(isAr ? 'منشور للزبائن' : 'Published for customers'),
@@ -1146,11 +1400,21 @@ class _PlaceDraft {
 }
 
 class _AreaChoice {
-  const _AreaChoice(this.id, this.label, this.center);
+  const _AreaChoice(
+    this.id,
+    this.label,
+    this.center, {
+    this.provinceId = '',
+    this.radiusKm = 12,
+    this.boundary = const [],
+  });
 
   final String id;
   final String label;
   final LatLng center;
+  final String provinceId;
+  final double radiusKm;
+  final List<LatLng> boundary;
 }
 
 class _AreaTotals {
@@ -1171,6 +1435,7 @@ class _PlaceRow {
     required this.lng,
     required this.aliases,
     required this.source,
+    this.importBatchId = '',
   });
 
   factory _PlaceRow.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
@@ -1188,6 +1453,7 @@ class _PlaceRow {
       lng: (data['lng'] as num?)?.toDouble() ?? 0,
       aliases: aliases is List ? [for (final item in aliases) '$item'] : const [],
       source: '${data['source'] ?? ''}',
+      importBatchId: '${data['importBatchId'] ?? ''}',
     );
   }
 
@@ -1205,6 +1471,7 @@ class _PlaceRow {
       lng: (json['lng'] as num?)?.toDouble() ?? 0,
       aliases: aliases is List ? [for (final item in aliases) '$item'] : const [],
       source: '${json['source'] ?? ''}',
+      importBatchId: '${json['importBatchId'] ?? ''}',
     );
   }
 
@@ -1219,6 +1486,7 @@ class _PlaceRow {
   final double lng;
   final List<String> aliases;
   final String source;
+  final String importBatchId;
 
   Map<String, Object> toJson() => {
         'id': id,
@@ -1232,6 +1500,7 @@ class _PlaceRow {
         'lng': lng,
         'aliases': aliases,
         'source': source,
+        'importBatchId': importBatchId,
       };
 
   _PlaceRow copyWith({bool? published, String? status}) {
@@ -1247,6 +1516,7 @@ class _PlaceRow {
       lng: lng,
       aliases: aliases,
       source: source,
+      importBatchId: importBatchId,
     );
   }
 }

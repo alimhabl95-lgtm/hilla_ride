@@ -6,3 +6,5 @@ class PickedImportFile {
 }
 
 Future<PickedImportFile?> pickImportFile() async => null;
+
+void downloadBytes(String filename, List<int> bytes) {}

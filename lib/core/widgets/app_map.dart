@@ -13,6 +13,7 @@ class AppMap extends StatelessWidget {
     this.polylines = const [],
     this.onTap,
     this.onMapReady,
+    this.onPositionChanged,
   });
 
   final MapController mapController;
@@ -22,6 +23,7 @@ class AppMap extends StatelessWidget {
   final List<Polyline> polylines;
   final void Function(TapPosition, LatLng)? onTap;
   final VoidCallback? onMapReady;
+  final void Function(MapCamera, bool)? onPositionChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +34,7 @@ class AppMap extends StatelessWidget {
         initialZoom: zoom,
         onTap: onTap,
         onMapReady: onMapReady,
+        onPositionChanged: onPositionChanged,
       ),
       children: [
         TileLayer(

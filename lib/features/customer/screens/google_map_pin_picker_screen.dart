@@ -241,7 +241,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     final places = LocalPlacesService();
     final nearest = await places.nearest(
       ll.LatLng(point.latitude, point.longitude),
-      maxMeters: 300,
+      maxMeters: PlacesCatalogSync.pinMatchMeters.toDouble(),
       areaId: areaId,
     );
     final landmark = nearest == null
