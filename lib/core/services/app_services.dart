@@ -16,6 +16,7 @@ import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/pricing_service.dart';
 import 'package:hilla_ride/core/services/promo_service.dart';
@@ -1400,6 +1401,18 @@ class RideService {
     } catch (_) {}
   }
 
+  Future<Map<String, Object>> _customerLocationPayload() async {
+    final fix = await CustomerLocationGuard.check(force: true);
+    if (!fix.canBook) {
+      throw StateError(
+        fix.block == CustomerLocationBlock.outside
+            ? 'outside_area'
+            : fix.block.name,
+      );
+    }
+    return fix.toRidePayload();
+  }
+
   Future<Ride> bookRide({
     required String customerId,
     required String pickupLabel,
@@ -1480,6 +1493,7 @@ class RideService {
         'destinationLng': destination.longitude,
         'districtId': resolvedDistrictId,
         'subDistrictId': resolvedSubDistrictId,
+        ...await _customerLocationPayload(),
         'fareAmountIqd': fareAmountIqd,
         'distanceKm': distanceKm,
         if (originalFareIqd > 0) 'originalFareIqd': originalFareIqd,

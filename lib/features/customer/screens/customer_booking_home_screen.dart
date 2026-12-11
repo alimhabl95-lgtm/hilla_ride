@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
+import 'package:hilla_ride/core/services/customer_location_guard.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
@@ -37,31 +39,52 @@ class CustomerBookingHomeScreen extends StatefulWidget {
       _CustomerBookingHomeScreenState();
 }
 
-class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen> {
+class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
+    with WidgetsBindingObserver {
   static const _hashimiyaId = 'hashimiya';
 
   String? _subDistrictId;
   var _booking = false;
+  var _locating = true;
+  CustomerLocationFix _fix = const CustomerLocationFix(
+    block: CustomerLocationBlock.none,
+  );
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     ServiceAreaCatalog.instance.addListener(_onAreas);
-    final last = widget.user.lastBookedSubDistrictId.trim();
-    if (last.isNotEmpty) _subDistrictId = last;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      context.read<AppState>().pricingService.prefetchConfig(
-            districtId: _districtId,
-            subDistrictId: _subDistrictId,
-          );
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLocation());
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     ServiceAreaCatalog.instance.removeListener(_onAreas);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshLocation();
+  }
+
+  Future<void> _refreshLocation() async {
+    unawaited(PlacesCatalogSync.refresh());
+    final fix = await CustomerLocationGuard.check(force: true);
+    if (!mounted) return;
+    setState(() {
+      _fix = fix;
+      _locating = false;
+      if (fix.canBook && fix.area != null) {
+        _subDistrictId = fix.area!.id;
+        context.read<AppState>().pricingService.prefetchConfig(
+              districtId: _districtId,
+              subDistrictId: fix.area!.id,
+            );
+      }
+    });
   }
 
   void _onAreas() {
@@ -84,26 +107,27 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen> {
         .toList();
   }
 
-  RegionSearchContext get _region => RegionSearchContext(
-        districtId: _districtId,
-        subDistrictId: _subDistrictId,
-      );
-
   Future<void> _book() async {
     final l10n = AppLocalizations.of(context)!;
-    final subId = _subDistrictId?.trim() ?? '';
-    if (subId.isEmpty || _booking) {
-      if (subId.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.selectSubDistrictRequired)),
-        );
-      }
+    if (_booking) return;
+    final fix = await CustomerLocationGuard.check(force: true);
+    if (!mounted) return;
+    if (!fix.canBook || fix.area == null) {
+      setState(() => _fix = fix);
       return;
     }
+    final subId = fix.area!.id;
+    setState(() {
+      _fix = fix;
+      _subDistrictId = subId;
+      _booking = true;
+    });
 
-    setState(() => _booking = true);
     try {
-      final region = _region;
+      final region = RegionSearchContext(
+        districtId: _districtId,
+        subDistrictId: subId,
+      );
       final pickup = await Navigator.of(context).push<PlaceResult>(
         MaterialPageRoute(
           builder: (_) => GoogleMapPinPickerScreen(
@@ -112,7 +136,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen> {
             region: region,
             isPickup: true,
             centerOnGps: true,
-            initialPoint: _subCenter(subId),
+            initialPoint: fix.point ?? _subCenter(subId),
           ),
         ),
       );
@@ -174,6 +198,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen> {
     final selected = subs.any((sub) => sub.id == _subDistrictId)
         ? _subDistrictId
         : null;
+    final canBook = !_locating && _fix.canBook;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF7F8F6),
@@ -199,21 +224,26 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen> {
                       ),
                     ],
                     const SizedBox(height: 12),
-                    _AreaCard(
-                      isAr: isAr,
-                      governorate: isAr ? 'محافظة بابل' : 'Babil Governorate',
-                      district: l10n.fixedCustomerDistrictLabel,
-                      subs: subs,
-                      selectedId: selected,
-                      onChanged: (id) {
-                        setState(() => _subDistrictId = id);
-                        context.read<AppState>().pricingService.prefetchConfig(
-                              districtId: _districtId,
-                              subDistrictId: id,
-                            );
-                      },
-                    ),
+                    if (canBook)
+                      _AreaCard(
+                        isAr: isAr,
+                        governorate: isAr ? 'محافظة بابل' : 'Babil Governorate',
+                        district: l10n.fixedCustomerDistrictLabel,
+                        subs: subs,
+                        selectedId: selected,
+                        areaName: isAr
+                            ? (_fix.area?.nameAr ?? '')
+                            : (_fix.area?.nameEn ?? ''),
+                      )
+                    else
+                      _LocationBlock(
+                        isAr: isAr,
+                        locating: _locating,
+                        fix: _fix,
+                        onRetry: _refreshLocation,
+                      ),
                     const SizedBox(height: 20),
+                    if (canBook)
                     SizedBox(
                       height: 64,
                       width: double.infinity,
@@ -265,7 +295,7 @@ class _AreaCard extends StatelessWidget {
     required this.district,
     required this.subs,
     required this.selectedId,
-    required this.onChanged,
+    required this.areaName,
   });
 
   final bool isAr;
@@ -273,41 +303,141 @@ class _AreaCard extends StatelessWidget {
   final String district;
   final List<ServiceSubDistrict> subs;
   final String? selectedId;
-  final ValueChanged<String?> onChanged;
+  final String areaName;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final selected = subs.where((sub) => sub.id == selectedId);
+    final label = areaName.trim().isNotEmpty
+        ? areaName
+        : (selected.isEmpty
+            ? ''
+            : (isAr ? selected.first.nameAr : selected.first.nameEn));
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
         child: Column(
           children: [
             _FixedRow(label: l10n.governorateLabel, value: governorate),
             _FixedRow(label: l10n.districtLabel, value: district),
-            DropdownButtonFormField<String>(
-              value: selectedId,
-              isExpanded: true,
-              decoration: InputDecoration(
-                labelText: l10n.subDistrictLabel,
-                border: InputBorder.none,
-              ),
-              hint: Text(l10n.selectSubDistrictHint),
-              items: [
-                for (final sub in subs)
-                  DropdownMenuItem(
-                    value: sub.id,
-                    child: Text(isAr ? sub.nameAr : sub.nameEn),
+            _FixedRow(label: l10n.subDistrictLabel, value: label),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LocationBlock extends StatelessWidget {
+  const _LocationBlock({
+    required this.isAr,
+    required this.locating,
+    required this.fix,
+    required this.onRetry,
+  });
+
+  final bool isAr;
+  final bool locating;
+  final CustomerLocationFix fix;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    if (locating) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    final copy = _copy(l10n);
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              copy.$1,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
                   ),
-              ],
-              onChanged: subs.isEmpty ? null : onChanged,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              copy.$2,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => onRetry(),
+              child: Text(copy.$3),
             ),
           ],
         ),
       ),
     );
+  }
+
+  (String, String, String) _copy(AppLocalizations l10n) {
+    switch (fix.block) {
+      case CustomerLocationBlock.serviceDisabled:
+        return isAr
+            ? (
+                'خدمة الموقع متوقفة',
+                'يرجى تشغيل خدمة الموقع ثم إعادة التحقق.',
+                'إعادة التحقق من موقعي',
+              )
+            : (
+                'Location is turned off',
+                'Turn on location services, then check again.',
+                'Check my location again',
+              );
+      case CustomerLocationBlock.permissionDenied:
+        return isAr
+            ? (
+                'يلزم السماح بالموقع',
+                l10n.locationPermissionDenied,
+                'إعادة التحقق من موقعي',
+              )
+            : (
+                'Location permission is required',
+                l10n.locationPermissionDenied,
+                'Check my location again',
+              );
+      case CustomerLocationBlock.inaccurate:
+        return isAr
+            ? (
+                'الموقع غير دقيق بما يكفي',
+                'انتقل إلى مكان مفتوح ثم أعد التحقق من موقعك.',
+                'إعادة التحقق من موقعي',
+              )
+            : (
+                'Location is not accurate enough',
+                'Move to an open area, then check your location again.',
+                'Check my location again',
+              );
+      case CustomerLocationBlock.outside:
+      case CustomerLocationBlock.none:
+        return isAr
+            ? (
+                'أنت خارج منطقة الخدمة',
+                'نعتذر، خدمة هلو تكتك غير متوفرة في موقعك الحالي. نعمل على التوسع لتغطية مناطق جديدة قريباً.',
+                'إعادة التحقق من موقعي',
+              )
+            : (
+                'You are outside our service area.',
+                'Hello TukTuk is currently unavailable at your location. We are working to expand our service to more areas.',
+                'Check my location again',
+              );
+    }
   }
 }
 

@@ -1,4 +1,6 @@
-const { isWithinBoundary, distanceKm } = require("./geo");
+const { isWithinBoundary } = require("./geo");
+const { assertCustomerCanBook } = require("./service_area_gate");
+const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
 const { planDriverCancel } = require("./ride_redistribute");
 const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
@@ -65,14 +67,16 @@ function createRidesModule({
     districtId,
     subDistrictId,
     pickup,
-    destination,
   }) {
     if (!subDistrictId) return;
     const subSnap = await db().collection("serviceSubDistricts").doc(subDistrictId).get();
-    if (!subSnap.exists) {
+    const knownArea = (bundledAreas.areas || []).some((area) => area.id === subDistrictId);
+    if (!subSnap.exists && !knownArea) {
       throw new functions.https.HttpsError("failed-precondition", "area_inactive");
     }
-    const sub = subSnap.data() || {};
+    const sub = subSnap.exists
+      ? (subSnap.data() || {})
+      : { districtId: "hashimiya", provinceId: "babil", countryId: "iq", status: "active" };
     if (String(sub.status || "inactive") !== "active") {
       throw new functions.https.HttpsError("failed-precondition", "area_inactive");
     }
@@ -101,17 +105,8 @@ function createRidesModule({
       boundary: Array.isArray(sub.boundary) ? sub.boundary : undefined,
     };
 
-    function pointAllowed(point) {
-      if (selected.boundary && selected.boundary.length >= 3) {
-        return isWithinBoundary(point, selected.center, selected.radiusKm, selected.boundary);
-      }
-      const radius = Number(selected.radiusKm) || 18;
-      return distanceKm(selected.center, point) <= radius + 2;
-    }
-
-    for (const point of [pickup, destination]) {
-      if (!point) continue;
-      if (!pointAllowed(point)) {
+    if (pickup && selected.boundary && selected.boundary.length >= 3) {
+      if (!isWithinBoundary(pickup, selected.center, selected.radiusKm, selected.boundary)) {
         throw new functions.https.HttpsError("failed-precondition", "outside_area");
       }
     }
@@ -669,11 +664,19 @@ function createRidesModule({
       );
     }
 
+    await assertCustomerCanBook({
+      db: db(),
+      customerId,
+      data,
+      subDistrictId,
+      pickup: { lat: pickupLat, lng: pickupLng },
+      destination: { lat: destinationLat, lng: destinationLng },
+    });
+
     await assertWithinServiceArea({
       districtId,
       subDistrictId,
       pickup: { lat: pickupLat, lng: pickupLng },
-      destination: { lat: destinationLat, lng: destinationLng },
     });
 
     await assertFareMatchesQuote({

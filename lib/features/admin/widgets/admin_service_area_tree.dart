@@ -3,6 +3,7 @@ import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/features/admin/screens/admin_area_boundary_editor_screen.dart';
+import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_areas_panel.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -96,6 +97,21 @@ class _AdminServiceAreaTreeState extends State<AdminServiceAreaTree> {
                           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                 color: const Color(0xFF6B7280),
                               ),
+                        ),
+                        const SizedBox(height: 12),
+                        Align(
+                          alignment: AlignmentDirectional.centerStart,
+                          child: FilledButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const AdminPlacesScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.place_outlined),
+                            label: Text(isAr ? 'إدارة الأماكن' : 'Places'),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         TextField(

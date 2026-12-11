@@ -1990,6 +1990,13 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
   const originLng = parseCoord(data?.originLng, "originLng");
   const destLat = parseCoord(data?.destLat, "destLat");
   const destLng = parseCoord(data?.destLng, "destLng");
+  const { assertFareRouteAllowed } = require("./service_area_gate");
+  await assertFareRouteAllowed({
+    db: admin.firestore(),
+    data: data || {},
+    origin: { lat: originLat, lng: originLng },
+    destination: { lat: destLat, lng: destLng },
+  });
 
   const language = String(data?.language || "ar").trim() || "ar";
   const params = new URLSearchParams({
@@ -6513,6 +6520,16 @@ const ridesRuntime = createRidesModule({
   promotionsRuntime,
 });
 exports.createRide = ridesRuntime.createRide;
+const { createPlacesAdmin } = require("./places_admin");
+const placesAdmin = createPlacesAdmin({
+  functions,
+  admin,
+  assertAdminPermission,
+});
+exports.adminSeedPlaces = placesAdmin.adminSeedPlaces;
+exports.adminImportPlaces = placesAdmin.adminImportPlaces;
+exports.adminSavePlace = placesAdmin.adminSavePlace;
+exports.adminPublishAreaBoundaries = placesAdmin.adminPublishAreaBoundaries;
 exports.acceptRide = ridesRuntime.acceptRide;
 exports.rejectRide = ridesRuntime.rejectRide;
 exports.startRide = ridesRuntime.startRide;

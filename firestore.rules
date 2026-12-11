@@ -848,6 +848,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /places/{placeId} {
+      allow read: if isAdminUser()
+        || (signedIn() && resource.data.published == true);
+      allow create, update, delete: if false;
+    }
+
+    match /config/placesCatalog {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
   }
 
 }

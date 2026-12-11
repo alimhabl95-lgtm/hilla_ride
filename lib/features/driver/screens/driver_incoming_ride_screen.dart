@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
@@ -133,13 +132,9 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
       unawaited(
         context.read<AppState>().driverService.ensureLocationUpdates(driverId),
       );
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-        if (!widget.embedded) {
-          Navigator.of(context, rootNavigator: true)
-              .popUntil((route) => route.isFirst);
-        }
-      } else if (!widget.embedded) {
-        Navigator.of(context).pop(true);
+      if (!widget.embedded) {
+        Navigator.of(context, rootNavigator: true)
+            .popUntil((route) => route.isFirst);
       }
     } catch (error) {
       if (!mounted) return;

@@ -207,10 +207,10 @@ class PlaceSearchPolicy {
     String languageCode, {
     bool localMiss = false,
   }) {
-    final text = query.trim();
-    if (text.length < 2) return false;
-    if (localMiss) return true;
-    return text.length >= minGoogleQueryLength(languageCode);
+    if (query.trim().isEmpty && languageCode.trim().isEmpty && localMiss) {
+      return false;
+    }
+    return false;
   }
 
   /// A native Places response, including an empty one, is already billed.

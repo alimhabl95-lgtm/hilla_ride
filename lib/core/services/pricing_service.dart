@@ -5,6 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
+import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -420,6 +421,15 @@ class PricingService {
     PricingConfig? config,
     bool preferFastEstimate = false,
   }) async {
+    final fix = await CustomerLocationGuard.check();
+    if (!fix.canBook) {
+      return const RideQuote(
+        distanceKm: 0,
+        durationMinutes: 0,
+        outOfService: true,
+      );
+    }
+
     if (!RideLocationRules.areDistinct(pickup, destination)) {
       return const RideQuote(
         distanceKm: 0,
@@ -458,10 +468,28 @@ class PricingService {
       );
     }
 
-    final route = await _drivingDistanceService.getDrivingRoute(
-      pickup,
-      destination,
-    );
+    final DrivingRouteInfo route;
+    try {
+      route = await _drivingDistanceService.getDrivingRoute(
+        pickup,
+        destination,
+        fareGuard: fix.toRidePayload(),
+      );
+    } catch (error) {
+      final text = error.toString();
+      if (text.contains('outside_area') ||
+          text.contains('location_required') ||
+          text.contains('location_inaccurate') ||
+          text.contains('location_stale') ||
+          text.contains('area_mismatch')) {
+        return const RideQuote(
+          distanceKm: 0,
+          durationMinutes: 0,
+          outOfService: true,
+        );
+      }
+      rethrow;
+    }
 
     final area = (subDistrictId != null && subDistrictId.trim().isNotEmpty)
         ? ServiceAreaCatalog.instance.subDistrictConfig(subDistrictId.trim())

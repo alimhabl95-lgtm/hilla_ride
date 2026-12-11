@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/utils/arabic_place_match.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -13,15 +15,20 @@ class LocalPlace {
     required this.keywords,
     required this.lat,
     required this.lon,
+    this.areaId = '',
   });
 
   factory LocalPlace.fromJson(Map<String, dynamic> json) {
+    final keywords = json['keywords'];
     return LocalPlace(
-      nameEn: json['nameEn'] as String,
-      nameAr: json['nameAr'] as String,
-      keywords: (json['keywords'] as List<dynamic>).cast<String>(),
-      lat: (json['lat'] as num).toDouble(),
-      lon: (json['lon'] as num).toDouble(),
+      nameEn: (json['nameEn'] as String?) ?? (json['nameAr'] as String?) ?? '',
+      nameAr: (json['nameAr'] as String?) ?? (json['nameEn'] as String?) ?? '',
+      keywords: keywords is List
+          ? keywords.map((item) => item.toString()).toList()
+          : const [],
+      lat: (json['lat'] as num?)?.toDouble() ?? 0,
+      lon: (json['lon'] as num?)?.toDouble() ?? 0,
+      areaId: (json['areaId'] as String?) ?? '',
     );
   }
 
@@ -30,6 +37,7 @@ class LocalPlace {
   final List<String> keywords;
   final double lat;
   final double lon;
+  final String areaId;
 
   PlaceResult toPlaceResult({required bool preferArabic}) {
     return PlaceResult(
@@ -43,20 +51,44 @@ class LocalPlace {
 class LocalPlacesService {
   LocalPlacesService();
 
-  List<LocalPlace>? _places;
-  Future<List<LocalPlace>>? _loadFuture;
+  static List<LocalPlace>? _places;
+  static Future<List<LocalPlace>>? _loadFuture;
+
+  static void invalidate() {
+    _places = null;
+    _loadFuture = null;
+  }
 
   Future<List<LocalPlace>> _ensureLoaded() {
     return _loadFuture ??= _loadPlaces();
   }
 
   Future<List<LocalPlace>> _loadPlaces() async {
-    final raw = await rootBundle.loadString('assets/data/hilla_places.json');
-    final data = jsonDecode(raw) as List<dynamic>;
-    _places = data
-        .map((item) => LocalPlace.fromJson(item as Map<String, dynamic>))
-        .toList();
+    final hillaRaw = await rootBundle.loadString('assets/data/hilla_places.json');
+    final publishedRaw =
+        await rootBundle.loadString('assets/data/published_places.json');
+    final hilla = _decodePlaces(hillaRaw).where((place) => place.areaId.isEmpty);
+    final cached = await PlacesCatalogSync.readCache();
+    final published = (cached != null && cached.isNotEmpty)
+        ? cached
+        : _decodePlaces(publishedRaw);
+    _places = [...published, ...hilla];
+    unawaited(PlacesCatalogSync.refresh());
     return _places!;
+  }
+
+  List<LocalPlace> _decodePlaces(String raw) {
+    final data = jsonDecode(raw) as List<dynamic>;
+    return data
+        .map((item) => LocalPlace.fromJson(item as Map<String, dynamic>))
+        .where((place) => place.lat != 0 && place.lon != 0 && place.nameAr.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> replacePublished(List<LocalPlace> published) async {
+    final current = await _ensureLoaded();
+    final kept = current.where((place) => place.areaId.isEmpty);
+    _places = [...published, ...kept];
   }
 
   Future<List<PlaceResult>> listAll({bool preferArabic = true}) async {
@@ -98,7 +130,36 @@ class LocalPlacesService {
     );
   }
 
-  Future<List<PlaceResult>> search(String query, {String acceptLanguage = 'en'}) async {
+  Future<LocalPlace?> nearest(
+    LatLng point, {
+    double maxMeters = 150,
+    String? areaId,
+  }) async {
+    final places = await _ensureLoaded();
+    LocalPlace? best;
+    var bestMeters = maxMeters;
+    for (final place in places) {
+      if (areaId != null && areaId.isNotEmpty && place.areaId != areaId) {
+        continue;
+      }
+      final meters = const Distance().as(
+        LengthUnit.Meter,
+        point,
+        LatLng(place.lat, place.lon),
+      );
+      if (meters <= bestMeters) {
+        bestMeters = meters;
+        best = place;
+      }
+    }
+    return best;
+  }
+
+  Future<List<PlaceResult>> search(
+    String query, {
+    String acceptLanguage = 'en',
+    String? areaId,
+  }) async {
     final trimmed = query.trim();
     final minLength = _arabicScript.hasMatch(trimmed) ? 1 : 2;
     if (trimmed.length < minLength) {
@@ -112,6 +173,9 @@ class LocalPlacesService {
     final scored = <({LocalPlace place, int score})>[];
 
     for (final place in places) {
+      if (areaId != null && areaId.isNotEmpty && place.areaId != areaId) {
+        continue;
+      }
       final score = _scorePlace(place, normalizedQuery);
       if (score > 0) {
         scored.add((place: place, score: score));

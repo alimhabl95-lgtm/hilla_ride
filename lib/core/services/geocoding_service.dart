@@ -73,91 +73,11 @@ class GeocodingService {
       return const [];
     }
 
-    final languageCode = acceptLanguage.startsWith('ar') ? 'ar' : 'en';
-    final center = region.searchCenter;
-    final radiusKm = region.searchBiasRadiusKm;
-    final regionLabel = region.label(isArabic: acceptLanguage.startsWith('ar'));
-
-    final localResults = await filterPlacesInRegion(
+    return filterPlacesInRegion(
       trimmed,
       region,
       acceptLanguage: acceptLanguage,
     );
-    if (!PlaceSearchPolicy.shouldQueryGoogle(
-      trimmed,
-      languageCode,
-      localMiss: localResults.isEmpty,
-    )) {
-      return localResults;
-    }
-
-    List<PlaceResult> googleResults = await _searchGooglePlaces(
-      query: trimmed,
-      center: center,
-      radiusKm: radiusKm,
-      languageCode: languageCode,
-      regionLabel: regionLabel,
-      allowTextFallback: allowTextFallback,
-      area: PlacesAreaRestriction.fromRegion(region),
-    );
-    final pending = googleResults.where((place) => place.coordinatesPending);
-    final located =
-        googleResults.where((place) => !place.coordinatesPending).toList();
-
-    // Prefer Google + local first; OSM supplements only if still thin.
-    var merged = _mergeNearDistrict(
-      region: region,
-      center: center,
-      radiusKm: radiusKm,
-      groups: [localResults, located],
-    );
-    if (pending.isNotEmpty) {
-      merged = _dedupePlaces([...pending, ...merged]);
-    }
-
-    if (merged.length < 8) {
-      final onlineResults = await Future.wait([
-            _photonSearch(trimmed, acceptLanguage, center, radiusKm),
-            _overpassSearch(trimmed, center, radiusKm),
-            _nominatimSearch(
-              trimmed,
-              acceptLanguage,
-              center,
-              radiusKm,
-              regionLabel,
-            ),
-          ]).timeout(
-            const Duration(seconds: 6),
-            onTimeout: () => const [[], [], []],
-          );
-
-      merged = _mergeNearDistrict(
-        region: region,
-        center: center,
-        radiusKm: radiusKm,
-        groups: [merged, ...onlineResults],
-      );
-    }
-
-    if (merged.isEmpty) {
-      final categoryResults =
-          await _overpassCategorySearch(trimmed, center, radiusKm);
-      merged = _mergeNearDistrict(
-        region: region,
-        center: center,
-        radiusKm: radiusKm,
-        groups: [categoryResults],
-      );
-    }
-
-    if (merged.isEmpty && !region.hasSubDistrict) {
-      merged = _mergeInBabilBox(
-        center: center,
-        groups: [localResults, googleResults],
-      );
-    }
-
-    return merged;
   }
 
   /// Starts a new Autocomplete session. Call when the search screen opens.
@@ -255,9 +175,6 @@ class GeocodingService {
     RegionSearchContext region, {
     String acceptLanguage = 'en',
   }) async {
-    final center = region.searchCenter;
-    final radiusKm = region.searchBiasRadiusKm;
-
     final local = await _localPlaces.listAll(preferArabic: acceptLanguage.startsWith('ar'));
     final localInRegion = local.where((place) {
       final point = LatLng(place.latitude, place.longitude);
@@ -276,14 +193,7 @@ class GeocodingService {
       );
     }).toList();
 
-    final osmNearby = await _overpassNearbyPois(center, radiusKm);
-
-    return _mergeNearDistrict(
-      region: region,
-      center: center,
-      radiusKm: radiusKm,
-      groups: [localInRegion, osmNearby],
-    );
+    return localInRegion;
   }
 
   Future<List<PlaceResult>> filterPlacesInRegion(
@@ -291,7 +201,12 @@ class GeocodingService {
     RegionSearchContext region, {
     String acceptLanguage = 'en',
   }) async {
-    final local = await _localPlaces.filter(query, preferArabic: true);
+    final local = await _localPlaces.search(
+      query,
+      acceptLanguage: acceptLanguage,
+      areaId: region.subDistrictId,
+    );
+    if (region.hasSubDistrict) return local;
     return local.where((place) {
       final point = LatLng(place.latitude, place.longitude);
       if (region.hasSubDistrict) {
@@ -822,6 +737,17 @@ out center 40;
 
     final languageCode = acceptLanguage.startsWith('ar') ? 'ar' : 'en';
     final isArabic = languageCode == 'ar';
+    final nearest = await _localPlaces.nearest(
+      point,
+      maxMeters: 150,
+      areaId: region?.subDistrictId,
+    );
+    if (nearest != null) {
+      final landmark = isArabic
+          ? nearest.nameAr
+          : (nearest.nameEn.trim().isNotEmpty ? nearest.nameEn : nearest.nameAr);
+      if (landmark.trim().isNotEmpty) return landmark.trim();
+    }
     final cacheKey =
         '${point.latitude.toStringAsFixed(4)},${point.longitude.toStringAsFixed(4)}|$languageCode';
     final now = DateTime.now();

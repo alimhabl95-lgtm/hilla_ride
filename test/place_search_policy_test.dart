@@ -6,13 +6,13 @@ import 'package:latlong2/latlong.dart';
 void main() {
   test('google search waits for a useful query length', () {
     expect(PlaceSearchPolicy.shouldQueryGoogle('ا', 'ar'), isFalse);
-    expect(PlaceSearchPolicy.shouldQueryGoogle('سي', 'ar'), isTrue);
+    expect(PlaceSearchPolicy.shouldQueryGoogle('سي', 'ar'), isFalse);
     expect(PlaceSearchPolicy.shouldQueryGoogle('hi', 'en'), isFalse);
     expect(
       PlaceSearchPolicy.shouldQueryGoogle('hi', 'en', localMiss: true),
-      isTrue,
+      isFalse,
     );
-    expect(PlaceSearchPolicy.shouldQueryGoogle('hilla', 'en'), isTrue);
+    expect(PlaceSearchPolicy.shouldQueryGoogle('hilla', 'en'), isFalse);
     expect(PlaceSearchPolicy.usesAutocompleteSession, isTrue);
     expect(PlaceSearchPolicy.shouldFallbackToTextSearch(0), isTrue);
     expect(PlaceSearchPolicy.shouldFallbackToTextSearch(3), isFalse);

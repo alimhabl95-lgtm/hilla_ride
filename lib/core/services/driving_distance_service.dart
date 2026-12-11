@@ -56,9 +56,14 @@ class DrivingDistanceService {
 
   Future<DrivingRouteInfo> getDrivingRoute(
     LatLng origin,
-    LatLng destination,
-  ) async {
-    final detailed = await getDrivingRouteDetails(origin, destination);
+    LatLng destination, {
+    Map<String, Object>? fareGuard,
+  }) async {
+    final detailed = await getDrivingRouteDetails(
+      origin,
+      destination,
+      fareGuard: fareGuard,
+    );
     return detailed;
   }
 
@@ -67,6 +72,7 @@ class DrivingDistanceService {
     LatLng origin,
     LatLng destination, {
     String languageCode = 'ar',
+    Map<String, Object>? fareGuard,
   }) async {
     if (!MapsConfig.useGooglePlacesHttp) {
       return _estimateFromStraightLine(origin, destination);
@@ -89,6 +95,7 @@ class DrivingDistanceService {
         origin,
         destination,
         languageCode: languageCode,
+        fareGuard: fareGuard,
       );
       if (cloudRoute != null && cloudRoute.isRoadRoute) {
         _routeCache[cacheKey] = (info: cloudRoute, at: DateTime.now());
@@ -159,6 +166,7 @@ class DrivingDistanceService {
     LatLng origin,
     LatLng destination, {
     String languageCode = 'ar',
+    Map<String, Object>? fareGuard,
   }) async {
     try {
       final callable = _functions.httpsCallable('getDrivingRoute');
@@ -169,6 +177,8 @@ class DrivingDistanceService {
             'destLat': destination.latitude,
             'destLng': destination.longitude,
             'language': languageCode,
+            if (fareGuard != null) 'purpose': 'fare',
+            if (fareGuard != null) ...fareGuard,
           })
           .timeout(_cloudTimeout);
       final data = Map<String, dynamic>.from(result.data as Map);
@@ -191,9 +201,20 @@ class DrivingDistanceService {
         steps: steps,
       );
     } catch (error) {
+      if (fareGuard != null && _isServiceAreaBlock(error)) rethrow;
       if (kDebugMode) debugPrint('Cloud driving route failed: $error');
       return null;
     }
+  }
+
+  bool _isServiceAreaBlock(Object error) {
+    final text = error.toString();
+    return text.contains('outside_area') ||
+        text.contains('location_required') ||
+        text.contains('location_inaccurate') ||
+        text.contains('location_stale') ||
+        text.contains('area_mismatch') ||
+        text.contains('duplicate_request');
   }
 
   Future<DrivingRouteInfo?> _tryDirectionsRouteDetails(

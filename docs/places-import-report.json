@@ -1,0 +1,25 @@
+{
+  "sourceRows": 1033,
+  "published": 168,
+  "review": 751,
+  "rejected": 28,
+  "duplicates": 86,
+  "publishedByArea": {
+    "shumali": 62,
+    "madhatiyah": 39,
+    "qasim": 52,
+    "siyahi": 15
+  },
+  "reviewByArea": {
+    "siyahi": 133,
+    "qasim": 179,
+    "hashimiya_center": 85,
+    "shumali": 176,
+    "madhatiyah": 178
+  },
+  "baghdadResolved": null,
+  "sampleQasim": {
+    "name": "ابرهيم لصيانة الموبايلات",
+    "resolved": "qasim"
+  }
+}

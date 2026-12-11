@@ -328,6 +328,7 @@ class ServiceSubDistrict {
     required this.center,
     this.searchRadiusKm = 22,
     this.boundary,
+    this.priority = 1,
     this.status = ServiceAreaStatus.active,
     this.services = const [ServiceTypeIds.ride],
     this.commissionPercent,
@@ -348,6 +349,7 @@ class ServiceSubDistrict {
   /// Optional Admin-drawn geofence polygon (open ring). When null, an
   /// effective boundary is synthesized from [center] + [searchRadiusKm].
   final List<LatLng>? boundary;
+  final int priority;
   final ServiceAreaStatus status;
   final List<String> services;
   final double? commissionPercent;
@@ -374,6 +376,7 @@ class ServiceSubDistrict {
         'longitude': center.longitude,
         'searchRadiusKm': searchRadiusKm,
         if (boundary != null) 'boundary': boundaryToMapList(boundary),
+        'priority': priority,
         'status': status.value,
         'services': services,
         'useGlobalCommission': useGlobalCommission,
@@ -400,6 +403,7 @@ class ServiceSubDistrict {
       ),
       searchRadiusKm: (data['searchRadiusKm'] as num?)?.toDouble() ?? 22,
       boundary: boundaryFromDynamic(data['boundary']),
+      priority: (data['priority'] as num?)?.toInt() ?? 1,
       status: ServiceAreaStatusX.fromString(data['status'] as String?),
       services: (data['services'] as List<dynamic>?)
               ?.map((e) => e.toString())

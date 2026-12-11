@@ -301,6 +301,8 @@ class ServiceAreaCatalog extends ChangeNotifier {
     return id;
   }
 
+  List<ServiceSubDistrict> get activeSubs => _subById.values.toList();
+
   /// True if [point] falls inside any active sub-district's effective
   /// boundary (Admin-drawn polygon, or one synthesized from center + radius).
   bool isWithinAnyActiveArea(LatLng point) {
