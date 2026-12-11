@@ -113,7 +113,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickup => 'Pickup';
 
   @override
-  String get destination => 'Destination';
+  String get destination => 'Arrival point';
 
   @override
   String get searchPlaces => 'Search places in Hilla';
@@ -253,7 +253,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get routeToPickup => 'To customer pickup';
 
   @override
-  String get routeToDestination => 'Pickup to destination';
+  String get routeToDestination => 'Pickup to arrival point';
 
   @override
   String get firebaseSetupRequired =>
@@ -316,7 +316,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get navigateToCustomer => 'Navigate to Customer';
 
   @override
-  String get navigateToDestination => 'Navigate to Destination';
+  String get navigateToDestination => 'Navigate to arrival point';
 
   @override
   String get navigationAppUnavailable => 'Could not open Waze or Google Maps';
@@ -355,7 +355,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get driverOnWaze => 'Driver on Waze';
 
   @override
-  String get destinationOnWaze => 'Destination on Waze';
+  String get destinationOnWaze => 'Arrival point on Waze';
 
   @override
   String get endRide => 'End ride';
@@ -532,11 +532,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pickupDestinationRequired =>
-      'Choose pickup and destination first.';
+      'Choose the pickup and arrival point first.';
 
   @override
   String get pickupDestinationMustDiffer =>
-      'Pickup and destination must be different places (at least 100 m apart).';
+      'Pickup and arrival point must be different places (at least 100 m apart).';
+
+  @override
+  String get confirmPickupPoint => 'Confirm pickup';
+
+  @override
+  String get confirmArrivalPoint => 'Confirm arrival point';
+
+  @override
+  String get approximateDistance => 'Approximate distance';
 
   @override
   String get governorateLabel => 'Governorate';

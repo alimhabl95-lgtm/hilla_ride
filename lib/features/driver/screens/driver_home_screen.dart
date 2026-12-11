@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
@@ -26,7 +25,6 @@ import 'package:hilla_ride/features/driver/widgets/driver_dashboard_daily_stat_c
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_monthly_stat_cards.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_delivery_orders_panel.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_ride_map_panel.dart';
-import 'package:hilla_ride/features/shared/widgets/announcement_banner.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/features/shared/widgets/ride_earnings_summary.dart';
@@ -132,9 +130,27 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       catalog.removeListener(onAreas);
     }
     if (!mounted) return;
-    final districtId = driver.assignedDistrictId.trim();
+    if (driver.hasActiveRide) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'لا يمكن تغيير المنطقة أثناء رحلة'
+                : 'The work area cannot change during a ride',
+          ),
+        ),
+      );
+      return;
+    }
+    var districtId = 'hashimiya';
+    for (final district in catalog.activeDistrictsForProvince(null)) {
+      if (district.id == 'hashimiya' || district.nameAr.contains('الهاشمية')) {
+        districtId = district.id;
+        break;
+      }
+    }
     var subs = catalog
-        .activeSubsForDistrict(districtId.isEmpty ? null : districtId)
+        .activeSubsForDistrict(districtId)
         .where((sub) => sub.supportsRide)
         .toList();
     if (subs.isEmpty) {
@@ -162,7 +178,17 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           shrinkWrap: true,
           children: [
             ListTile(
+              title: Text(isAr ? 'محافظة بابل' : 'Babil Governorate'),
+              subtitle: Text(isAr ? 'قضاء الهاشمية' : 'Hashimiya District'),
+            ),
+            ListTile(
               title: Text(isAr ? 'منطقة العمل الحالية' : 'Active work area'),
+              subtitle: Text(
+                catalog.localizedSubName(
+                  driver.assignedSubDistrictId,
+                  isAr: isAr,
+                ),
+              ),
             ),
             for (final sub in subs)
               ListTile(
@@ -189,19 +215,18 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           ),
         ),
       );
-    } on FirebaseFunctionsException catch (error) {
+    } on StateError catch (error) {
       if (!mounted) return;
-      final code = error.message ?? '';
-      final text = switch (code) {
-        'outside_area' => isAr
-            ? 'يجب أن تكون داخل المنطقة المختارة'
-            : 'You must be inside the selected area',
+      final text = switch (error.message) {
         'area_inactive' => isAr
             ? 'هذه المنطقة غير مفعّلة من لوحة الإدارة'
             : 'This area is not active in the admin dashboard',
         'ride_in_progress' => isAr
             ? 'لا يمكن تغيير المنطقة أثناء رحلة'
             : 'The work area cannot change during a ride',
+        'not_approved' => isAr
+            ? 'الحساب غير مقبول لتغيير منطقة العمل'
+            : 'This account cannot change the work area',
         _ => isAr ? 'تعذر حفظ منطقة العمل' : 'Could not save the work area',
       };
       ScaffoldMessenger.of(context).showSnackBar(

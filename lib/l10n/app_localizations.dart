@@ -305,7 +305,7 @@ abstract class AppLocalizations {
   /// No description provided for @destination.
   ///
   /// In en, this message translates to:
-  /// **'Destination'**
+  /// **'Arrival point'**
   String get destination;
 
   /// No description provided for @searchPlaces.
@@ -563,7 +563,7 @@ abstract class AppLocalizations {
   /// No description provided for @routeToDestination.
   ///
   /// In en, this message translates to:
-  /// **'Pickup to destination'**
+  /// **'Pickup to arrival point'**
   String get routeToDestination;
 
   /// No description provided for @firebaseSetupRequired.
@@ -683,7 +683,7 @@ abstract class AppLocalizations {
   /// No description provided for @navigateToDestination.
   ///
   /// In en, this message translates to:
-  /// **'Navigate to Destination'**
+  /// **'Navigate to arrival point'**
   String get navigateToDestination;
 
   /// No description provided for @navigationAppUnavailable.
@@ -761,7 +761,7 @@ abstract class AppLocalizations {
   /// No description provided for @destinationOnWaze.
   ///
   /// In en, this message translates to:
-  /// **'Destination on Waze'**
+  /// **'Arrival point on Waze'**
   String get destinationOnWaze;
 
   /// No description provided for @endRide.
@@ -1085,14 +1085,32 @@ abstract class AppLocalizations {
   /// No description provided for @pickupDestinationRequired.
   ///
   /// In en, this message translates to:
-  /// **'Choose pickup and destination first.'**
+  /// **'Choose the pickup and arrival point first.'**
   String get pickupDestinationRequired;
 
   /// No description provided for @pickupDestinationMustDiffer.
   ///
   /// In en, this message translates to:
-  /// **'Pickup and destination must be different places (at least 100 m apart).'**
+  /// **'Pickup and arrival point must be different places (at least 100 m apart).'**
   String get pickupDestinationMustDiffer;
+
+  /// No description provided for @confirmPickupPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm pickup'**
+  String get confirmPickupPoint;
+
+  /// No description provided for @confirmArrivalPoint.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm arrival point'**
+  String get confirmArrivalPoint;
+
+  /// No description provided for @approximateDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Approximate distance'**
+  String get approximateDistance;
 
   /// No description provided for @governorateLabel.
   ///

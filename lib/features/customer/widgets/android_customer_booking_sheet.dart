@@ -113,7 +113,7 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                     label: l10n.destination,
                     value: destinationLabel,
                     hint: isArabic
-                        ? 'اكتب الوجهة (مكان، شارع، معلم...)'
+                        ? 'حرّك الخريطة لتحديد نقطة الوصول'
                         : 'Type a destination (place, street, landmark...)',
                     loading: false,
                     filled: hasDestination,

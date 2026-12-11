@@ -7,6 +7,7 @@ import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
+import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
@@ -36,6 +37,33 @@ class _BookRideScreenState extends State<BookRideScreen> {
   var _isBooking = false;
   var _isLoadingQuote = true;
   RideQuote? _quote;
+
+  TripDistanceLabel _shownTrip(AppLocalizations l10n, RideQuote quote) {
+    final arabic = l10n.localeName.startsWith('ar');
+    final road = !quote.isEstimatedDistance && quote.distanceKm >= 0.05;
+    return TripDistanceLabel.between(
+          fromLat: widget.pickup.latitude,
+          fromLng: widget.pickup.longitude,
+          toLat: widget.destination.latitude,
+          toLng: widget.destination.longitude,
+          arabic: arabic,
+          roadKm: road ? quote.distanceKm : null,
+          roadMinutes: road ? quote.durationMinutes : null,
+        ) ??
+        TripDistanceLabel(
+          distanceText: arabic ? '—' : '—',
+          durationMinutes: 1,
+          approximate: true,
+          distanceKm: 0,
+        );
+  }
+
+  String _distanceText(AppLocalizations l10n, RideQuote quote) {
+    final shown = _shownTrip(l10n, quote);
+    if (shown.distanceKm < 0.015) return '—';
+    if (!shown.approximate) return shown.distanceText;
+    return '${l10n.approximateDistance}: ${shown.distanceText}';
+  }
   PromoApplication? _promoApplication;
   String? _quoteError;
   double _maxDistanceKm = PricingConfig.defaultMaxDistanceKm;
@@ -322,7 +350,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           l10n.maxDistanceLimit(
                             _maxDistanceKm.toStringAsFixed(2),
                           ),
-                          '${l10n.drivingDistance}: ${quote.isEstimatedDistance || quote.distanceKm < 0.05 ? '—' : '${quote.distanceKm.toStringAsFixed(2)} km'}',
+                          _distanceText(l10n, quote),
                         ],
                       )
                     else if (quote != null && quote.fareIqd != null) ...[
@@ -412,9 +440,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           Expanded(
                             child: AppStatCard(
                               label: l10n.minutes,
-                              value: quote.isEstimatedDistance
-                                  ? '—'
-                                  : '~${quote.durationMinutes}',
+                              value: '~${_shownTrip(l10n, quote).durationMinutes}',
                               icon: Icons.access_time,
                             ),
                           ),
@@ -422,17 +448,14 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           Expanded(
                             child: AppStatCard(
                               label: 'km',
-                              value: quote.isEstimatedDistance ||
-                                      quote.distanceKm < 0.05
-                                  ? '—'
-                                  : quote.distanceKm.toStringAsFixed(2),
+                              value: _shownTrip(l10n, quote).distanceText,
                               icon: Icons.route,
                               accent: AppBrandAssets.brandGold,
                             ),
                           ),
                         ],
                       ),
-                      if (quote.isEstimatedDistance)
+                      if (_shownTrip(l10n, quote).approximate)
                         Padding(
                           padding: const EdgeInsets.only(top: AppSpacing.sm),
                           child: Text(

@@ -20,7 +20,9 @@ Future<void> _initAndroidMapsRenderer() async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   final impl = GoogleMapsFlutterPlatform.instance;
   if (impl is! GoogleMapsFlutterAndroid) return;
-  impl.useAndroidViewSurface = true;
+  // Texture view. Hybrid composition left a grey surface on phones while
+  // markers still drew, which hid the same Google tiles iOS already shows.
+  impl.useAndroidViewSurface = false;
   try {
     await impl.initializeWithRenderer(AndroidMapRenderer.latest);
   } catch (error) {

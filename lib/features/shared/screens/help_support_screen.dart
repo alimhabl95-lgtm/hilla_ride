@@ -42,7 +42,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
         _FaqItem(
           question: isAr ? 'كيف أطلب رحلة؟' : 'How do I request a ride?',
           answer: isAr
-              ? 'افتح الخريطة، اختر نقطة الانطلاق والوجهة، ثم اضغط "احجز رحلة".'
+              ? 'افتح الخريطة، اختر نقطة الانطلاق ونقطة الوصول، ثم اضغط "احجز مشوار".'
               : 'Open the map, pick pickup and destination, then tap Book ride.',
         ),
         _FaqItem(
@@ -386,7 +386,7 @@ Widget _guestSupport(
     _FaqItem(
       question: isAr ? 'كيف أطلب رحلة؟' : 'How do I request a ride?',
       answer: isAr
-          ? 'افتح الخريطة، اختر نقطة الانطلاق والوجهة، ثم اضغط "احجز رحلة".'
+          ? 'افتح الخريطة، اختر نقطة الانطلاق ونقطة الوصول، ثم اضغط "احجز مشوار".'
           : 'Open the map, pick pickup and destination, then tap Book ride.',
     ),
     _FaqItem(

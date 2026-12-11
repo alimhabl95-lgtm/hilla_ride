@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/customer_feature_flags.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
-import 'package:hilla_ride/features/customer/screens/customer_home_map_screen.dart';
+import 'package:hilla_ride/features/customer/screens/customer_booking_home_screen.dart';
 import 'package:hilla_ride/features/customer/screens/marketplace_home_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
@@ -32,7 +32,7 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
       return Column(
         children: [
           Expanded(
-            child: CustomerHomeMapScreen(
+            child: CustomerBookingHomeScreen(
               user: widget.user,
               activeRideId: widget.activeRideId,
               onOpenCurrentRide: widget.onOpenCurrentRide,
@@ -49,7 +49,7 @@ class _CustomerHomeShellState extends State<CustomerHomeShell> {
           child: IndexedStack(
             index: _index,
             children: [
-              CustomerHomeMapScreen(
+              CustomerBookingHomeScreen(
                 user: widget.user,
                 activeRideId: widget.activeRideId,
                 onOpenCurrentRide: widget.onOpenCurrentRide,

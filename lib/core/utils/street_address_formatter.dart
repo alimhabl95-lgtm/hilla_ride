@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 /// Builds a short street-focused label from geocoder address components.
 class StreetAddressFormatter {
   StreetAddressFormatter._();
@@ -10,10 +12,17 @@ class StreetAddressFormatter {
   static String? fromGoogleGeocodeResults(
     List<dynamic>? results, {
     required bool isArabic,
+    double? pinLatitude,
+    double? pinLongitude,
   }) {
     if (results == null || results.isEmpty) return null;
 
-    final landmark = _landmarkLabel(results, isArabic: isArabic);
+    final landmark = _landmarkLabel(
+      results,
+      isArabic: isArabic,
+      pinLatitude: pinLatitude,
+      pinLongitude: pinLongitude,
+    );
     if (landmark != null) return landmark;
 
     String? routeResultLabel;
@@ -104,6 +113,8 @@ class StreetAddressFormatter {
   static String? _landmarkLabel(
     List<dynamic> results, {
     required bool isArabic,
+    double? pinLatitude,
+    double? pinLongitude,
   }) {
     const preferred = {
       'point_of_interest',
@@ -142,15 +153,53 @@ class StreetAddressFormatter {
           }
         }
       }
-      final label = name == null
-          ? null
-          : _joinStreetAndArea(name, area, isArabic: isArabic);
-      if (label != null && isDisplayableAddress(label, isArabic: isArabic)) {
-        return label;
+      if (name == null) continue;
+      final joined = _joinStreetAndArea(name, area, isArabic: isArabic);
+      if (!isDisplayableAddress(joined, isArabic: isArabic)) {
+        continue;
       }
+      final metres = _metresFromPin(
+        item,
+        pinLatitude: pinLatitude,
+        pinLongitude: pinLongitude,
+      );
+      if (metres != null && metres > 150) continue;
+      if (metres != null && metres > 40 && isArabic) {
+        return 'بالقرب من $joined';
+      }
+      if (metres != null && metres > 40) {
+        return 'Near $joined';
+      }
+      return joined;
     }
     return null;
   }
+
+  static double? _metresFromPin(
+    Map<String, dynamic> result, {
+    double? pinLatitude,
+    double? pinLongitude,
+  }) {
+    if (pinLatitude == null || pinLongitude == null) return null;
+    final geometry = result['geometry'];
+    if (geometry is! Map) return null;
+    final location = geometry['location'];
+    if (location is! Map) return null;
+    final lat = (location['lat'] as num?)?.toDouble();
+    final lng = (location['lng'] as num?)?.toDouble();
+    if (lat == null || lng == null) return null;
+    const earth = 6371000.0;
+    final dLat = _rad(lat - pinLatitude);
+    final dLng = _rad(lng - pinLongitude);
+    final a = math.sin(dLat / 2) * math.sin(dLat / 2) +
+        math.cos(_rad(pinLatitude)) *
+            math.cos(_rad(lat)) *
+            math.sin(dLng / 2) *
+            math.sin(dLng / 2);
+    return earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));
+  }
+
+  static double _rad(double degrees) => degrees * math.pi / 180;
 
   static String? fromGoogleAddressComponents(
     List<dynamic>? components, {

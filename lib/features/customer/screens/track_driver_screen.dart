@@ -17,6 +17,7 @@ import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/core/utils/android_waze_navigation.dart';
+import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
@@ -56,6 +57,35 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
   List<LatLng> _routePoints = const [];
   int? _etaMinutes;
   double? _distanceKm;
+  var _routeApproximate = false;
+
+  void _applyRoute({
+    required DrivingRouteInfo info,
+    required double fromLat,
+    required double fromLng,
+    required double toLat,
+    required double toLng,
+  }) {
+    final shown = TripDistanceLabel.between(
+      fromLat: fromLat,
+      fromLng: fromLng,
+      toLat: toLat,
+      toLng: toLng,
+      arabic: true,
+      roadKm: info.hasRoadMetrics ? info.distanceKm : null,
+      roadMinutes: info.hasRoadMetrics ? info.durationMinutes : null,
+    );
+    _etaMinutes = shown?.durationMinutes;
+    _distanceKm = shown?.distanceKm;
+    _routeApproximate = shown?.approximate ?? false;
+    _routePoints = info.isRoadRoute
+        ? info.polylinePoints
+            .map((p) => LatLng(p.latitude, p.longitude))
+            .toList(growable: false)
+        : (shown == null
+            ? const <LatLng>[]
+            : [LatLng(fromLat, fromLng), LatLng(toLat, toLng)]);
+  }
   DateTime? _lastRouteRefreshAt;
   LatLng? _lastRouteOrigin;
   String? _lastRouteKey;
@@ -128,20 +158,28 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
       final info = await _routeService.getDrivingRouteDetails(origin, dest);
       if (!mounted) return;
       setState(() {
-        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
-        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
-        _routePoints = info.isRoadRoute
-            ? info.polylinePoints
-                .map((p) => LatLng(p.latitude, p.longitude))
-                .toList(growable: false)
-            : const [];
+        _applyRoute(
+          info: info,
+          fromLat: pickup.latitude,
+          fromLng: pickup.longitude,
+          toLat: destination.latitude,
+          toLng: destination.longitude,
+        );
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _routePoints = const [];
-        _distanceKm = null;
-        _etaMinutes = null;
+        _applyRoute(
+          info: const DrivingRouteInfo(
+            distanceKm: 0,
+            durationMinutes: 0,
+            isEstimated: true,
+          ),
+          fromLat: pickup.latitude,
+          fromLng: pickup.longitude,
+          toLat: destination.latitude,
+          toLng: destination.longitude,
+        );
       });
     }
   }
@@ -181,13 +219,13 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
       final info = await _routeService.getDrivingRouteDetails(origin, dest);
       if (!mounted) return;
       setState(() {
-        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
-        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
-        _routePoints = info.isRoadRoute
-            ? info.polylinePoints
-                .map((p) => LatLng(p.latitude, p.longitude))
-                .toList(growable: false)
-            : const [];
+        _applyRoute(
+          info: info,
+          fromLat: driverPos.latitude,
+          fromLng: driverPos.longitude,
+          toLat: destination.latitude,
+          toLng: destination.longitude,
+        );
       });
       if (!_didInitialCameraFit || statusChanged) {
         final fitPoints = <LatLng>[
@@ -205,9 +243,17 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _distanceKm = null;
-        _etaMinutes = null;
-        _routePoints = const [];
+        _applyRoute(
+          info: const DrivingRouteInfo(
+            distanceKm: 0,
+            durationMinutes: 0,
+            isEstimated: true,
+          ),
+          fromLat: driverPos.latitude,
+          fromLng: driverPos.longitude,
+          toLat: destination.latitude,
+          toLng: destination.longitude,
+        );
       });
     }
   }
@@ -260,7 +306,7 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
 
   Future<void> _openWaze(double latitude, double longitude) async {
     if (!AndroidWazeNavigation.isSupported) return;
-    final opened = await AndroidWazeNavigation.openWaze(
+    final opened = await AndroidWazeNavigation.openPreview(
       latitude: latitude,
       longitude: longitude,
     );
@@ -367,8 +413,16 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                       Polyline(
                         polylineId: const PolylineId('route'),
                         points: _routePoints,
-                        color: AppBrandAssets.brandTealDark,
-                        width: 5,
+                        color: _routeApproximate
+                            ? const Color(0xFF94A3B8)
+                            : AppBrandAssets.brandTealDark,
+                        width: _routeApproximate ? 3 : 5,
+                        patterns: _routeApproximate
+                            ? [
+                                PatternItem.dash(18),
+                                PatternItem.gap(12),
+                              ]
+                            : const [],
                       ),
                     }
                   : <Polyline>{};
@@ -540,9 +594,13 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                                   if (_distanceKm != null)
                                     Expanded(
                                       child: AppStatCard(
-                                        label: isArabic ? 'كم' : 'km',
-                                        value:
-                                            _distanceKm!.toStringAsFixed(1),
+                                        label: _routeApproximate
+                                            ? l10n.approximateDistance
+                                            : (isArabic ? 'المسافة' : 'Distance'),
+                                        value: TripDistanceLabel.formatKm(
+                                          _distanceKm!,
+                                          arabic: isArabic,
+                                        ),
                                         icon: Icons.route,
                                         accent: AppBrandAssets.brandGold,
                                       ),

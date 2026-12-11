@@ -7,6 +7,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/app_services.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
+import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/services/turn_by_turn_guide.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
@@ -273,14 +274,32 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
       final drawRoad = info.isRoadRoute;
       final showMetrics = info.hasRoadMetrics;
       final points = drawRoad ? info.polylinePoints : const <latlng.LatLng>[];
+      final straightKm = Geolocator.distanceBetween(
+            driverPos.latitude,
+            driverPos.longitude,
+            dest.latitude,
+            dest.longitude,
+          ) /
+          1000;
 
       setState(() {
         _routeLatLng = points;
         _steps = drawRoad ? info.steps : const [];
         _routeIsEstimated = !showMetrics;
-        _activeRoute = _toGooglePoints(points);
-        _etaMinutes = showMetrics ? info.durationMinutes : null;
-        _distanceKm = showMetrics ? info.distanceKm : null;
+        _activeRoute = drawRoad
+            ? _toGooglePoints(points)
+            : [
+                gmaps.LatLng(driverPos.latitude, driverPos.longitude),
+                gmaps.LatLng(dest.latitude, dest.longitude),
+              ];
+        _etaMinutes = showMetrics
+            ? info.durationMinutes
+            : (straightKm >= 0.015
+                ? (straightKm / 25 * 60).ceil().clamp(1, 180)
+                : null);
+        _distanceKm = showMetrics
+            ? info.distanceKm
+            : (straightKm >= 0.015 ? straightKm : null);
         _lastRideStatus = widget.ride.status;
         _loadedRouteKey = routeKey;
         _loadingRoutes = false;
@@ -405,10 +424,27 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
       gmaps.Polyline(
         polylineId: const gmaps.PolylineId('active_route'),
         points: _activeRoute,
-        color: color,
-        width: 5,
+        color: _routeIsEstimated ? const Color(0xFF94A3B8) : color,
+        width: _routeIsEstimated ? 3 : 5,
+        patterns: _routeIsEstimated
+            ? [
+                gmaps.PatternItem.dash(18),
+                gmaps.PatternItem.gap(12),
+              ]
+            : const [],
       ),
     };
+  }
+
+  String _distanceChipLabel(AppLocalizations l10n) {
+    final km = _distanceKm;
+    if (km == null) return '';
+    final text = TripDistanceLabel.formatKm(
+      km,
+      arabic: l10n.localeName.startsWith('ar'),
+    );
+    if (!_routeIsEstimated) return text;
+    return '${l10n.approximateDistance} $text';
   }
 
   @override
@@ -558,7 +594,7 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      '${_distanceKm!.toStringAsFixed(1)} km',
+                      _distanceChipLabel(l10n),
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
                             fontWeight: FontWeight.w600,
                           ),

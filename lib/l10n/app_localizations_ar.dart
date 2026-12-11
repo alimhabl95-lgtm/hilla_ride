@@ -113,7 +113,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get pickup => 'نقطة الانطلاق';
 
   @override
-  String get destination => 'الوجهة';
+  String get destination => 'نقطة الوصول';
 
   @override
   String get searchPlaces => 'ابحث عن أماكن في الحلة';
@@ -252,7 +252,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get routeToPickup => 'إلى نقطة العميل';
 
   @override
-  String get routeToDestination => 'من الانطلاق إلى الوجهة';
+  String get routeToDestination => 'من الانطلاق إلى نقطة الوصول';
 
   @override
   String get firebaseSetupRequired =>
@@ -315,7 +315,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get navigateToCustomer => 'التوجه إلى الزبون';
 
   @override
-  String get navigateToDestination => 'التوجه إلى الوجهة';
+  String get navigateToDestination => 'التوجه إلى نقطة الوصول';
 
   @override
   String get navigationAppUnavailable => 'تعذّر فتح Waze أو خرائط Google';
@@ -354,7 +354,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driverOnWaze => 'السائق على Waze';
 
   @override
-  String get destinationOnWaze => 'الوجهة على Waze';
+  String get destinationOnWaze => 'نقطة الوصول على Waze';
 
   @override
   String get endRide => 'إنهاء الرحلة';
@@ -526,11 +526,21 @@ class AppLocalizationsAr extends AppLocalizations {
   String get currentRideTitle => 'الرحلة الحالية';
 
   @override
-  String get pickupDestinationRequired => 'اختر نقطة الانطلاق والوجهة أولاً.';
+  String get pickupDestinationRequired =>
+      'اختر نقطة الانطلاق ونقطة الوصول أولاً.';
 
   @override
   String get pickupDestinationMustDiffer =>
-      'يجب أن تكون نقطة الانطلاق مختلفة عن الوجهة (100 متر على الأقل).';
+      'يجب أن تكون نقطة الانطلاق مختلفة عن نقطة الوصول (100 متر على الأقل).';
+
+  @override
+  String get confirmPickupPoint => 'تأكيد نقطة الانطلاق';
+
+  @override
+  String get confirmArrivalPoint => 'تأكيد نقطة الوصول';
+
+  @override
+  String get approximateDistance => 'مسافة تقريبية';
 
   @override
   String get governorateLabel => 'المحافظة';

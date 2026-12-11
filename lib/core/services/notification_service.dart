@@ -97,18 +97,18 @@ class NotificationService {
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   static bool isAndroidOptimisticActive(String? rideId) {
-    if (rideId == null || rideId.isEmpty) return false;
-    return isAndroid && androidOptimisticActiveRideId.value == rideId;
+    if (kIsWeb || rideId == null || rideId.isEmpty) return false;
+    return androidOptimisticActiveRideId.value == rideId;
   }
 
   static void markAndroidDriverAccepted(String rideId) {
-    if (!isAndroid || rideId.isEmpty) return;
+    if (kIsWeb || rideId.isEmpty) return;
     clearDriverRideOffer(rideId);
     androidOptimisticActiveRideId.value = rideId;
   }
 
   static void syncAndroidOptimisticActiveRide(Ride? ride) {
-    if (!isAndroid) return;
+    if (kIsWeb) return;
     final optimisticId = androidOptimisticActiveRideId.value;
     if (optimisticId == null) return;
     if (ride == null || ride.id != optimisticId) return;
@@ -446,7 +446,7 @@ class NotificationService {
     }
     _stopWatchingPendingOfferRide(rideId);
     stopAlertSound();
-    if (isAndroid) {
+    if (!kIsWeb) {
       unawaited(_localNotifications.cancel(_driverRideNotificationId));
     }
   }
@@ -716,8 +716,17 @@ class NotificationService {
         firestore.collection('drivers').doc(uid).snapshots().listen(
       (snapshot) {
         final data = snapshot.data();
-        _driverSubDistrictId =
+        final next =
             (data?['assignedSubDistrictId'] as String?)?.trim() ?? '';
+        final previous = _driverSubDistrictId;
+        _driverSubDistrictId = next;
+        final pending = pendingDriverOfferRide;
+        if (previous != next &&
+            next.isNotEmpty &&
+            pending != null &&
+            pending.subDistrictId.trim() != next) {
+          clearDriverRideOffer(pending.id);
+        }
       },
       onError: (Object error) {
         debugPrint('driver profile notification listen error: $error');
@@ -944,6 +953,19 @@ class NotificationService {
     bool openedFromTap = false,
   }) async {
     final type = message.data['type'];
+    if (type == 'ride_cancelled' || type == 'ride_cancelled_driver') {
+      final rideId = (message.data['rideId'] as String?)?.trim() ?? '';
+      if (rideId.isNotEmpty) {
+        clearDriverRideOffer(rideId);
+      } else {
+        unawaited(stopAlertSound());
+        if (!kIsWeb) {
+          unawaited(_localNotifications.cancel(_driverRideNotificationId));
+        }
+      }
+      return;
+    }
+
     if (type == 'ride_matched') {
       if (_rideOfferExpired(message.data['offerExpiresAt'])) return;
       final rideId = message.data['rideId'] as String?;
@@ -1160,6 +1182,15 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await FirebaseConfig.ensureInitialized();
 
   final type = message.data['type'];
+  if (type == 'ride_cancelled' || type == 'ride_cancelled_driver') {
+    await NotificationService._ensureLocalNotificationsReady(
+      requestPermissions: false,
+    );
+    await NotificationService._localNotifications.cancel(
+      NotificationService._driverRideNotificationId,
+    );
+    return;
+  }
   final isRideAlert = type == 'ride_matched' || type == 'ride_accepted';
 
   if (!isRideAlert && message.notification != null) return;

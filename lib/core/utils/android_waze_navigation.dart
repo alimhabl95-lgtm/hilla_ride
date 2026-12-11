@@ -30,15 +30,56 @@ class AndroidWazeNavigation {
   static Future<bool> openWaze({
     required double latitude,
     required double longitude,
+  }) {
+    return _openWaze(
+      latitude: latitude,
+      longitude: longitude,
+      navigate: true,
+    );
+  }
+
+  /// Passenger preview: the pin only, never a driving route.
+  static Future<bool> openPreview({
+    required double latitude,
+    required double longitude,
+  }) async {
+    if (await openWazePreview(latitude: latitude, longitude: longitude)) {
+      return true;
+    }
+    if (!isSupported || !_isValidCoordinate(latitude, longitude)) return false;
+    final lat = latitude.toStringAsFixed(6);
+    final lng = longitude.toStringAsFixed(6);
+    return _tryLaunch(
+      Uri.parse('https://www.google.com/maps/search/?api=1&query=$lat,$lng'),
+    );
+  }
+
+  /// Shows the pin in Waze without starting turn-by-turn navigation.
+  static Future<bool> openWazePreview({
+    required double latitude,
+    required double longitude,
+  }) {
+    return _openWaze(
+      latitude: latitude,
+      longitude: longitude,
+      navigate: false,
+    );
+  }
+
+  static Future<bool> _openWaze({
+    required double latitude,
+    required double longitude,
+    required bool navigate,
   }) async {
     if (!isSupported || !_isValidCoordinate(latitude, longitude)) return false;
     final lat = latitude.toStringAsFixed(6);
     final lng = longitude.toStringAsFixed(6);
-    if (await _tryLaunch(Uri.parse('waze://?ll=$lat,$lng&navigate=yes'))) {
+    final nav = navigate ? '&navigate=yes' : '';
+    if (await _tryLaunch(Uri.parse('waze://?ll=$lat,$lng$nav'))) {
       return true;
     }
     return _tryLaunch(
-      Uri.parse('https://waze.com/ul?ll=$lat,$lng&navigate=yes'),
+      Uri.parse('https://waze.com/ul?ll=$lat,$lng$nav'),
     );
   }
 

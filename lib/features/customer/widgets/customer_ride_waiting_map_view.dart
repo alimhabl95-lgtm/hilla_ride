@@ -5,6 +5,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
+import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/hilla_map_commands.dart';
 import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
@@ -40,6 +41,7 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
   List<LatLng> _routePoints = const [];
   int? _etaMinutes;
   double? _distanceKm;
+  var _routeApproximate = false;
   BitmapDescriptor? _pickupIcon;
   BitmapDescriptor? _destinationIcon;
 
@@ -89,28 +91,35 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
   }
 
   Future<void> _loadRoute() async {
+    DrivingRouteInfo? info;
     try {
       final origin = ll.LatLng(_pickup.latitude, _pickup.longitude);
       final dest = ll.LatLng(_destination.latitude, _destination.longitude);
-      final info = await _routeService.getDrivingRouteDetails(origin, dest);
-      if (!mounted) return;
-      setState(() {
-        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
-        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
-        _routePoints = info.isRoadRoute
-            ? info.polylinePoints
-                .map((p) => LatLng(p.latitude, p.longitude))
-                .toList(growable: false)
-            : const [];
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _distanceKm = null;
-        _etaMinutes = null;
-        _routePoints = const [];
-      });
-    }
+      info = await _routeService.getDrivingRouteDetails(origin, dest);
+    } catch (_) {}
+    if (!mounted) return;
+    final shown = TripDistanceLabel.between(
+      fromLat: _pickup.latitude,
+      fromLng: _pickup.longitude,
+      toLat: _destination.latitude,
+      toLng: _destination.longitude,
+      arabic: true,
+      roadKm: info != null && info.hasRoadMetrics ? info.distanceKm : null,
+      roadMinutes:
+          info != null && info.hasRoadMetrics ? info.durationMinutes : null,
+    );
+    setState(() {
+      _etaMinutes = shown?.durationMinutes;
+      _distanceKm = shown?.distanceKm;
+      _routeApproximate = shown?.approximate ?? false;
+      _routePoints = info != null && info.isRoadRoute
+          ? info.polylinePoints
+              .map((p) => LatLng(p.latitude, p.longitude))
+              .toList(growable: false)
+          : (shown == null
+              ? const <LatLng>[]
+              : [_pickup, _destination]);
+    });
     if (!_didInitialFit) {
       _didInitialFit = true;
       if (_mapController != null) {
@@ -153,8 +162,16 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
             Polyline(
               polylineId: const PolylineId('trip_route'),
               points: _routePoints,
-              color: AppBrandAssets.brandTealDark,
-              width: 5,
+              color: _routeApproximate
+                  ? const Color(0xFF94A3B8)
+                  : AppBrandAssets.brandTealDark,
+              width: _routeApproximate ? 3 : 5,
+              patterns: _routeApproximate
+                  ? [
+                      PatternItem.dash(18),
+                      PatternItem.gap(12),
+                    ]
+                  : const [],
             ),
           }
         : <Polyline>{};
@@ -196,9 +213,19 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
                     vertical: AppSpacing.sm,
                   ),
                   child: Text(
-                    l10n.localeName.startsWith('ar')
-                        ? 'المسافة ~${_distanceKm!.toStringAsFixed(1)} كم · ~$_etaMinutes د'
-                        : 'Trip ~${_distanceKm!.toStringAsFixed(1)} km · ~$_etaMinutes min',
+                    () {
+                      final arabic = l10n.localeName.startsWith('ar');
+                      final distance = TripDistanceLabel.formatKm(
+                        _distanceKm!,
+                        arabic: arabic,
+                      );
+                      final prefix = _routeApproximate
+                          ? '${l10n.approximateDistance} '
+                          : '';
+                      return arabic
+                          ? '$prefix$distance · ~$_etaMinutes د'
+                          : '$prefix$distance · ~$_etaMinutes min';
+                    }(),
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w700,
                           color: AppBrandAssets.brandNavy,

@@ -5,7 +5,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/customer_location_publisher.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
-import 'package:hilla_ride/features/customer/screens/customer_home_map_screen.dart';
+import 'package:hilla_ride/features/customer/screens/customer_booking_home_screen.dart';
 import 'package:hilla_ride/features/customer/screens/driver_assigned_screen.dart';
 import 'package:hilla_ride/features/customer/screens/finding_driver_screen.dart';
 import 'package:hilla_ride/features/customer/screens/track_driver_screen.dart';
@@ -60,11 +60,11 @@ class _CustomerActiveRideShellState extends State<CustomerActiveRideShell> {
               body: AppLoadingState(),
             );
           }
-          return CustomerHomeMapScreen(user: widget.user);
+          return CustomerBookingHomeScreen(user: widget.user);
         }
 
         if (ride.status == RideStatus.cancelled) {
-          return CustomerHomeMapScreen(user: widget.user);
+          return CustomerBookingHomeScreen(user: widget.user);
         }
 
         switch (ride.status) {
@@ -90,7 +90,7 @@ class _CustomerActiveRideShellState extends State<CustomerActiveRideShell> {
           case RideStatus.completed:
             return TripCompletedScreen(rideId: widget.rideId);
           case RideStatus.cancelled:
-            return CustomerHomeMapScreen(user: widget.user);
+            return CustomerBookingHomeScreen(user: widget.user);
         }
       },
     );

@@ -21,12 +21,18 @@ class GoogleMapPinPickerScreen extends StatefulWidget {
     required this.region,
     this.initialPoint,
     this.isPickup = true,
+    this.confirmLabel,
+    this.centerOnGps = false,
+    this.keptMarker,
   });
 
   final String title;
   final RegionSearchContext region;
   final ll.LatLng? initialPoint;
   final bool isPickup;
+  final String? confirmLabel;
+  final bool centerOnGps;
+  final ll.LatLng? keptMarker;
 
   @override
   State<GoogleMapPinPickerScreen> createState() =>
@@ -34,7 +40,7 @@ class GoogleMapPinPickerScreen extends StatefulWidget {
 }
 
 class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
-  static const _bottomPanelHeight = 172.0;
+  static const _bottomPanelHeight = 128.0;
 
   GoogleMapController? _mapController;
   LatLng? _cameraTarget;
@@ -202,6 +208,19 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     _scheduleLabelRefresh();
   }
 
+  Set<Marker> _keptMarkers() {
+    final kept = widget.keptMarker;
+    if (kept == null) return const {};
+    return {
+      Marker(
+        markerId: const MarkerId('confirmed-pickup'),
+        position: LatLng(kept.latitude, kept.longitude),
+        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+        zIndexInt: 1,
+      ),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -222,7 +241,11 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               _selectedPoint.longitude,
             ),
             zoom: 16,
-            onMapCreated: (controller) => _mapController = controller,
+            onMapCreated: (controller) {
+              _mapController = controller;
+              if (widget.centerOnGps) unawaited(_recenterOnGps());
+            },
+            markers: _keptMarkers(),
             onCameraMove: (pos) => _cameraTarget = pos.target,
             onCameraIdle: _updateCenterFromMap,
           ),
@@ -353,7 +376,9 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                       const Spacer(),
                       FilledButton(
                         onPressed: _confirm,
-                        child: Text(l10n.confirmLocation),
+                        child: Text(
+                          widget.confirmLabel ?? l10n.confirmLocation,
+                        ),
                       ),
                     ],
                   ),

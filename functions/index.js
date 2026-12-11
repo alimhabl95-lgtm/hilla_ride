@@ -915,30 +915,41 @@ exports.onRideUpdated = functions.firestore
             });
           }
         }
-        if (driverId && !isNoDriverExpiry(after)) {
-          const driverDoc = await admin
-            .firestore()
-            .collection("drivers")
-            .doc(driverId)
-            .get();
-          const driverUser = await admin
-            .firestore()
-            .collection("users")
-            .doc(driverId)
-            .get();
-          const driverToken =
-            driverDoc.data()?.fcmToken || driverUser.data()?.fcmToken;
+        if (!isNoDriverExpiry(after)) {
+          const offeredBefore = Array.isArray(before.offeredDriverIds)
+            ? before.offeredDriverIds.map((id) => String(id || "").trim())
+            : [];
+          const notifyIds = new Set(
+            offeredBefore.filter((id) => id.length > 0),
+          );
+          const previousDriverId = String(before.driverId || "").trim();
+          if (previousDriverId) notifyIds.add(previousDriverId);
+          if (driverId) notifyIds.add(driverId);
           const driverBody =
             cancelledBy === "customer"
               ? "ألغى الزبون هذه الرحلة"
               : "تم إلغاء هذه الرحلة";
-          await sendToToken(
-            driverToken,
-            "أُلغيت الرحلة",
-            driverBody,
-            { rideId, type: "ride_cancelled_driver", cancelledBy },
-            "default",
-          );
+          for (const notifyId of notifyIds) {
+            const driverDoc = await admin
+              .firestore()
+              .collection("drivers")
+              .doc(notifyId)
+              .get();
+            const driverUser = await admin
+              .firestore()
+              .collection("users")
+              .doc(notifyId)
+              .get();
+            const driverToken =
+              driverDoc.data()?.fcmToken || driverUser.data()?.fcmToken;
+            await sendToToken(
+              driverToken,
+              "أُلغيت الرحلة",
+              driverBody,
+              { rideId, type: "ride_cancelled_driver", cancelledBy },
+              "default",
+            );
+          }
         }
       }
     }
@@ -4934,14 +4945,9 @@ exports.setDriverWorkArea = functions.https.onCall(async (data, context) => {
   const lng = Number(data.longitude);
   const driverRef = admin.firestore().collection("drivers").doc(driverId);
   const subRef = admin.firestore().collection("serviceSubDistricts").doc(subDistrictId);
-  const [driverSnap, subSnap, activeSnap] = await Promise.all([
+  const [driverSnap, subSnap] = await Promise.all([
     driverRef.get(),
     subRef.get(),
-    admin.firestore().collection("rides")
-      .where("driverId", "==", driverId)
-      .where("status", "in", ["accepted", "inProgress", "awaitingCashPayment"])
-      .limit(1)
-      .get(),
   ]);
   if (!driverSnap.exists) {
     throw new functions.https.HttpsError("failed-precondition", "driver_missing");
@@ -4955,7 +4961,7 @@ exports.setDriverWorkArea = functions.https.onCall(async (data, context) => {
     sub: subSnap.exists ? subSnap.data() : null,
     lat,
     lng,
-    hasActiveRide: driver.hasActiveRide === true || !activeSnap.empty,
+    hasActiveRide: driver.hasActiveRide === true,
   });
   if (!plan.ok) {
     throw new functions.https.HttpsError("failed-precondition", plan.code);

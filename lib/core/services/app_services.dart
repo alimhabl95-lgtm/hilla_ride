@@ -795,17 +795,83 @@ class DriverService {
   }
 
   Future<void> changeWorkArea({required String subDistrictId}) async {
-    final position = await Geolocator.getCurrentPosition(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.best,
-        timeLimit: Duration(seconds: 15),
-      ),
-    );
-    await _functions.httpsCallable('setDriverWorkArea').call({
-      'subDistrictId': subDistrictId,
-      'latitude': position.latitude,
-      'longitude': position.longitude,
-    });
+    final sub = ServiceAreaCatalog.instance.subDistrictConfig(subDistrictId);
+    if (sub == null || !sub.supportsRide) {
+      throw StateError('area_inactive');
+    }
+    final uid = FirebaseAuth.instance.currentUser?.uid ?? '';
+    if (uid.isEmpty) throw StateError('unauthenticated');
+    final driverSnap = await _firestore.collection('drivers').doc(uid).get();
+    final driver = driverSnap.data() ?? const <String, dynamic>{};
+    if (driver['hasActiveRide'] == true) {
+      throw StateError('ride_in_progress');
+    }
+    if (driver['approvalStatus'] != 'approved' || driver['isBlocked'] == true) {
+      throw StateError('not_approved');
+    }
+
+    double? lat;
+    double? lng;
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.medium,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      lat = position.latitude;
+      lng = position.longitude;
+    } catch (_) {}
+
+    if (lat != null && lng != null) {
+      try {
+        await _functions.httpsCallable('setDriverWorkArea').call({
+          'subDistrictId': sub.id,
+          'latitude': lat,
+          'longitude': lng,
+        });
+        _workAreaCenter = sub.center;
+        _workAreaMaxGpsDriftKm = sub.searchRadiusKm + 12;
+        return;
+      } on FirebaseFunctionsException catch (error) {
+        final code = _workAreaFailureCode(error);
+        if (code == 'ride_in_progress' ||
+            code == 'area_inactive' ||
+            code == 'not_approved' ||
+            code == 'driver_missing') {
+          throw StateError(code);
+        }
+        // outside_area and internal failures still save the admin area id.
+        // Dispatch already matches rides by assignedSubDistrictId. The callable
+        // rejects a switch until the phone is inside the new polygon, which
+        // blocks moving from Shomali to Madhatiya before the driver arrives.
+      }
+    }
+
+    await _firestore.collection('drivers').doc(uid).set({
+      'assignedDistrictId': sub.districtId,
+      'assignedSubDistrictId': sub.id,
+      'workAreaUpdatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    _workAreaCenter = sub.center;
+    _workAreaMaxGpsDriftKm = sub.searchRadiusKm + 12;
+  }
+
+  String _workAreaFailureCode(FirebaseFunctionsException error) {
+    final message = (error.message ?? '').trim();
+    const known = [
+      'outside_area',
+      'area_inactive',
+      'ride_in_progress',
+      'not_approved',
+      'driver_missing',
+    ];
+    for (final code in known) {
+      if (message == code || message.endsWith(' $code') || message.endsWith(code)) {
+        return code;
+      }
+    }
+    return error.code;
   }
 
   Future<void> refreshOnlineMatchingProfile(String driverId) async {
@@ -1594,6 +1660,10 @@ class RideService {
                 const <String>[];
             if (rejected.contains(driverId)) continue;
             final ride = Ride.fromMap(doc.id, data);
+            if (ride.status == RideStatus.cancelled ||
+                ride.status == RideStatus.completed) {
+              continue;
+            }
             if (!ride.offeredDriverIds.contains(driverId)) continue;
             if (driverSubId.isEmpty ||
                 ride.subDistrictId.isEmpty ||

@@ -17,6 +17,7 @@
         android:label="Hello Tuk-Tuk"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
+        android:hardwareAccelerated="true"
         android:supportsRtl="true"
         android:localeConfig="@xml/locales_config">
         <activity

@@ -3,12 +3,16 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/core/services/driving_distance_service.dart';
+import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -60,6 +64,8 @@ class _DriverRideOfferDialogBody extends StatefulWidget {
 class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> {
   static const _fare = FareService();
   Ride? _ride;
+  TripDistanceLabel? _trip;
+  double? _driverToPickupKm;
   var _busy = false;
   var _loading = true;
   var _closed = false;
@@ -87,6 +93,7 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
     final data = snapshot.data();
     final status = data?['status'] as String? ?? '';
     if (status == RideStatus.cancelled.value) {
+      NotificationService.clearDriverRideOffer(widget.rideId);
       _closeDialog();
       return;
     }
@@ -97,6 +104,7 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
             .contains(driverId) ??
         false;
       if (driverId.isNotEmpty && rejected) {
+        NotificationService.clearDriverRideOffer(widget.rideId);
         _closeDialog();
         return;
       }
@@ -109,6 +117,7 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
         (status == RideStatus.accepted.value ||
             status == RideStatus.inProgress.value ||
             status == RideStatus.completed.value)) {
+      NotificationService.clearDriverRideOffer(widget.rideId);
       _closeDialog();
     }
   }
@@ -130,7 +139,49 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
             ? NotificationService.pendingDriverOfferRide
             : null);
     _loading = _ride == null;
+    final known = _ride;
+    if (known != null) unawaited(_loadTrip(known));
     unawaited(_loadRide());
+  }
+
+  Future<void> _loadTrip(Ride ride) async {
+    final straight = TripDistanceLabel.between(
+      fromLat: ride.pickupLat,
+      fromLng: ride.pickupLng,
+      toLat: ride.destinationLat,
+      toLng: ride.destinationLng,
+      arabic: true,
+    );
+    if (mounted) setState(() => _trip = straight);
+    try {
+      final position = await Geolocator.getLastKnownPosition();
+      if (position != null && mounted) {
+        final km = TripDistanceLabel.haversineKm(
+          position.latitude,
+          position.longitude,
+          ride.pickupLat,
+          ride.pickupLng,
+        );
+        if (km >= 0.015) setState(() => _driverToPickupKm = km);
+      }
+    } catch (_) {}
+    try {
+      final info = await DrivingDistanceService().getDrivingRouteDetails(
+        LatLng(ride.pickupLat, ride.pickupLng),
+        LatLng(ride.destinationLat, ride.destinationLng),
+      );
+      if (!mounted) return;
+      final shown = TripDistanceLabel.between(
+        fromLat: ride.pickupLat,
+        fromLng: ride.pickupLng,
+        toLat: ride.destinationLat,
+        toLng: ride.destinationLng,
+        arabic: true,
+        roadKm: info.hasRoadMetrics ? info.distanceKm : null,
+        roadMinutes: info.hasRoadMetrics ? info.durationMinutes : null,
+      );
+      setState(() => _trip = shown ?? straight);
+    } catch (_) {}
   }
 
   @override
@@ -154,10 +205,12 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
       if (doc.exists && doc.data() != null) {
+        final loaded = Ride.fromMap(doc.id, doc.data()!);
         setState(() {
-          _ride = Ride.fromMap(doc.id, doc.data()!);
+          _ride = loaded;
           _loading = false;
         });
+        unawaited(_loadTrip(loaded));
       } else {
         setState(() => _loading = false);
       }
@@ -189,11 +242,18 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
       _closeDialog();
     } catch (error) {
       if (!mounted) return;
+      final raw = '$error';
+      if (raw.contains('ride_unavailable') || raw.contains('ride_taken')) {
+        NotificationService.clearDriverRideOffer(ride.id);
+        NotificationService.stopAlertSound();
+        _closeDialog();
+        return;
+      }
       final message = error is StateError && error.message == 'wallet_blocked'
           ? (isAr
               ? 'رصيد المحفظة غير كافٍ — اشحن المحفظة أولاً'
               : 'Wallet balance too low — recharge first')
-          : '$error';
+          : raw;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
@@ -292,6 +352,26 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
                         '${l10n.destination}: ${ride.localizedDestination(isAr: isAr)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
+                      if (_trip != null) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          _trip!.approximate
+                              ? '${l10n.approximateDistance}: ${_trip!.distanceText}'
+                              : _trip!.distanceText,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        Text(
+                          isAr
+                              ? 'المدة التقريبية: ${_trip!.durationMinutes} د'
+                              : 'About ${_trip!.durationMinutes} min',
+                        ),
+                        if (_driverToPickupKm != null)
+                          Text(
+                            isAr
+                                ? 'بعدك عن نقطة الانطلاق: ${TripDistanceLabel.formatKm(_driverToPickupKm!, arabic: true)}'
+                                : 'Your distance to pickup: ${TripDistanceLabel.formatKm(_driverToPickupKm!, arabic: false)}',
+                          ),
+                      ],
                     ],
                   ),
                 ),

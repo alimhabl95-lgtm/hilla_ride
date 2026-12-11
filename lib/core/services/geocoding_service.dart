@@ -1014,6 +1014,8 @@ out center 40;
       return StreetAddressFormatter.fromGoogleGeocodeResults(
         data['results'] as List<dynamic>?,
         isArabic: isArabic,
+        pinLatitude: point.latitude,
+        pinLongitude: point.longitude,
       );
     } catch (error) {
       if (kDebugMode) debugPrint('Google street reverse geocode failed: $error');
