@@ -64,7 +64,7 @@ class _FailureTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final code = '${data['errorCode'] ?? data['reason'] ?? ''}';
+    final code = _shortCode('${data['errorCode'] ?? data['reason'] ?? ''}');
     final when = data['createdAt'];
     final time = when is Timestamp
         ? DateFormat('yyyy-MM-dd HH:mm').format(
@@ -93,6 +93,12 @@ class _FailureTile extends StatelessWidget {
     );
   }
 
+  String _shortCode(String code) {
+    final line = code.split('\n').first.trim();
+    if (line.length <= 80) return line;
+    return '${line.substring(0, 80)}…';
+  }
+
   String _label(String code) {
     if (code.contains('outside_area')) {
       return isAr ? 'خارج منطقة الخدمة' : 'Outside the service area';
@@ -108,6 +114,10 @@ class _FailureTile extends StatelessWidget {
     }
     if (code.contains('duplicate_request')) {
       return isAr ? 'طلب مكرر' : 'Duplicate request';
+    }
+    if (code.contains('network connection was lost') ||
+        code.contains('unavailable')) {
+      return isAr ? 'انقطع الاتصال' : 'Connection lost';
     }
     if (code.contains('active_ride_exists')) {
       return isAr ? 'يوجد مشوار جارٍ' : 'An active ride already exists';
