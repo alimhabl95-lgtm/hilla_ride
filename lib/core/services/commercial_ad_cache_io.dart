@@ -9,8 +9,10 @@ Future<Uint8List?> readCachedCommercialAdImage(String id, String url) async {
   final folder = Directory('${root.path}/commercial_ads');
   if (!await folder.exists()) await folder.create(recursive: true);
   final file = File('${folder.path}/$id.jpg');
-  if (await file.exists() && await file.length() > 0) {
-    return file.readAsBytes();
+  final marker = File('${folder.path}/$id.url');
+  if (await file.exists() && await file.length() > 0 && await marker.exists()) {
+    final saved = await marker.readAsString();
+    if (saved == url) return file.readAsBytes();
   }
   final client = HttpClient();
   try {
@@ -24,8 +26,12 @@ Future<Uint8List?> readCachedCommercialAdImage(String id, String url) async {
     final bytes = builder.takeBytes();
     if (bytes.isEmpty) return null;
     await file.writeAsBytes(bytes, flush: true);
+    await marker.writeAsString(url, flush: true);
     return bytes;
   } catch (_) {
+    if (await file.exists() && await file.length() > 0) {
+      return file.readAsBytes();
+    }
     return null;
   } finally {
     client.close();

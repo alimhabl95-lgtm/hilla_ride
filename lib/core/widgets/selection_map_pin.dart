@@ -78,7 +78,7 @@ class SelectionMapPin extends StatelessWidget {
               alignment: Alignment.bottomCenter,
               children: [
                 Positioned(
-                  bottom: -3,
+                  bottom: 2,
                   child: Container(
                     width: 12,
                     height: 5,

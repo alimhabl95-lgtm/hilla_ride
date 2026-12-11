@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
+import 'package:hilla_ride/core/utils/pin_camera_lock.dart';
 import 'package:hilla_ride/core/utils/pin_place_label.dart';
 import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/core/utils/plus_code.dart';
@@ -49,6 +50,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
 
   GoogleMapController? _mapController;
   LatLng? _cameraTarget;
+  var _cameraZoom = 16.0;
+  var _gestureStartZoom = 16.0;
+  var _gestureMoved = false;
+  var _restoringCamera = false;
   late ll.LatLng _selectedPoint;
   String _label = '';
   var _isLoadingLabel = false;
@@ -423,20 +428,60 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     );
   }
 
-  void _updateCenterFromMap() {
+  void _onCameraMove(CameraPosition position) {
+    if (_restoringCamera) return;
+    if (!_gestureMoved) {
+      _gestureStartZoom = _cameraZoom;
+      _gestureMoved = true;
+    }
+    _cameraTarget = position.target;
+    _cameraZoom = position.zoom;
+  }
+
+  Future<void> _updateCenterFromMap() async {
+    if (_restoringCamera) {
+      _restoringCamera = false;
+      _gestureMoved = false;
+      return;
+    }
     final target = _cameraTarget;
     if (target == null || !mounted) return;
+    final startZoom = _gestureMoved ? _gestureStartZoom : _cameraZoom;
+    _gestureMoved = false;
+    final decision = decidePinCamera(
+      selectedLat: _selectedPoint.latitude,
+      selectedLng: _selectedPoint.longitude,
+      cameraLat: target.latitude,
+      cameraLng: target.longitude,
+      zoomBefore: startZoom,
+      zoomAfter: _cameraZoom,
+    );
+    if (decision.keepSelected) {
+      final drift = Geolocator.distanceBetween(
+        _selectedPoint.latitude,
+        _selectedPoint.longitude,
+        target.latitude,
+        target.longitude,
+      );
+      if (drift < 2) return;
+      _restoringCamera = true;
+      final locked = LatLng(decision.latitude, decision.longitude);
+      _cameraTarget = locked;
+      await _mapController?.moveCamera(
+        CameraUpdate.newLatLngZoom(locked, _cameraZoom),
+      );
+      _restoringCamera = false;
+      return;
+    }
     final moved = Geolocator.distanceBetween(
       _selectedPoint.latitude,
       _selectedPoint.longitude,
-      target.latitude,
-      target.longitude,
+      decision.latitude,
+      decision.longitude,
     );
-    // Zooming keeps the same camera target. Ignore sub-2m noise so the
-    // confirmed coordinates stay on the place the customer selected.
     if (moved < 2) return;
     setState(() {
-      _selectedPoint = ll.LatLng(target.latitude, target.longitude);
+      _selectedPoint = ll.LatLng(decision.latitude, decision.longitude);
     });
     _scheduleLabelRefresh();
   }
@@ -478,8 +523,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               if (widget.centerOnGps) unawaited(_recenterOnGps());
             },
             markers: _keptMarkers(),
-            onCameraMove: (pos) => _cameraTarget = pos.target,
-            onCameraIdle: _updateCenterFromMap,
+            onCameraMove: _onCameraMove,
+            onCameraIdle: () => unawaited(_updateCenterFromMap()),
           ),
           Positioned.fill(
             child: IgnorePointer(

@@ -38,14 +38,26 @@ class CommercialAdsController extends ChangeNotifier {
     _started = true;
     unawaited(_loadCache());
     _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
-      unawaited(_catalogSub?.cancel());
-      _catalogSub = null;
-      if (user == null) return;
-      _catalogSub = FirebaseFirestore.instance
-          .doc('config/commercialAdsCatalog')
-          .snapshots()
-          .listen((_) => unawaited(refresh()), onError: (_) {});
+      _listen(user != null);
     });
+  }
+
+  /// Reattach the catalog listener when the app returns. A pause, edit, or
+  /// deletion made while the phone was locked is applied without a restart.
+  void resume() {
+    start();
+    _listen(FirebaseAuth.instance.currentUser != null);
+    unawaited(refresh());
+  }
+
+  void _listen(bool signedIn) {
+    unawaited(_catalogSub?.cancel());
+    _catalogSub = null;
+    if (!signedIn) return;
+    _catalogSub = FirebaseFirestore.instance
+        .doc('config/commercialAdsCatalog')
+        .snapshots()
+        .listen((_) => unawaited(refresh()), onError: (_) {});
   }
 
   Future<void> _loadCache() async {

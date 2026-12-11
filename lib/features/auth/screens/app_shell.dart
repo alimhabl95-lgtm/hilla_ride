@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/commercial_ads_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
@@ -307,6 +308,7 @@ class _FcmTokenSyncState extends State<FcmTokenSync>
     if (state == AppLifecycleState.resumed) {
       unawaited(NotificationService.loadChatClaims());
       unawaited(PlacesCatalogSync.resume());
+      CommercialAdsController.instance.resume();
       _syncToken();
     }
   }
