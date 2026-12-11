@@ -6,10 +6,21 @@ class PlacesLocalStore {
   static const _versionKey = 'places_catalog_version';
   static const _cacheKey = 'places_catalog_json';
   static const _syncKey = 'places_catalog_synced_at';
+  static const _fullKey = 'places_catalog_ios_full';
 
   static Future<int?> version() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getInt(_versionKey);
+  }
+
+  static Future<int?> fullSyncVersion() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getInt(_fullKey);
+  }
+
+  static Future<void> markFullSync(int version) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_fullKey, version);
   }
 
   static Future<String?> lastSyncIso() async {

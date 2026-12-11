@@ -243,7 +243,8 @@ struct CustomerHomeMapView: View {
                 MapPinPickerView(
                     title: L10n.string(.pickupLabel, language: appState.language),
                     initialCenter: pickup?.coordinate ?? subDistrict.center,
-                    subDistrictId: selectedSubDistrictId
+                    subDistrictId: selectedSubDistrictId,
+                    isPickup: true
                 ) { place in
                     setPickup(place, recenter: true)
                 }
@@ -252,7 +253,8 @@ struct CustomerHomeMapView: View {
                 MapPinPickerView(
                     title: L10n.string(.destinationLabel, language: appState.language),
                     initialCenter: destination?.coordinate ?? pickup?.coordinate ?? subDistrict.center,
-                    subDistrictId: selectedSubDistrictId
+                    subDistrictId: selectedSubDistrictId,
+                    isPickup: false
                 ) { place in
                     setDestinationPlace(place, recenter: true)
                 }

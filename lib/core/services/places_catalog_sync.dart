@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_local_store.dart';
+import 'package:hilla_ride/core/services/places_sync_plan.dart';
 
 /// Published places stay in local storage and update when the admin catalog
 /// changes. The first copy is a full read. Later changes read only places
@@ -103,6 +105,19 @@ class PlacesCatalogSync {
       if (version <= 0) return;
       final expected = (data['publishedCount'] as num?)?.toInt();
       final local = await PlacesLocalStore.version();
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        final full = await PlacesLocalStore.fullSyncVersion();
+        if (iosNeedsFullPlaceSync(
+          localVersion: local,
+          remoteVersion: version,
+          completedFullVersion: full,
+        )) {
+          if (await _replaceAll(version)) {
+            await PlacesLocalStore.markFullSync(version);
+          }
+          return;
+        }
+      }
       if (local == version) {
         await _repairCount(version, expected);
         return;
@@ -157,11 +172,12 @@ class PlacesCatalogSync {
     await _replaceAll(version);
   }
 
-  static Future<void> _replaceAll(int version) async {
+  static Future<bool> _replaceAll(int version) async {
     final rows = await _publishedPlaces();
-    if (rows.isEmpty) return;
+    if (rows.isEmpty) return false;
     await PlacesLocalStore.replace(version, rows);
     LocalPlacesService.invalidate();
+    return true;
   }
 
   static Future<List<Map<String, Object>>> _publishedPlaces() async {

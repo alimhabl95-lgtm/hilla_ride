@@ -15,6 +15,7 @@ class GoogleMapView extends StatefulWidget {
     this.onMapCreated,
     this.onCameraIdle,
     this.onCameraMove,
+    this.onCameraMoveStarted,
     this.commands,
     this.zoom = 14,
     this.padding = EdgeInsets.zero,
@@ -26,6 +27,7 @@ class GoogleMapView extends StatefulWidget {
   final void Function(GoogleMapController controller)? onMapCreated;
   final VoidCallback? onCameraIdle;
   final void Function(CameraPosition position)? onCameraMove;
+  final VoidCallback? onCameraMoveStarted;
   final HillaMapCommands? commands;
   final double zoom;
   final EdgeInsets padding;
@@ -107,6 +109,7 @@ class _GoogleMapViewState extends State<GoogleMapView> {
       },
       onCameraIdle: widget.onCameraIdle,
       onCameraMove: widget.onCameraMove,
+      onCameraMoveStarted: widget.onCameraMoveStarted,
     );
   }
 }

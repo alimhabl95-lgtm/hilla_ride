@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -9,6 +10,7 @@ import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
+import 'package:hilla_ride/core/utils/pin_camera_ios.dart';
 import 'package:hilla_ride/core/utils/pin_camera_lock.dart';
 import 'package:hilla_ride/core/utils/pin_place_label.dart';
 import 'package:hilla_ride/core/services/place_search_policy.dart';
@@ -68,6 +70,14 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   ll.LatLng? _lockedPoint;
   var _labelRequest = 0;
   BitmapDescriptor? _keptPin;
+  BitmapDescriptor? _iosPin;
+  var _iosCommittedZoom = 16.0;
+  var _iosIgnoringCamera = false;
+  var _iosRestoreIdle = false;
+  var _iosPanMoved = false;
+  ll.LatLng? _iosGestureAnchor;
+
+  bool get _iosMap => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
   StreamSubscription<List<SavedPlace>>? _savedSub;
   List<SavedPlace> _savedPlaces = const [];
 
@@ -76,6 +86,12 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     super.initState();
     _selectedPoint =
         widget.initialPoint ?? widget.region.searchCenter;
+    _cameraTarget = LatLng(_selectedPoint.latitude, _selectedPoint.longitude);
+    if (_iosMap) {
+      unawaited(MapMarkerIcons.selectionPin(isPickup: widget.isPickup).then((icon) {
+        if (mounted) setState(() => _iosPin = icon);
+      }));
+    }
     if (widget.keptMarker != null) {
       unawaited(MapMarkerIcons.selectionPin(isPickup: true).then((icon) {
         if (mounted) setState(() => _keptPin = icon);
@@ -295,6 +311,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
         _lockedPoint = null;
         _holdLabel = false;
       });
+      if (_iosMap) {
+        _iosIgnoringCamera = true;
+        _iosCommittedZoom = 16;
+      }
       await _mapController?.animateCamera(
         CameraUpdate.newLatLngZoom(target, 16),
       );
@@ -423,12 +443,56 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
         offset: place.label.length,
       );
     });
+    if (_iosMap) {
+      _iosIgnoringCamera = true;
+      _iosCommittedZoom = 17;
+    }
     await _mapController?.animateCamera(
       CameraUpdate.newLatLngZoom(target, 17),
     );
   }
 
+  void _onIosGestureStart() {
+    if (_iosIgnoringCamera || _iosRestoreIdle) return;
+    _iosGestureAnchor = _selectedPoint;
+  }
+
   void _onCameraMove(CameraPosition position) {
+    if (_iosMap) {
+      _cameraTarget = position.target;
+      _cameraZoom = position.zoom;
+      if (_iosIgnoringCamera || _iosRestoreIdle) return;
+      final zooming =
+          (position.zoom - _iosCommittedZoom).abs() > iosPinZoomEpsilon;
+      if (zooming) {
+        final anchor = _iosGestureAnchor ?? _selectedPoint;
+        final drift = Geolocator.distanceBetween(
+          anchor.latitude,
+          anchor.longitude,
+          _selectedPoint.latitude,
+          _selectedPoint.longitude,
+        );
+        if (drift >= 2) {
+          setState(() => _selectedPoint = anchor);
+        }
+        return;
+      }
+      final moved = Geolocator.distanceBetween(
+        _selectedPoint.latitude,
+        _selectedPoint.longitude,
+        position.target.latitude,
+        position.target.longitude,
+      );
+      if (moved < 2) return;
+      _iosPanMoved = true;
+      setState(() {
+        _selectedPoint = ll.LatLng(
+          position.target.latitude,
+          position.target.longitude,
+        );
+      });
+      return;
+    }
     if (_restoringCamera) return;
     if (!_gestureMoved) {
       _gestureStartZoom = _cameraZoom;
@@ -439,6 +503,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   Future<void> _updateCenterFromMap() async {
+    if (_iosMap) {
+      await _updateCenterFromMapIos();
+      return;
+    }
     if (_restoringCamera) {
       _restoringCamera = false;
       _gestureMoved = false;
@@ -486,6 +554,85 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     _scheduleLabelRefresh();
   }
 
+  Future<void> _updateCenterFromMapIos() async {
+    final target = _cameraTarget;
+    if (target == null || !mounted) return;
+    final decision = decideIosPinCamera(
+      ignoringProgrammatic: _iosIgnoringCamera,
+      restoreIdle: _iosRestoreIdle,
+      selectedLat: _selectedPoint.latitude,
+      selectedLng: _selectedPoint.longitude,
+      cameraLat: target.latitude,
+      cameraLng: target.longitude,
+      committedZoom: _iosCommittedZoom,
+      zoomAfter: _cameraZoom,
+    );
+    if (decision.keepSelected && !decision.adoptZoom) {
+      _iosPanMoved = false;
+      final drift = Geolocator.distanceBetween(
+        _selectedPoint.latitude,
+        _selectedPoint.longitude,
+        target.latitude,
+        target.longitude,
+      );
+      if (drift < 2) {
+        _iosCommittedZoom = _cameraZoom;
+        return;
+      }
+      _iosRestoreIdle = true;
+      final locked = LatLng(decision.latitude, decision.longitude);
+      _cameraTarget = locked;
+      await _mapController?.moveCamera(
+        CameraUpdate.newLatLngZoom(locked, _cameraZoom),
+      );
+      return;
+    }
+    if (decision.keepSelected) {
+      _iosIgnoringCamera = false;
+      _iosRestoreIdle = false;
+      _iosPanMoved = false;
+      _iosGestureAnchor = null;
+      _iosCommittedZoom = _cameraZoom;
+      return;
+    }
+    final moved = Geolocator.distanceBetween(
+      _selectedPoint.latitude,
+      _selectedPoint.longitude,
+      decision.latitude,
+      decision.longitude,
+    );
+    _iosCommittedZoom = _cameraZoom;
+    _iosGestureAnchor = null;
+    if (moved < 2 && !_iosPanMoved) return;
+    _iosPanMoved = false;
+    if (moved < 2) {
+      _scheduleLabelRefresh();
+      return;
+    }
+    setState(() {
+      _selectedPoint = ll.LatLng(decision.latitude, decision.longitude);
+    });
+    _scheduleLabelRefresh();
+  }
+
+  Set<Marker> _mapMarkers() {
+    final markers = _keptMarkers();
+    if (!_iosMap) return markers;
+    final hue = widget.isPickup
+        ? BitmapDescriptor.hueOrange
+        : BitmapDescriptor.hueAzure;
+    return {
+      ...markers,
+      Marker(
+        markerId: const MarkerId('ios-selection-pin'),
+        position: LatLng(_selectedPoint.latitude, _selectedPoint.longitude),
+        icon: _iosPin ?? BitmapDescriptor.defaultMarkerWithHue(hue),
+        anchor: const Offset(0.5, 86 / 88),
+        zIndexInt: 2,
+      ),
+    };
+  }
+
   Set<Marker> _keptMarkers() {
     final kept = widget.keptMarker;
     if (kept == null) return const {};
@@ -522,17 +669,19 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               _mapController = controller;
               if (widget.centerOnGps) unawaited(_recenterOnGps());
             },
-            markers: _keptMarkers(),
+            markers: _mapMarkers(),
             onCameraMove: _onCameraMove,
+            onCameraMoveStarted: _iosMap ? _onIosGestureStart : null,
             onCameraIdle: () => unawaited(_updateCenterFromMap()),
           ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: Center(
-                child: SelectionMapPin(isPickup: widget.isPickup),
+          if (!_iosMap)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(
+                  child: SelectionMapPin(isPickup: widget.isPickup),
+                ),
               ),
             ),
-          ),
           Positioned(
             top: 12,
             left: 12,

@@ -8,6 +8,7 @@ struct MapPinPickerView: View {
     let title: String
     let initialCenter: CLLocationCoordinate2D
     var subDistrictId: String = ""
+    var isPickup: Bool = true
     let onConfirm: (MapPlace) -> Void
 
     @State private var mapCenter: CLLocationCoordinate2D
@@ -20,11 +21,13 @@ struct MapPinPickerView: View {
         title: String,
         initialCenter: CLLocationCoordinate2D,
         subDistrictId: String = "",
+        isPickup: Bool = true,
         onConfirm: @escaping (MapPlace) -> Void
     ) {
         self.title = title
         self.initialCenter = initialCenter
         self.subDistrictId = subDistrictId
+        self.isPickup = isPickup
         self.onConfirm = onConfirm
         _mapCenter = State(initialValue: initialCenter)
     }
@@ -41,14 +44,10 @@ struct MapPinPickerView: View {
                             outsideRegionMessage = nil
                             scheduleLabelLoad(for: coordinate)
                         },
-                        pinPickerMode: true
+                        pinPickerMode: true,
+                        pinIsPickup: isPickup
                     )
                 }
-
-                Image(systemName: "mappin.circle.fill")
-                    .font(.system(size: 42))
-                    .foregroundStyle(.red)
-                    .shadow(radius: 4)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 

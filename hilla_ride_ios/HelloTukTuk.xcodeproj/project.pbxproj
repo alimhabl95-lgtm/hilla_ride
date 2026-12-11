@@ -83,6 +83,7 @@
 		A10000000000000000000055 /* SessionGuardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000051 /* SessionGuardView.swift */; };
 		A10000000000000000000056 /* GooglePlacesService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000052 /* GooglePlacesService.swift */; };
 		A100000000000000000000A2 /* PlaceSearchService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A2 /* PlaceSearchService.swift */; };
+		A100000000000000000000B1 /* PublishedPlacesSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000B1 /* PublishedPlacesSync.swift */; };
 		A100000000000000000000A3 /* hilla_places.json in Resources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A3 /* hilla_places.json */; };
 		A100000000000000000000A4 /* SavedPlacesManageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A4 /* SavedPlacesManageView.swift */; };
 		A100000000000000000000A5 /* CustomerRewardsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200000000000000000000A5 /* CustomerRewardsView.swift */; };
@@ -186,6 +187,7 @@
 		A20000000000000000000051 /* SessionGuardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionGuardView.swift; sourceTree = "<group>"; };
 		A20000000000000000000052 /* GooglePlacesService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GooglePlacesService.swift; sourceTree = "<group>"; };
 		A200000000000000000000A2 /* PlaceSearchService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceSearchService.swift; sourceTree = "<group>"; };
+		A200000000000000000000B1 /* PublishedPlacesSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PublishedPlacesSync.swift; sourceTree = "<group>"; };
 		A200000000000000000000A3 /* hilla_places.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = hilla_places.json; path = Resources/hilla_places.json; sourceTree = "<group>"; };
 		A200000000000000000000A4 /* SavedPlacesManageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SavedPlacesManageView.swift; sourceTree = "<group>"; };
 		A200000000000000000000A5 /* CustomerRewardsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomerRewardsView.swift; sourceTree = "<group>"; };
@@ -371,6 +373,7 @@
 				A200000000000000000000A8 /* CustomerLocationPublisher.swift */,
 				A20000000000000000000052 /* GooglePlacesService.swift */,
 				A200000000000000000000A2 /* PlaceSearchService.swift */,
+				A200000000000000000000B1 /* PublishedPlacesSync.swift */,
 				A200000000000000000000A6 /* DirectionsRouteService.swift */,
 				A20000000000000000000053 /* ChatService.swift */,
 				A20000000000000000000054 /* SupportService.swift */,
@@ -642,6 +645,7 @@
 				A10000000000000000000055 /* SessionGuardView.swift in Sources */,
 				A10000000000000000000056 /* GooglePlacesService.swift in Sources */,
 				A100000000000000000000A2 /* PlaceSearchService.swift in Sources */,
+				A100000000000000000000B1 /* PublishedPlacesSync.swift in Sources */,
 				A100000000000000000000A6 /* DirectionsRouteService.swift in Sources */,
 				A100000000000000000000A7 /* GeoPolygon.swift in Sources */,
 				A100000000000000000000A4 /* SavedPlacesManageView.swift in Sources */,

@@ -52,6 +52,7 @@ final class AppState: ObservableObject {
 
     func finishBootstrap() async {
         ServiceAreaCatalog.shared.start()
+        PublishedPlacesSync.shared.start()
         await refreshCurrentUser(firebaseUser: Auth.auth().currentUser)
         isBootstrapping = false
         schedulePushSetup()
@@ -87,6 +88,7 @@ final class AppState: ObservableObject {
     }
 
     func signOut() async throws {
+        PublishedPlacesSync.shared.stop()
         try await authService.signOut()
         currentUser = nil
         currentDriver = nil
@@ -106,10 +108,12 @@ final class AppState: ObservableObject {
         }
 
         guard let firebaseUser else {
+            PublishedPlacesSync.shared.stop()
             currentUser = nil
             currentDriver = nil
             return
         }
+        PublishedPlacesSync.shared.start()
 
         do {
             let repository = UserRepository()

@@ -30,6 +30,7 @@ struct GoogleMapView: UIViewRepresentable {
     /// Called when the user pans/zooms the map (gesture), so parents can stop follow mode.
     var onUserCameraMove: (() -> Void)?
     var pinPickerMode = false
+    var pinIsPickup = true
     /// Bump this to request a one-shot camera move (Recenter / booking flow).
     var recenterToken: Int = 0
     /// When true, recenter animates to [cameraTarget] even if pickup+destination exist.
@@ -68,6 +69,11 @@ struct GoogleMapView: UIViewRepresentable {
         context.coordinator.onCameraIdle = onCameraIdle
         context.coordinator.onUserCameraMove = onUserCameraMove
         context.coordinator.mapView = mapView
+        context.coordinator.pinPickerMode = pinPickerMode
+        context.coordinator.pinIsPickup = pinIsPickup
+        if pinPickerMode {
+            context.coordinator.ensureSelectionPin(on: mapView, at: cameraTarget, zoom: zoom)
+        }
 
         if pinPickerMode {
             // Pin picker: only jump when parent bumps recenterToken (or first bind).
@@ -124,6 +130,11 @@ struct GoogleMapView: UIViewRepresentable {
         var onUserCameraMove: (() -> Void)?
         weak var mapView: GMSMapView?
         var lastRecenterToken: Int = -1
+        var pinPickerMode = false
+        var pinIsPickup = true
+        var selectedCoordinate: CLLocationCoordinate2D?
+        var committedZoom: Float = 16
+        private var selectionMarker: GMSMarker?
         private var programmaticMoveDepth = 0
         private var pickupMarker: GMSMarker?
         private var destinationMarker: GMSMarker?
@@ -269,6 +280,18 @@ struct GoogleMapView: UIViewRepresentable {
             onLongPress?(coordinate)
         }
 
+        func mapView(_ mapView: GMSMapView, didChange position: GMSCameraPosition) {
+            guard pinPickerMode, programmaticMoveDepth == 0 else { return }
+            let zooming = abs(position.zoom - committedZoom) > 0.02
+            if zooming {
+                if let selectedCoordinate {
+                    placeSelectionPin(at: selectedCoordinate, on: mapView)
+                }
+                return
+            }
+            placeSelectionPin(at: position.target, on: mapView)
+        }
+
         func mapView(_ mapView: GMSMapView, willMove gesture: Bool) {
             if gesture {
                 onUserCameraMove?()
@@ -276,10 +299,121 @@ struct GoogleMapView: UIViewRepresentable {
         }
 
         func mapView(_ mapView: GMSMapView, idleAt position: GMSCameraPosition) {
-            if programmaticMoveDepth > 0 {
+            let programmatic = programmaticMoveDepth > 0
+            if programmatic {
                 endProgrammaticMove()
             }
+            guard pinPickerMode else {
+                onCameraIdle?(position.target)
+                return
+            }
+            handlePinIdle(mapView, position: position, programmatic: programmatic)
+        }
+
+        func ensureSelectionPin(on mapView: GMSMapView, at coordinate: CLLocationCoordinate2D, zoom: Float) {
+            if selectedCoordinate == nil {
+                selectedCoordinate = coordinate
+                committedZoom = zoom
+            }
+            placeSelectionPin(at: selectedCoordinate ?? coordinate, on: mapView)
+        }
+
+        private func handlePinIdle(
+            _ mapView: GMSMapView,
+            position: GMSCameraPosition,
+            programmatic: Bool
+        ) {
+            if selectedCoordinate == nil {
+                selectedCoordinate = position.target
+                committedZoom = position.zoom
+                placeSelectionPin(at: position.target, on: mapView)
+                onCameraIdle?(position.target)
+                return
+            }
+            let selected = selectedCoordinate ?? position.target
+            if programmatic {
+                committedZoom = position.zoom
+                placeSelectionPin(at: selected, on: mapView)
+                return
+            }
+            let zoomChanged = abs(position.zoom - committedZoom) > 0.02
+            if zoomChanged {
+                committedZoom = position.zoom
+                placeSelectionPin(at: selected, on: mapView)
+                let drift = CLLocation(latitude: selected.latitude, longitude: selected.longitude)
+                    .distance(from: CLLocation(latitude: position.target.latitude, longitude: position.target.longitude))
+                if drift >= 2 {
+                    beginProgrammaticMove()
+                    mapView.animate(to: GMSCameraPosition.camera(withTarget: selected, zoom: position.zoom))
+                }
+                onCameraIdle?(selected)
+                return
+            }
+            selectedCoordinate = position.target
+            committedZoom = position.zoom
+            placeSelectionPin(at: position.target, on: mapView)
             onCameraIdle?(position.target)
+        }
+
+        private func placeSelectionPin(at coordinate: CLLocationCoordinate2D, on mapView: GMSMapView) {
+            let marker = selectionMarker ?? GMSMarker(position: coordinate)
+            marker.position = coordinate
+            marker.icon = Self.pinImage(pickup: pinIsPickup)
+            marker.groundAnchor = CGPoint(x: 0.5, y: 1)
+            marker.tracksViewChanges = false
+            marker.isTappable = false
+            marker.map = mapView
+            marker.zIndex = Int32(10)
+            selectionMarker = marker
+        }
+
+        private static var pickupPinImage: UIImage?
+        private static var destinationPinImage: UIImage?
+
+        private static func pinImage(pickup: Bool) -> UIImage {
+            if pickup, let pickupPinImage { return pickupPinImage }
+            if !pickup, let destinationPinImage { return destinationPinImage }
+            let image = drawPin(pickup: pickup)
+            if pickup {
+                pickupPinImage = image
+            } else {
+                destinationPinImage = image
+            }
+            return image
+        }
+
+        /// Tip of the stem is the bottom center, which groundAnchor (0.5, 1) maps
+        /// to the selected latitude and longitude.
+        private static func drawPin(pickup: Bool) -> UIImage {
+            let size = CGSize(width: 48, height: 88)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            return renderer.image { context in
+                let cg = context.cgContext
+                let color = pickup
+                    ? UIColor(red: 1, green: 122 / 255, blue: 0, alpha: 1)
+                    : UIColor(red: 26 / 255, green: 115 / 255, blue: 232 / 255, alpha: 1)
+                cg.setStrokeColor(UIColor(white: 0.07, alpha: 1).cgColor)
+                cg.setLineWidth(3)
+                cg.setLineCap(.round)
+                cg.move(to: CGPoint(x: size.width / 2, y: 32))
+                cg.addLine(to: CGPoint(x: size.width / 2, y: size.height - 1))
+                cg.strokePath()
+                let head = CGRect(x: 10, y: 2, width: 28, height: 28)
+                cg.setFillColor(color.cgColor)
+                if pickup {
+                    cg.fillEllipse(in: head)
+                    cg.setFillColor(UIColor.white.cgColor)
+                    cg.fillEllipse(in: head.insetBy(dx: 9, dy: 9))
+                } else {
+                    let path = UIBezierPath(roundedRect: head, cornerRadius: 7)
+                    cg.addPath(path.cgPath)
+                    cg.fillPath()
+                    cg.setFillColor(UIColor.white.cgColor)
+                    let dot = CGRect(x: 19.5, y: 11.5, width: 9, height: 9)
+                    cg.addPath(UIBezierPath(roundedRect: dot, cornerRadius: 2).cgPath)
+                    cg.fillPath()
+                }
+            }
         }
     }
 }

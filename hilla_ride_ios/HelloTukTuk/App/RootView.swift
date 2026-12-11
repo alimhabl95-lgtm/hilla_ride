@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @EnvironmentObject private var appState: AppState
     @State private var showSplash = true
 
@@ -17,6 +18,11 @@ struct RootView: View {
         .environment(\.layoutDirection, appState.language.layoutDirection)
         .task {
             await appState.finishBootstrap()
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active {
+                PublishedPlacesSync.shared.resume()
+            }
         }
     }
 

@@ -312,15 +312,17 @@ final class PlaceSearchService {
                 for place in group {
                     let distance = GeoMath.distanceKm(from: center, to: place.coordinate)
                     let googleLocated = !(place.placeId ?? "").isEmpty
+                    var nearSub = false
                     if googleLocated {
                         // Google coordinates must sit inside the selected ناحية.
                         // Local landmarks have no place id and keep the wider match.
-                        guard BabilRegions.isWithin(
+                        nearSub = BabilRegions.isWithin(
                             subDistrictId: subDistrictId,
                             point: place.coordinate
-                        ) else { continue }
+                        )
+                        guard nearSub else { continue }
                     } else {
-                        let nearSub = BabilRegions.isNearSubDistrictForSearch(
+                        nearSub = BabilRegions.isNearSubDistrictForSearch(
                             districtId: districtId,
                             subDistrictId: subDistrictId,
                             point: place.coordinate,
@@ -489,6 +491,7 @@ final class PlaceSearchService {
         districtId: String,
         languageCode: String
     ) async -> [PlacesSearchResult] {
+        await PublishedPlacesSync.shared.ensureReady()
         let preferArabic = languageCode.lowercased().hasPrefix("ar")
         let matches = await LocalPlacesCatalog.shared.search(query: query, preferArabic: preferArabic)
         // Keep local catalog hits in Babil even when Admin district geometry is wrong.
@@ -879,6 +882,12 @@ final class LocalPlacesCatalog {
     private var places: [LocalPlaceRecord]?
     private let lock = NSLock()
 
+    func invalidate() {
+        lock.lock()
+        places = nil
+        lock.unlock()
+    }
+
     func resolveSelection(
         _ result: PlacesSearchResult,
         languageCode: String
@@ -927,6 +936,29 @@ final class LocalPlacesCatalog {
         defer { lock.unlock() }
         if let places { return places }
 
+        let bundled = readBundle()
+        let published = PublishedPlacesStore.shared.records().map { place in
+            LocalPlaceRecord(
+                nameEn: place.nameEn.isEmpty ? place.nameAr : place.nameEn,
+                nameAr: place.nameAr.isEmpty ? place.nameEn : place.nameAr,
+                keywords: place.keywords,
+                lat: place.lat,
+                lon: place.lon
+            )
+        }
+        var seen = Set(published.map { normalize($0.nameAr) + "|\($0.lat)|\($0.lon)" })
+        var merged = published
+        for place in bundled {
+            let key = normalize(place.nameAr) + "|\(place.lat)|\(place.lon)"
+            if seen.insert(key).inserted {
+                merged.append(place)
+            }
+        }
+        places = merged
+        return merged
+    }
+
+    private func readBundle() -> [LocalPlaceRecord] {
         let urls: [URL?] = [
             Bundle.main.url(forResource: "hilla_places", withExtension: "json"),
             Bundle.main.url(forResource: "hilla_places", withExtension: "json", subdirectory: "Resources")
@@ -934,13 +966,10 @@ final class LocalPlacesCatalog {
         for url in urls.compactMap({ $0 }) {
             if let data = try? Data(contentsOf: url),
                let decoded = try? JSONDecoder().decode([LocalPlaceRecord].self, from: data) {
-                places = decoded
                 return decoded
             }
         }
-
-        places = Self.embeddedFallback
-        return places ?? []
+        return Self.embeddedFallback
     }
 
     private func normalize(_ value: String) -> String {

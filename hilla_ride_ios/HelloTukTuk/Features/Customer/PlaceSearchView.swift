@@ -138,6 +138,7 @@ struct PlaceSearchView: View {
         .onAppear {
             searchFocused = true
             searchService.beginPlacesSession()
+            PublishedPlacesSync.shared.resume()
         }
     }
 

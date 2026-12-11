@@ -45,6 +45,27 @@ class PlacesLocalStore {
     return int.tryParse('${rows.first['value']}');
   }
 
+  static Future<int?> fullSyncVersion() async {
+    final db = await _database();
+    final rows = await db.query(
+      'meta',
+      where: 'key = ?',
+      whereArgs: ['ios_full_sync'],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return int.tryParse('${rows.first['value']}');
+  }
+
+  static Future<void> markFullSync(int version) async {
+    final db = await _database();
+    await db.insert(
+      'meta',
+      {'key': 'ios_full_sync', 'value': '$version'},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
   static Future<String?> lastSyncIso() async {
     final db = await _database();
     final rows = await db.query('meta', where: 'key = ?', whereArgs: ['synced_at'], limit: 1);
