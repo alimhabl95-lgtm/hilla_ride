@@ -43,7 +43,7 @@ class GoogleMapPinPickerScreen extends StatefulWidget {
 }
 
 class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
-  static const _bottomPanelHeight = 128.0;
+  static const _bottomPanelHeight = 176.0;
 
   GoogleMapController? _mapController;
   LatLng? _cameraTarget;
@@ -63,6 +63,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   var _pinOffsetReady = false;
   var _labelRequest = 0;
   BitmapDescriptor? _keptPin;
+  StreamSubscription<List<SavedPlace>>? _savedSub;
+  List<SavedPlace> _savedPlaces = const [];
 
   @override
   void initState() {
@@ -77,6 +79,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updatePinScreenOffset();
       _loadLabel();
+      _listenSavedPlaces();
     });
   }
 
@@ -84,8 +87,140 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   void dispose() {
     _labelDebounce?.cancel();
     _searchDebounce?.cancel();
+    _savedSub?.cancel();
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _listenSavedPlaces() {
+    final uid = context.read<AppState>().authService.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    _savedSub = context
+        .read<AppState>()
+        .savedPlacesService
+        .watchSavedPlaces(uid)
+        .listen((places) {
+      if (mounted) setState(() => _savedPlaces = places);
+    });
+  }
+
+  Future<void> _selectSaved(SavedPlace place) async {
+    await _selectPlace(place.toPlaceResult());
+  }
+
+  Future<String?> _askPlaceName({String initial = ''}) async {
+    final controller = TextEditingController(text: initial);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('الأماكن المحفوظة'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'اسم المكان',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final name in const ['المنزل', 'العمل'])
+                  ActionChip(
+                    label: Text(name),
+                    onPressed: () => Navigator.of(dialogContext).pop(name),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogContext).pop(controller.text.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    final trimmed = result?.trim() ?? '';
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  Future<void> _saveCurrentPlace() async {
+    final uid = context.read<AppState>().authService.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    final l10n = AppLocalizations.of(context)!;
+    final suggested = PlusCode.looksLike(_label) ? '' : _label.trim();
+    final name = await _askPlaceName(initial: suggested);
+    if (name == null || !mounted) return;
+    final type = name == 'المنزل'
+        ? SavedPlaceType.home
+        : name == 'العمل'
+            ? SavedPlaceType.work
+            : SavedPlaceType.other;
+    try {
+      await context.read<AppState>().savedPlacesService.addSavedPlace(
+            uid: uid,
+            label: name,
+            latitude: _selectedPoint.latitude,
+            longitude: _selectedPoint.longitude,
+            placeType: type,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.placeSaved)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.bookRideFailed)),
+      );
+    }
+  }
+
+  Future<void> _editSaved(SavedPlace place) async {
+    final uid = context.read<AppState>().authService.currentUser?.uid;
+    if (uid == null || uid.isEmpty) return;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('تعديل الاسم'),
+              onTap: () => Navigator.of(sheetContext).pop('edit'),
+            ),
+            ListTile(
+              title: const Text('حذف'),
+              onTap: () => Navigator.of(sheetContext).pop('delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    final service = context.read<AppState>().savedPlacesService;
+    if (action == 'delete') {
+      await service.deleteSavedPlace(uid: uid, placeId: place.id);
+      return;
+    }
+    final name = await _askPlaceName(initial: place.label);
+    if (name == null || !mounted) return;
+    await service.updateSavedPlace(
+      uid: uid,
+      placeId: place.id,
+      label: name,
+    );
   }
 
   void _updatePinScreenOffset() {
@@ -399,6 +534,26 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                     ),
                     onChanged: _onSearchChanged,
                   ),
+                  if (_searchResults.isEmpty && _savedPlaces.isNotEmpty)
+                    SizedBox(
+                      height: 44,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        itemCount: _savedPlaces.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final saved = _savedPlaces[index];
+                          return GestureDetector(
+                            onLongPress: () => _editSaved(saved),
+                            child: ActionChip(
+                              label: Text(saved.label),
+                              onPressed: () => _selectSaved(saved),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   if (_searchResults.isNotEmpty)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 180),
@@ -453,6 +608,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       const Spacer(),
+                      TextButton(
+                        onPressed: _saveCurrentPlace,
+                        child: Text(l10n.placeSaveAction),
+                      ),
                       FilledButton(
                         onPressed: _confirming ? null : _confirm,
                         child: _confirming

@@ -97,14 +97,9 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
           : isCustomerAlert
             ? "customer_ride_updates_v9_default"
             : "general_updates_v3";
-    const rawSound = isDriverAlert
-      ? ""
-      : isChat
-        ? "chat_message"
-        : isCustomerAlert
-          ? "customer_ride_accepted"
-          : "";
-    const apnsSound = rawSound ? `${rawSound}.wav` : "default";
+    // Every alert uses the phone's own sound. A custom filename would keep
+    // playing on iOS even after the file is removed from a newer build.
+    const apnsSound = "default";
     const payloadData = Object.fromEntries(
       Object.entries({ ...data, title, body }).map(([key, value]) => [
         key,
@@ -142,6 +137,7 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
                 alert: { title, body },
                 sound: apnsSound,
                 badge: 1,
+                "interruption-level": "active",
               },
         },
       },
@@ -153,11 +149,11 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     if (!dataOnly) {
       message.notification = { title, body };
       message.android.notification = {
-        // Driver alerts omit the channel so each installed app uses its own
-        // default. Published apps keep their existing channel. This build's
-        // default channel plays the phone sound.
+        // Driver alerts omit the channel so each installed app uses the
+        // channel declared in its own manifest. Published apps keep receiving
+        // ride offers. This build's manifest channel plays the phone sound.
         ...(isDriverAlert ? {} : { channelId }),
-        ...(rawSound ? { sound: rawSound } : { defaultSound: true }),
+        defaultSound: true,
         defaultVibrateTimings: true,
         priority: "max",
         visibility: "public",

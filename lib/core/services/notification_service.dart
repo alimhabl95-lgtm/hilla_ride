@@ -304,7 +304,11 @@ class NotificationService {
     if (androidPlugin == null) return;
 
     // A channel's sound cannot be changed after Android creates it.
-    // Delete every previous id, including ones FCM may have created silently.
+    // Delete the ids that were created with a custom sound, then create them
+    // again so chat and ride alerts use the phone sound.
+    final prefs = await SharedPreferences.getInstance();
+    const migrationKey = 'notification_channels_default_sound_179';
+    final migrate = prefs.getBool(migrationKey) != true;
     for (final stale in const [
       'driver_ride_requests_v17_alert',
       'driver_ride_requests_v16_default',
@@ -323,6 +327,17 @@ class NotificationService {
       try {
         await androidPlugin.deleteNotificationChannel(stale);
       } catch (_) {}
+    }
+    if (migrate) {
+      for (final current in const [
+        _driverChannelId,
+        _customerChannelId,
+        _chatChannelId,
+      ]) {
+        try {
+          await androidPlugin.deleteNotificationChannel(current);
+        } catch (_) {}
+      }
     }
 
     final rideVibration = Int64List.fromList([0, 500, 200, 500, 200, 500]);
@@ -357,7 +372,6 @@ class NotificationService {
         description: 'Chat messages with sound and vibration',
         importance: Importance.high,
         playSound: true,
-        sound: const RawResourceAndroidNotificationSound('chat_message'),
         enableVibration: true,
         vibrationPattern: Int64List.fromList([0, 250, 120, 250]),
         showBadge: true,
@@ -396,6 +410,9 @@ class NotificationService {
           playSound: true,
         ),
       );
+    }
+    if (migrate) {
+      await prefs.setBool(migrationKey, true);
     }
   }
 
@@ -708,8 +725,25 @@ class NotificationService {
 
     setPendingDriverOffer(ride);
     unawaited(unlockAudioIfNeeded());
-    // The tray banner is the server push. This listener only opens the
-    // in-app request so a background FCM notification is not posted twice.
+    // iOS can keep this process awake for location and then swallow the
+    // system banner. Post one local notification with the phone sound.
+    if (!appInForeground && defaultTargetPlatform == TargetPlatform.iOS) {
+      unawaited(_presentBackgroundDriverOffer(ride.id));
+    }
+  }
+
+  static Future<void> _presentBackgroundDriverOffer(String rideId) async {
+    if (!_markRideAlerted(rideId)) return;
+    final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
+    await _triggerRideAlert(
+      type: RideAlertType.driverRideRequest,
+      title: copy.title,
+      body: copy.body,
+      playInAppSound: false,
+      showInAppAlert: false,
+      showLocalNotification: true,
+      rideId: rideId,
+    );
   }
 
   static Future<({String title, String body})> _ridePushCopy(
@@ -1077,8 +1111,13 @@ class NotificationService {
         _notifiedDriverRideIds.add(rideId);
         return;
       }
-      // Background and the lock screen use the system notification.
-      if (!appInForeground && message.notification != null) return;
+      // Android shows the system notification. iOS may not while the driver
+      // app stays awake, so this process posts one local notification.
+      if (!appInForeground &&
+          message.notification != null &&
+          defaultTargetPlatform != TargetPlatform.iOS) {
+        return;
+      }
       if (!_markRideAlerted(rideId)) return;
       final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
       await _triggerRideAlert(
@@ -1089,7 +1128,8 @@ class NotificationService {
         body: message.data['body'] ?? message.notification?.body ?? copy.body,
         playInAppSound: false,
         showInAppAlert: false,
-        showLocalNotification: true,
+        showLocalNotification: !(defaultTargetPlatform == TargetPlatform.iOS &&
+            appInForeground),
         rideId: rideId,
       );
       return;
@@ -1247,12 +1287,6 @@ class NotificationService {
         ? _driverRideNotificationId
         : DateTime.now().millisecondsSinceEpoch.remainder(100000);
 
-    final androidSound = isChat
-        ? 'chat_message'
-        : isDriver
-            ? ''
-            : 'customer_ride_accepted';
-    final iosSound = androidSound.isEmpty ? null : '$androidSound.wav';
     await _localNotifications.show(
       notificationId,
       title,
@@ -1269,9 +1303,6 @@ class NotificationService {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
-          sound: androidSound.isEmpty
-              ? null
-              : RawResourceAndroidNotificationSound(androidSound),
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,
@@ -1290,7 +1321,6 @@ class NotificationService {
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
-          sound: iosSound,
         ),
       ),
       payload: rideId == null || rideId.isEmpty
@@ -1376,9 +1406,12 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     if (NotificationService._rideOfferExpired(message.data['offerExpiresAt'])) {
       return;
     }
-    // The system notification is already on screen. Posting another one here
-    // duplicates it. A data-only delivery still needs this isolate to show it.
-    if (message.notification != null) return;
+    // Android already shows the system notification. iOS needs a local one
+    // when this isolate is awake and the system banner does not appear.
+    if (message.notification != null &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
     final rideId = message.data['rideId'] as String?;
     if (rideId == null || rideId.isEmpty) return;
     if (!await NotificationService.claimBackgroundRideAlert(rideId)) return;

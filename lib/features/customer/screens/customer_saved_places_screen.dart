@@ -52,12 +52,55 @@ class CustomerSavedPlacesScreen extends StatelessWidget {
                       subtitle: Text(
                         '${place.latitude.toStringAsFixed(5)}, ${place.longitude.toStringAsFixed(5)}',
                       ),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => service.deleteSavedPlace(
-                          uid: uid,
-                          placeId: place.id,
-                        ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () async {
+                              final controller =
+                                  TextEditingController(text: place.label);
+                              final name = await showDialog<String>(
+                                context: context,
+                                builder: (dialogContext) => AlertDialog(
+                                  title: const Text('تعديل الاسم'),
+                                  content: TextField(
+                                    controller: controller,
+                                    autofocus: true,
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dialogContext).pop(),
+                                      child: const Text('إلغاء'),
+                                    ),
+                                    FilledButton(
+                                      onPressed: () => Navigator.of(
+                                        dialogContext,
+                                      ).pop(controller.text.trim()),
+                                      child: const Text('حفظ'),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              controller.dispose();
+                              final trimmed = name?.trim() ?? '';
+                              if (trimmed.isEmpty) return;
+                              await service.updateSavedPlace(
+                                uid: uid,
+                                placeId: place.id,
+                                label: trimmed,
+                              );
+                            },
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => service.deleteSavedPlace(
+                              uid: uid,
+                              placeId: place.id,
+                            ),
+                          ),
+                        ],
                       ),
                     );
                   },

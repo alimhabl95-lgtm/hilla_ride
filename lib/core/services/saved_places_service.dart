@@ -1,5 +1,9 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Stores a customer's favourite locations under
 /// `users/{uid}/saved_places/{placeId}` and favorite businesses under
@@ -21,19 +25,67 @@ class SavedPlacesService {
         .collection('favorite_businesses');
   }
 
-  Stream<List<SavedPlace>> watchSavedPlaces(String uid) {
-    return _collection(uid).snapshots().map((snapshot) {
-      final places = snapshot.docs
+  Stream<List<SavedPlace>> watchSavedPlaces(String uid) async* {
+    final cached = await readCachedSavedPlaces(uid);
+    if (cached.isNotEmpty) yield cached;
+    yield* _collection(uid).snapshots().map((snapshot) {
+      final places = _sorted(snapshot.docs
           .map((doc) => SavedPlace.fromMap(doc.id, doc.data()))
-          .toList();
-      places.sort((a, b) {
-        final typeOrder = a.placeType.index.compareTo(b.placeType.index);
-        if (typeOrder != 0) return typeOrder;
-        return (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-            .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0));
-      });
+          .toList());
+      unawaited(_writeCache(uid, places));
       return places;
     });
+  }
+
+  List<SavedPlace> _sorted(List<SavedPlace> places) {
+    places.sort((a, b) {
+      final typeOrder = a.placeType.index.compareTo(b.placeType.index);
+      if (typeOrder != 0) return typeOrder;
+      return (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+          .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0));
+    });
+    return places;
+  }
+
+  Future<List<SavedPlace>> readCachedSavedPlaces(String uid) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('saved_places_cache_v1_$uid');
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded.whereType<Map>().map((item) {
+        final created = item['createdAt'];
+        return SavedPlace(
+          id: item['id']?.toString() ?? '',
+          label: item['label']?.toString() ?? '',
+          latitude: (item['latitude'] as num?)?.toDouble() ?? 0,
+          longitude: (item['longitude'] as num?)?.toDouble() ?? 0,
+          placeType: SavedPlaceTypeX.fromString(item['placeType']?.toString()),
+          createdAt: created is String ? DateTime.tryParse(created) : null,
+        );
+      }).where((place) => place.id.isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _writeCache(String uid, List<SavedPlace> places) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode([
+        for (final place in places)
+          {
+            'id': place.id,
+            'label': place.label,
+            'latitude': place.latitude,
+            'longitude': place.longitude,
+            'placeType': place.placeType.value,
+            'createdAt': place.createdAt?.toIso8601String(),
+          },
+      ]);
+      await prefs.setString('saved_places_cache_v1_$uid', encoded);
+    } catch (_) {}
   }
 
   Stream<Set<String>> watchFavoriteBusinessIds(String uid) {
@@ -106,6 +158,25 @@ class SavedPlacesService {
     });
     final snapshot = await ref.get();
     return SavedPlace.fromMap(ref.id, snapshot.data() ?? const {});
+  }
+
+  Future<void> updateSavedPlace({
+    required String uid,
+    required String placeId,
+    required String label,
+    double? latitude,
+    double? longitude,
+  }) async {
+    final trimmed = label.trim();
+    if (trimmed.isEmpty) {
+      throw ArgumentError.value(label, 'label', 'Label is required');
+    }
+    final data = <String, dynamic>{'label': trimmed};
+    if (latitude != null && longitude != null) {
+      data['latitude'] = latitude;
+      data['longitude'] = longitude;
+    }
+    await _collection(uid).doc(placeId).update(data);
   }
 
   Future<void> deleteSavedPlace({
