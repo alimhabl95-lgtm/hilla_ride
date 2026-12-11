@@ -52,9 +52,11 @@ AppUpdateDecision decideAppUpdate({
   final optional = mode == AppUpdateMode.optional && belowLatest && !mandatory;
   if (!mandatory && !optional) return AppUpdateDecision.none;
 
-  // Enforce only after the admin confirms the release and the store listing
-  // for this country reports that version. A failed lookup does not block.
-  if (!confirmed || storeListsVersion != true) return AppUpdateDecision.none;
+  // The administrator must confirm the store release first. An explicit
+  // "not listed" result still stays quiet. A failed lookup does not hide a
+  // confirmed mandatory update, and it does not turn an optional update on.
+  if (!confirmed || storeListsVersion == false) return AppUpdateDecision.none;
+  if (!mandatory && storeListsVersion != true) return AppUpdateDecision.none;
 
   final mandatoryAr = ios
       ? config.iosMandatoryMessageAr
@@ -75,7 +77,11 @@ AppUpdateDecision decideAppUpdate({
     prompt: mandatory
         ? (tripActive ? AppUpdatePrompt.deferred : AppUpdatePrompt.mandatory)
         : AppUpdatePrompt.optional,
-    storeUrl: storeUrl,
+    storeUrl: storeUrl.trim().isNotEmpty
+        ? storeUrl
+        : (ios
+            ? 'https://apps.apple.com/iq/app/hello-tuk-tuk/id6786867377'
+            : 'https://play.google.com/store/apps/details?id=com.hillaride.hilla_ride'),
     titleAr: mandatory ? 'تحديث مطلوب' : 'تحديث متوفر',
     titleEn: mandatory ? 'Update required' : 'Update available',
     bodyAr: (mandatory ? mandatoryAr : optionalAr).trim().isNotEmpty

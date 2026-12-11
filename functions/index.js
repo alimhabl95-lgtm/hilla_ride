@@ -1991,6 +1991,10 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
   const destLat = parseCoord(data?.destLat, "destLat");
   const destLng = parseCoord(data?.destLng, "destLng");
   const { assertFareRouteAllowed } = require("./service_area_gate");
+  const { assertClientVersionAllowed } = require("./app_version_gate");
+  if (String(data?.purpose || "") === "fare") {
+    await assertClientVersionAllowed(admin.firestore(), data || {});
+  }
   await assertFareRouteAllowed({
     db: admin.firestore(),
     data: data || {},
@@ -6528,6 +6532,7 @@ const placesAdmin = createPlacesAdmin({
 });
 exports.adminSeedPlaces = placesAdmin.adminSeedPlaces;
 exports.adminImportPlaces = placesAdmin.adminImportPlaces;
+exports.adminRollbackPlaceImport = placesAdmin.adminRollbackPlaceImport;
 exports.adminSavePlace = placesAdmin.adminSavePlace;
 exports.adminPublishAreaBoundaries = placesAdmin.adminPublishAreaBoundaries;
 exports.acceptRide = ridesRuntime.acceptRide;

@@ -123,17 +123,69 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     .runWith({ timeoutSeconds: 120, memory: "256MB" })
     .https.onCall(async (data, context) => {
       await assertAdminPermission(context, "serviceAreas");
-      const records = Array.isArray(data.records) ? data.records.slice(0, 400) : [];
+      const records = Array.isArray(data.records) ? data.records.slice(0, 500) : [];
       if (records.length === 0) {
         throw new functions.https.HttpsError("invalid-argument", "No places to import.");
       }
+      const batchId = String(data.batchId || `imp_${Date.now()}`)
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 80);
       const rows = records.map((place) => ({
         id: placeDocId(place),
-        data: asPlace({ ...place, status: "review", source: place.source || "import" }, { published: false }),
+        data: {
+          ...asPlace({ ...place, status: "review", source: place.source || "import" }, { published: false }),
+          importBatchId: batchId,
+        },
       })).filter((row) => row.data.nameAr && Number.isFinite(row.data.lat) && Number.isFinite(row.data.lng));
       const result = await writeMany(rows);
-      return { ok: true, ...result, queued: rows.length };
+      await db().collection("placeImports").doc(batchId).set({
+        count: rows.length,
+        status: "imported",
+        createdBy: context.auth.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      return { ok: true, ...result, queued: rows.length, batchId };
     });
+
+  const adminRollbackPlaceImport = functions.https.onCall(async (data, context) => {
+    await assertAdminPermission(context, "serviceAreas");
+    const batchId = String(data.batchId || "").trim();
+    if (!batchId) {
+      throw new functions.https.HttpsError("invalid-argument", "Import batch is required.");
+    }
+    const snap = await db().collection("places").where("importBatchId", "==", batchId).get();
+    let rolledBack = 0;
+    let kept = 0;
+    let batch = db().batch();
+    let pending = 0;
+    for (const doc of snap.docs) {
+      if (doc.get("adminEdited") === true && doc.get("published") === true) {
+        kept += 1;
+        continue;
+      }
+      batch.set(doc.ref, {
+        published: false,
+        status: "rolled_back",
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      rolledBack += 1;
+      pending += 1;
+      if (pending === 400) {
+        await batch.commit();
+        batch = db().batch();
+        pending = 0;
+      }
+    }
+    if (pending > 0) await batch.commit();
+    await db().collection("placeImports").doc(batchId).set({
+      status: "rolled_back",
+      rolledBack,
+      kept,
+      rolledBackAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    await bumpCatalog(null);
+    return { ok: true, batchId, rolledBack, kept };
+  });
 
   async function duplicateMatches(place, ignoreId) {
     const areaId = String(place.areaId || "");
@@ -190,6 +242,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
   return {
     adminSeedPlaces,
     adminImportPlaces,
+    adminRollbackPlaceImport,
     adminSavePlace,
     adminPublishAreaBoundaries,
   };

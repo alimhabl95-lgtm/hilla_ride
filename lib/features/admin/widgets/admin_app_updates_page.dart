@@ -1,3 +1,4 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_config_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -133,6 +134,18 @@ class _UpdateEditorState extends State<_UpdateEditor> {
   int _int(TextEditingController controller) =>
       int.tryParse(controller.text.trim()) ?? 0;
 
+  Future<void> _disableEnforcement() async {
+    setState(() {
+      _androidMode = AppUpdateMode.off;
+      _iosMode = AppUpdateMode.off;
+      _androidConfirmed = false;
+      _iosConfirmed = false;
+      _androidMinimum.text = '0';
+      _iosMinimum.text = '0';
+    });
+    await _save();
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
@@ -187,7 +200,7 @@ class _UpdateEditorState extends State<_UpdateEditor> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          isAr ? 'تحديثات التطبيق' : 'App updates',
+          isAr ? 'إدارة تحديثات التطبيق' : 'App updates',
           style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
@@ -201,6 +214,8 @@ class _UpdateEditorState extends State<_UpdateEditor> {
                 color: const Color(0xFF6B7280),
               ),
         ),
+        const SizedBox(height: 12),
+        const _VersionAdoption(),
         const SizedBox(height: 16),
         _PlatformCard(
           title: 'Android',
@@ -240,7 +255,74 @@ class _UpdateEditorState extends State<_UpdateEditor> {
           onPressed: _saving ? null : _save,
           child: Text(isAr ? 'حفظ' : 'Save'),
         ),
+        const SizedBox(height: 8),
+        OutlinedButton(
+          onPressed: _saving ? null : _disableEnforcement,
+          child: Text(isAr ? 'إيقاف التحديث الإجباري فوراً' : 'Turn mandatory updates off now'),
+        ),
       ],
+    );
+  }
+}
+
+class _VersionAdoption extends StatelessWidget {
+  const _VersionAdoption();
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final query = FirebaseFirestore.instance
+        .collection('users')
+        .orderBy('appBuildSeenAt', descending: true)
+        .limit(300);
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: query.snapshots(),
+      builder: (context, snapshot) {
+        final counts = <String, int>{};
+        for (final doc in snapshot.data?.docs ?? const []) {
+          final data = doc.data();
+          final platform = '${data['appPlatform'] ?? ''}';
+          final build = '${data['appBuild'] ?? ''}';
+          if (platform.isEmpty || build.isEmpty) continue;
+          final key = '$platform $build';
+          counts[key] = (counts[key] ?? 0) + 1;
+        }
+        final lines = counts.entries.toList()
+          ..sort((a, b) => b.value.compareTo(a.value));
+        return Card(
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFFE5E7EB)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isAr ? 'من حدّث التطبيق' : 'Who has updated',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  isAr
+                      ? 'تظهر هنا الحسابات التي فتحت الإصدار 176 أو أحدث. التطبيقات المنشورة حالياً لا ترسل رقم البناء، لذلك لا تُحسب ضمن القديم حتى تفتح الإصدار الجديد.'
+                      : 'Accounts that opened build 176 or later appear here. The apps in the stores today do not report a build number.',
+                ),
+                const SizedBox(height: 8),
+                if (snapshot.hasError)
+                  Text('${snapshot.error}')
+                else if (lines.isEmpty)
+                  Text(isAr ? 'لا توجد تقارير بعد.' : 'No reports yet.')
+                else
+                  for (final line in lines.take(12))
+                    Text('${line.key}: ${line.value}'),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -1,5 +1,6 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
 const { assertCustomerCanBook } = require("./service_area_gate");
+const { assertClientVersionAllowed } = require("./app_version_gate");
 const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
 const { planDriverCancel } = require("./ride_redistribute");
@@ -107,8 +108,8 @@ function createRidesModule({
       boundary: Array.isArray(sub.boundary) ? sub.boundary : undefined,
     };
 
-    function pointAllowed(point) {
-      if (selected.boundary && selected.boundary.length >= 3) {
+    function pointAllowed(point, usePolygon) {
+      if (usePolygon && selected.boundary && selected.boundary.length >= 3) {
         return isWithinBoundary(point, selected.center, selected.radiusKm, selected.boundary);
       }
       const radius = Number(selected.radiusKm) || 18;
@@ -118,8 +119,16 @@ function createRidesModule({
     const points = legacyClient ? [pickup, destination] : [pickup];
     for (const point of points) {
       if (!point) continue;
-      if (!legacyClient && !(selected.boundary && selected.boundary.length >= 3)) continue;
-      if (!pointAllowed(point)) {
+      // Published apps keep the radius check they already use. A stored
+      // polygon must not start rejecting those bookings.
+      if (legacyClient) {
+        if (!pointAllowed(point, false)) {
+          throw new functions.https.HttpsError("failed-precondition", "outside_area");
+        }
+        continue;
+      }
+      if (!(selected.boundary && selected.boundary.length >= 3)) continue;
+      if (!pointAllowed(point, true)) {
         throw new functions.https.HttpsError("failed-precondition", "outside_area");
       }
     }
@@ -589,6 +598,7 @@ function createRidesModule({
     if (value.includes("outside_area") || value.includes("area_")) return "service_area";
     if (value.includes("unauthenticated") || value.includes("permission")) return "authentication";
     if (value.includes("duplicate_request")) return "duplicate";
+    if (value.includes("update_required")) return "app_version";
     if (value.includes("invalid_distance") || value.includes("fare")) return "routing";
     return "server";
   }
@@ -689,6 +699,7 @@ function createRidesModule({
 
     let areaGate;
     try {
+      await assertClientVersionAllowed(db(), data);
       areaGate = await assertCustomerCanBook({
         db: db(),
         customerId,

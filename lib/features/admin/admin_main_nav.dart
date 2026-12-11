@@ -22,7 +22,9 @@ enum AdminMainNav {
   announcements,
   competitions,
   reports,
+  costs,
   support,
+  appUpdates,
   settings,
 }
 
@@ -47,11 +49,13 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.financialRequests:
       case AdminMainNav.pricing:
       case AdminMainNav.reports:
+      case AdminMainNav.costs:
         return 'money';
       case AdminMainNav.serviceAreas:
       case AdminMainNav.places:
       case AdminMainNav.notifications:
       case AdminMainNav.support:
+      case AdminMainNav.appUpdates:
       case AdminMainNav.settings:
         return 'system';
     }
@@ -110,8 +114,12 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'المسابقات' : 'Competitions';
       case AdminMainNav.reports:
         return isAr ? 'التقارير المالية' : 'Financial reports';
+      case AdminMainNav.costs:
+        return isAr ? 'مراقبة التكاليف' : 'Cost monitoring';
       case AdminMainNav.support:
         return isAr ? 'الشكاوى والدعم' : 'Complaints & support';
+      case AdminMainNav.appUpdates:
+        return isAr ? 'إدارة تحديثات التطبيق' : 'App updates';
       case AdminMainNav.settings:
         return isAr ? 'الصلاحيات والإعدادات' : 'Permissions & settings';
     }
@@ -155,8 +163,12 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.emoji_events_outlined;
       case AdminMainNav.reports:
         return Icons.insights_outlined;
+      case AdminMainNav.costs:
+        return Icons.payments_outlined;
       case AdminMainNav.support:
         return Icons.support_agent_outlined;
+      case AdminMainNav.appUpdates:
+        return Icons.system_update_alt;
       case AdminMainNav.settings:
         return Icons.admin_panel_settings_outlined;
     }
@@ -210,9 +222,13 @@ extension AdminMainNavX on AdminMainNav {
         return can(AdminPermissions.serviceAreas);
       case AdminMainNav.reports:
         return can(AdminPermissions.reports);
+      case AdminMainNav.costs:
+        return can(AdminPermissions.overview) || can(AdminPermissions.appSettings);
       case AdminMainNav.support:
         return can(AdminPermissions.supportInbox) ||
             can(AdminPermissions.complaints);
+      case AdminMainNav.appUpdates:
+        return can(AdminPermissions.appSettings);
       case AdminMainNav.settings:
         return can(AdminPermissions.appSettings) ||
             can(AdminPermissions.manageAssistants) ||

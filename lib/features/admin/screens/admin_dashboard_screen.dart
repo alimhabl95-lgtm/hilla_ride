@@ -16,8 +16,10 @@ import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
+import 'package:hilla_ride/features/admin/screens/admin_cost_monitoring_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_failed_bookings_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_app_updates_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_wallets_page.dart';
@@ -108,8 +110,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminCompetitionsPage();
       case AdminMainNav.reports:
         return const AdminReportsPanel();
+      case AdminMainNav.costs:
+        return const AdminCostMonitoringScreen();
       case AdminMainNav.support:
         return AdminSupportWorkspace(adminUser: user);
+      case AdminMainNav.appUpdates:
+        return const AdminAppUpdatesPage();
       case AdminMainNav.settings:
         return AdminSettingsWorkspace(adminUser: user);
     }

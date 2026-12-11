@@ -249,6 +249,9 @@ class _BookRideScreenState extends State<BookRideScreen> {
               'duplicate_request' => isAr
                   ? 'يرجى الانتظار قليلاً ثم المحاولة مرة أخرى'
                   : 'Please wait a moment, then try again',
+              'update_required' => isAr
+                  ? 'يلزم تحديث التطبيق قبل إنشاء مشوار جديد'
+                  : 'Update the app before requesting a new ride',
               _ => l10n.bookRideFailed,
             }
           : l10n.bookRideFailed;

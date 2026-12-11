@@ -16,6 +16,7 @@ import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/core/services/app_client_version.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/pricing_service.dart';
@@ -1494,6 +1495,7 @@ class RideService {
         'districtId': resolvedDistrictId,
         'subDistrictId': resolvedSubDistrictId,
         ...await _customerLocationPayload(),
+        ...await appClientVersionPayload(),
         'fareAmountIqd': fareAmountIqd,
         'distanceKm': distanceKm,
         if (originalFareIqd > 0) 'originalFareIqd': originalFareIqd,

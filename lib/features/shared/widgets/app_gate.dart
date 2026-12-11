@@ -1,8 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/services/app_client_version.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/models/app_config_models.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
@@ -60,6 +63,22 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   Future<void> _loadPackage() async {
     final info = await PackageInfo.fromPlatform();
     if (mounted) setState(() => _packageInfo = info);
+    await _rememberVersion(info);
+  }
+
+  Future<void> _rememberVersion(PackageInfo info) async {
+    if (kIsWeb) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    final payload = await appClientVersionPayload();
+    if (payload.isEmpty) return;
+    try {
+      await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
+        ...payload,
+        'appVersionName': info.version,
+        'appBuildSeenAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   bool _isAdminBypass(AppUser? profile) {

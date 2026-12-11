@@ -859,6 +859,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /placeImports/{batchId} {
+      allow read: if isAdminUser();
+      allow write: if false;
+    }
+
   }
 
 }

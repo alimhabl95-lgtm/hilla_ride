@@ -2,7 +2,9 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/features/admin/screens/import_file_bytes.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
 class AdminPlacesScreen extends StatefulWidget {
@@ -204,6 +206,156 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     ];
   }
 
+  String _norm(String value) => value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+  Future<void> _importFile() async {
+    final file = await pickImportFile();
+    final bytes = file?.bytes;
+    if (file == null || bytes == null) return;
+    final name = file.name.toLowerCase();
+    final records = name.endsWith('.json')
+        ? _parseImport(utf8.decode(bytes))
+        : name.endsWith('.csv')
+            ? _parseImport(utf8.decode(bytes))
+            : _parseExcel(bytes);
+    if (records.isEmpty || !mounted) return;
+    final existing = _places
+        .map((doc) => _norm('${doc.data()['nameAr'] ?? ''}'))
+        .where((item) => item.isNotEmpty)
+        .toSet();
+    final seen = <String>{};
+    var valid = 0;
+    var invalid = 0;
+    var duplicate = 0;
+    var outside = 0;
+    for (final record in records) {
+      final placeName = _norm('${record['nameAr'] ?? record['name'] ?? ''}');
+      final lat = double.tryParse('${record['lat'] ?? ''}');
+      final lng = double.tryParse('${record['lng'] ?? ''}');
+      final area = '${record['areaId'] ?? ''}'.trim();
+      if (placeName.isEmpty || lat == null || lng == null) {
+        invalid += 1;
+        continue;
+      }
+      valid += 1;
+      if (area.isNotEmpty && !_areas.containsKey(area)) outside += 1;
+      if (seen.contains(placeName) || existing.contains(placeName)) duplicate += 1;
+      seen.add(placeName);
+    }
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAr ? 'مراجعة الاستيراد' : 'Review import'),
+        content: Text(
+          isAr
+              ? 'السجلات ${records.length}\nالصالحة $valid\nالمكررة $duplicate\nإحداثيات غير صالحة $invalid\nخارج مناطق الخدمة المعروفة $outside\n\nتُحفظ السجلات للمراجعة ولا تُنشر تلقائياً.'
+              : 'Records ${records.length}\nValid $valid\nDuplicates $duplicate\nInvalid coordinates $invalid\nOutside known areas $outside\n\nRecords stay in review and are not published automatically.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(isAr ? 'اعتماد الاستيراد' : 'Approve import')),
+        ],
+      ),
+    );
+    if (approved != true) return;
+    final batchId = 'imp_${DateTime.now().millisecondsSinceEpoch}';
+    for (var index = 0; index < records.length; index += 500) {
+      final end = index + 500 > records.length ? records.length : index + 500;
+      await _call('adminImportPlaces', {
+        'records': records.sublist(index, end),
+        'batchId': batchId,
+      });
+    }
+  }
+
+  List<Map<String, Object?>> _parseExcel(List<int> bytes) {
+    final book = Excel.decodeBytes(bytes);
+    if (book.tables.isEmpty) return const [];
+    final sheet = book.tables.values.first;
+    if (sheet.rows.isEmpty) return const [];
+    final headers = sheet.rows.first.map((cell) => _header('${cell?.value ?? ''}')).toList();
+    return [
+      for (final row in sheet.rows.skip(1))
+        {
+          for (var i = 0; i < headers.length && i < row.length; i++)
+            if (headers[i].isNotEmpty) headers[i]: '${row[i]?.value ?? ''}'.trim(),
+        },
+    ];
+  }
+
+  String _header(String value) {
+    switch (value.trim()) {
+      case 'nameAr':
+      case 'اسم المكان بالعربية':
+        return 'nameAr';
+      case 'nameEn':
+      case 'اسم المكان بالإنجليزية':
+        return 'nameEn';
+      case 'aliases':
+      case 'أسماء بديلة':
+        return 'aliases';
+      case 'category':
+      case 'التصنيف':
+        return 'category';
+      case 'areaId':
+      case 'منطقة الخدمة':
+        return 'areaId';
+      case 'lat':
+      case 'خط العرض':
+        return 'lat';
+      case 'lng':
+      case 'خط الطول':
+        return 'lng';
+      case 'source':
+      case 'المصدر':
+        return 'source';
+      default:
+        return value.trim();
+    }
+  }
+
+  Future<void> _importHistory() async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final snap = await FirebaseFirestore.instance
+        .collection('placeImports')
+        .orderBy('createdAt', descending: true)
+        .limit(20)
+        .get();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAr ? 'سجل الاستيراد' : 'Import history'),
+        content: SizedBox(
+          width: 420,
+          child: snap.docs.isEmpty
+              ? Text(isAr ? 'لا توجد دفعات.' : 'No batches.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final doc in snap.docs)
+                      ListTile(
+                        title: Text(doc.id),
+                        subtitle: Text('${doc.data()['status'] ?? ''} · ${doc.data()['count'] ?? 0}'),
+                        trailing: TextButton(
+                          onPressed: () async {
+                            Navigator.pop(context);
+                            await _call('adminRollbackPlaceImport', {'batchId': doc.id});
+                          },
+                          child: Text(isAr ? 'تراجع' : 'Roll back'),
+                        ),
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(isAr ? 'إغلاق' : 'Close')),
+        ],
+      ),
+    );
+  }
+
   Future<void> _importText() async {
     final controller = TextEditingController();
     final text = await showDialog<String>(
@@ -267,8 +419,16 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                   child: Text(isAr ? 'نشر حدود المناطق' : 'Publish area boundaries'),
                 ),
                 OutlinedButton(
+                  onPressed: _busy ? null : _importFile,
+                  child: Text(isAr ? 'استيراد ملف' : 'Import file'),
+                ),
+                OutlinedButton(
                   onPressed: _busy ? null : _importText,
                   child: Text(isAr ? 'استيراد JSON' : 'Import JSON'),
+                ),
+                OutlinedButton(
+                  onPressed: _busy ? null : _importHistory,
+                  child: Text(isAr ? 'سجل الاستيراد' : 'Import history'),
                 ),
                 OutlinedButton(
                   onPressed: _busy ? null : () => _edit(null),
