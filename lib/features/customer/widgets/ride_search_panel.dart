@@ -5,7 +5,6 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
-import 'package:hilla_ride/features/customer/screens/place_search_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/android_customer_booking_sheet.dart';
 import 'package:hilla_ride/features/customer/widgets/saved_places_bar.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -64,32 +63,6 @@ class RideSearchPanel extends StatelessWidget {
   final VoidCallback? onBookRide;
   final bool bookRideLoading;
 
-  Future<void> _openSearch(
-    BuildContext context, {
-    required String title,
-    required String hint,
-    required String? initialQuery,
-    required ValueChanged<PlaceResult> onSelected,
-  }) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-
-    final result = await Navigator.of(context, rootNavigator: true).push<PlaceResult>(
-      MaterialPageRoute(
-        fullscreenDialog: true,
-        builder: (_) => PlaceSearchScreen(
-          title: title,
-          hint: hint,
-          initialQuery: initialQuery ?? '',
-          region: region,
-        ),
-      ),
-    );
-
-    if (result != null) {
-      onSelected(result);
-    }
-  }
-
   bool _ensureSubDistrictSelected(
     BuildContext context,
     AppLocalizations l10n, {
@@ -142,27 +115,15 @@ class RideSearchPanel extends StatelessWidget {
 
     if (bottomSheetStyle) {
       Future<void> openDestinationSearch() async {
-        _ensureSubDistrictSelected(context, l10n, warnOnly: true);
-        await _openSearch(
-          context,
-          title: l10n.whereTo,
-          hint: l10n.searchPlaces,
-          initialQuery: destinationLabel,
-          onSelected: onDestinationSelected,
-        );
+        if (!_ensureSubDistrictSelected(context, l10n)) return;
+        onPinDestination();
       }
 
       VoidCallback? openPickupSearch = pickupLoading
           ? null
           : () {
-              _ensureSubDistrictSelected(context, l10n, warnOnly: true);
-              _openSearch(
-                context,
-                title: l10n.pickup,
-                hint: l10n.searchPlaces,
-                initialQuery: pickupLabel,
-                onSelected: onPickupSelected,
-              );
+              if (!_ensureSubDistrictSelected(context, l10n)) return;
+              onPinPickup();
             };
 
       if (AndroidCustomerBookingSheet.isSupported) {
@@ -288,20 +249,14 @@ class RideSearchPanel extends StatelessWidget {
               pickup: pickup,
               onOpenPickupSearch: pickupLoading
                   ? null
-                  : () => _openSearch(
-                        context,
-                        title: l10n.pickup,
-                        hint: l10n.searchPlaces,
-                        initialQuery: pickupLabel,
-                        onSelected: onPickupSelected,
-                      ),
-              onOpenDestinationSearch: () => _openSearch(
-                context,
-                title: l10n.whereTo,
-                hint: l10n.searchPlaces,
-                initialQuery: destinationLabel,
-                onSelected: onDestinationSelected,
-              ),
+                  : () {
+                      if (!_ensureSubDistrictSelected(context, l10n)) return;
+                      onPinPickup();
+                    },
+              onOpenDestinationSearch: () {
+                if (!_ensureSubDistrictSelected(context, l10n)) return;
+                onPinDestination();
+              },
               onPinPickup: onPinPickup,
               onUseCurrentLocation: onUseCurrentLocation,
               onPinDestination: onPinDestination,

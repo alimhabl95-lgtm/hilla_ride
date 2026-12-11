@@ -36,6 +36,10 @@ class GeocodingService {
   final GooglePlacesService _googlePlaces;
   final PlacesGateway _places;
   final Uuid _uuid;
+  String? _reverseKey;
+  String? _reverseLabel;
+  DateTime? _reverseAt;
+  int _reverseSerial = 0;
   String? _sessionToken;
   String _languageCode = 'ar';
   final Set<String> _textSearchedQueries = {};
@@ -817,6 +821,31 @@ out center 40;
 
     final languageCode = acceptLanguage.startsWith('ar') ? 'ar' : 'en';
     final isArabic = languageCode == 'ar';
+    final cacheKey =
+        '${point.latitude.toStringAsFixed(4)},${point.longitude.toStringAsFixed(4)}|$languageCode';
+    final now = DateTime.now();
+    if (_reverseKey == cacheKey &&
+        _reverseLabel != null &&
+        _reverseAt != null &&
+        now.difference(_reverseAt!) < const Duration(seconds: 25)) {
+      return _reverseLabel!;
+    }
+    final generation = ++_reverseSerial;
+    String? publish(String? value) {
+      if (generation != _reverseSerial) return null;
+      final trimmed = value?.trim() ?? '';
+      if (trimmed.isEmpty ||
+          !StreetAddressFormatter.isDisplayableAddress(
+            trimmed,
+            isArabic: isArabic,
+          )) {
+        return null;
+      }
+      _reverseKey = cacheKey;
+      _reverseLabel = trimmed;
+      _reverseAt = DateTime.now();
+      return trimmed;
+    }
 
     if (kIsWeb && MapsConfig.useGooglePlacesHttp) {
       try {
@@ -827,7 +856,7 @@ out center 40;
         if (webLabel != null &&
             !_looksLikeCoordinateLabel(webLabel) &&
             _isAcceptablePinLabel(webLabel, region, preferStreet: preferStreet)) {
-          return webLabel;
+          return publish(webLabel) ?? webLabel;
         }
       } catch (error) {
         if (kDebugMode) debugPrint('Web reverse geocode failed: $error');
@@ -845,7 +874,7 @@ out center 40;
             region,
             preferStreet: preferStreet,
           )) {
-        return webRestStreet;
+        return publish(webRestStreet) ?? webRestStreet;
       }
     } else if (MapsConfig.useGooglePlacesHttp && !_googlePlaces.isApiDenied) {
       final googleStreet = await _fetchGoogleStreetLabel(
@@ -860,7 +889,7 @@ out center 40;
             region,
             preferStreet: preferStreet,
           )) {
-        return googleStreet;
+        return publish(googleStreet) ?? googleStreet;
       }
     }
 
@@ -888,12 +917,16 @@ out center 40;
         );
         if (streetLabel != null &&
             streetLabel.isNotEmpty &&
+            StreetAddressFormatter.isDisplayableAddress(
+              streetLabel,
+              isArabic: isArabic,
+            ) &&
             _isAcceptablePinLabel(
               streetLabel,
               region,
               preferStreet: preferStreet,
             )) {
-          return streetLabel;
+          return publish(streetLabel) ?? streetLabel;
         }
         final name = data['display_name'] as String?;
         final formatted = StreetAddressFormatter.firstStreetLikeSegment(
@@ -902,12 +935,16 @@ out center 40;
         );
         if (formatted != null &&
             formatted.isNotEmpty &&
+            StreetAddressFormatter.isDisplayableAddress(
+              formatted,
+              isArabic: isArabic,
+            ) &&
             _isAcceptablePinLabel(
               formatted,
               region,
               preferStreet: preferStreet,
             )) {
-          return formatted;
+          return publish(formatted) ?? formatted;
         }
       }
     } catch (_) {
@@ -919,10 +956,11 @@ out center 40;
     }
 
     if (region != null) {
-      return region.label(isArabic: acceptLanguage.startsWith('ar'));
+      return publish(region.label(isArabic: isArabic)) ??
+          region.label(isArabic: isArabic);
     }
 
-    return '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}';
+    return '';
   }
 
   bool _isAcceptablePinLabel(

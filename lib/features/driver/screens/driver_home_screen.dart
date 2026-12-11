@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
@@ -115,8 +116,45 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   Future<void> _changeWorkArea(DriverProfile driver) async {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final subs = ServiceAreaCatalog.instance.activeSubsForDistrict(null);
-    if (subs.isEmpty || !mounted) return;
+    final catalog = ServiceAreaCatalog.instance;
+    if (!catalog.hasSynced) {
+      final ready = Completer<void>();
+      void onAreas() {
+        if (catalog.hasSynced && !ready.isCompleted) ready.complete();
+      }
+
+      catalog.addListener(onAreas);
+      onAreas();
+      await ready.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () {},
+      );
+      catalog.removeListener(onAreas);
+    }
+    if (!mounted) return;
+    final districtId = driver.assignedDistrictId.trim();
+    var subs = catalog
+        .activeSubsForDistrict(districtId.isEmpty ? null : districtId)
+        .where((sub) => sub.supportsRide)
+        .toList();
+    if (subs.isEmpty) {
+      subs = catalog
+          .activeSubsForDistrict(null)
+          .where((sub) => sub.supportsRide)
+          .toList();
+    }
+    if (subs.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'لا توجد مناطق عمل مفعّلة من لوحة الإدارة'
+                : 'No active work areas are available from the admin dashboard',
+          ),
+        ),
+      );
+      return;
+    }
     final selected = await showModalBottomSheet<String>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -151,10 +189,32 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
           ),
         ),
       );
-    } catch (error) {
+    } on FirebaseFunctionsException catch (error) {
+      if (!mounted) return;
+      final code = error.message ?? '';
+      final text = switch (code) {
+        'outside_area' => isAr
+            ? 'يجب أن تكون داخل المنطقة المختارة'
+            : 'You must be inside the selected area',
+        'area_inactive' => isAr
+            ? 'هذه المنطقة غير مفعّلة من لوحة الإدارة'
+            : 'This area is not active in the admin dashboard',
+        'ride_in_progress' => isAr
+            ? 'لا يمكن تغيير المنطقة أثناء رحلة'
+            : 'The work area cannot change during a ride',
+        _ => isAr ? 'تعذر حفظ منطقة العمل' : 'Could not save the work area',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(text)),
+      );
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$error')),
+        SnackBar(
+          content: Text(
+            isAr ? 'تعذر حفظ منطقة العمل' : 'Could not save the work area',
+          ),
+        ),
       );
     }
   }

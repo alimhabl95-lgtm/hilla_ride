@@ -109,14 +109,24 @@ struct MapPinPickerView: View {
     private func scheduleLabelLoad(for coordinate: CLLocationCoordinate2D) {
         labelTask?.cancel()
         labelTask = Task {
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled else { return }
             await MainActor.run { isLoadingLabel = true }
             let resolved = await GeocodingService().reverseGeocode(
                 coordinate,
                 languageCode: appState.language.rawValue
             )
             guard !Task.isCancelled else { return }
+            let areaName = subDistrictId.isEmpty
+                ? ""
+                : BabilRegions.subDistrict(byId: subDistrictId)
+                    .displayName(language: appState.language)
+            let usable = GeocodingService.acceptable(
+                resolved,
+                arabic: appState.language == .arabic
+            )
             await MainActor.run {
-                label = resolved
+                label = usable ? resolved : areaName
                 isLoadingLabel = false
             }
         }

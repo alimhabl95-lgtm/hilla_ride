@@ -137,9 +137,7 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
 
       setState(() {
         _pickup = PlaceResult(
-          label: useHillaDefault
-              ? HillaConstants.cityCenterLabelArabic
-              : '${point.latitude.toStringAsFixed(5)}, ${point.longitude.toStringAsFixed(5)}',
+          label: HillaConstants.cityCenterLabelArabic,
           latitude: point.latitude,
           longitude: point.longitude,
         );
@@ -364,9 +362,10 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
                       const SizedBox(height: 12),
                       PlacePickerField(
                         label: l10n.destination,
-                        hint: l10n.searchPlaces,
+                        hint: l10n.pinOnMap,
                         selectedLabel: _destination?.label,
                         region: _defaultRegion,
+                        isPickup: false,
                         onPlaceSelected: (place) => setState(() => _destination = place),
                       ),
                       const SizedBox(height: 8),

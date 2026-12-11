@@ -714,19 +714,19 @@ struct ActiveRideMapView: View {
         lastRouteRefresh = now
         lastRouteOrigin = driverCoordinate
 
-        let km = NearbyProvidersService.distanceKm(from: driverCoordinate, to: target)
-        distanceKm = km
-        etaMinutes = NearbyProvidersService.estimateMinutes(distanceKm: km)
-        routePath = [driverCoordinate, target]
         let origin = driverCoordinate
         Task {
-            if let route = await DirectionsRouteService().drivingRoute(from: origin, to: target) {
-                await MainActor.run {
-                    guard route.path.count >= 2 else { return }
-                    routePath = route.path
-                    distanceKm = route.distanceKm
-                    etaMinutes = route.durationMinutes
+            let route = await DirectionsRouteService().drivingRoute(from: origin, to: target)
+            await MainActor.run {
+                guard let route, route.path.count >= 3, route.distanceKm >= 0.05 else {
+                    routePath = []
+                    distanceKm = nil
+                    etaMinutes = nil
+                    return
                 }
+                routePath = route.path
+                distanceKm = route.distanceKm
+                etaMinutes = route.durationMinutes
             }
         }
     }

@@ -56,11 +56,9 @@ Future<void> _activateAppCheck() async {
 Future<void> bootstrapApp(AppVariant variant) async {
   WidgetsFlutterBinding.ensureInitialized();
   AppConfig.variant = variant;
-  // The phone app draws Android maps with street tiles, not the native
-  // Google Maps renderer. Admin keeps the renderer for its boundary editor.
-  if (variant != AppVariant.mobile) {
-    await _initAndroidMapsRenderer();
-  }
+  // Phone and admin maps use the native Google Maps renderer so Android
+  // shows the same streets, shops, and landmarks as iOS.
+  await _initAndroidMapsRenderer();
   await _useAndroidSystemPhotoPicker();
 
   var firebaseReady = false;

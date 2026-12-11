@@ -5,8 +5,6 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
-import 'package:hilla_ride/core/services/nearby_providers_service.dart';
-import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/hilla_map_commands.dart';
 import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
@@ -94,26 +92,23 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
     try {
       final origin = ll.LatLng(_pickup.latitude, _pickup.longitude);
       final dest = ll.LatLng(_destination.latitude, _destination.longitude);
-      final info = await _routeService.getDrivingRoute(origin, dest);
-      final points = await _routeService.getRoutePolylinePoints(origin, dest);
+      final info = await _routeService.getDrivingRouteDetails(origin, dest);
       if (!mounted) return;
       setState(() {
-        _etaMinutes = info.durationMinutes;
-        _distanceKm = info.distanceKm;
-        _routePoints = points
-            .map((p) => LatLng(p.latitude, p.longitude))
-            .toList(growable: false);
+        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
+        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
+        _routePoints = info.isRoadRoute
+            ? info.polylinePoints
+                .map((p) => LatLng(p.latitude, p.longitude))
+                .toList(growable: false)
+            : const [];
       });
     } catch (_) {
-      final km = NearbyProvidersService.straightLineKm(
-        ll.LatLng(_pickup.latitude, _pickup.longitude),
-        ll.LatLng(_destination.latitude, _destination.longitude),
-      );
       if (!mounted) return;
       setState(() {
-        _distanceKm = km;
-        _etaMinutes = NearbyProvidersService.estimateMinutes(km);
-        _routePoints = [_pickup, _destination];
+        _distanceKm = null;
+        _etaMinutes = null;
+        _routePoints = const [];
       });
     }
     if (!_didInitialFit) {

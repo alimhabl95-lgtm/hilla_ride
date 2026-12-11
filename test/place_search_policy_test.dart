@@ -47,7 +47,7 @@ void main() {
         latitude: 32.37599,
         longitude: 44.65152,
       ),
-      'الهاشمية (32.37599, 44.65152)',
+      'الهاشمية',
     );
     expect(
       PlaceSearchPolicy.pinBookingLabel(

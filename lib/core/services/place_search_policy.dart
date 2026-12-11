@@ -262,8 +262,17 @@ class PlaceSearchPolicy {
     required double longitude,
   }) {
     final trimmed = lookedUp?.trim() ?? '';
-    if (trimmed.isNotEmpty) return trimmed;
-    return '$areaLabel (${latitude.toStringAsFixed(5)}, ${longitude.toStringAsFixed(5)})';
+    if (trimmed.isNotEmpty &&
+        !_looksLikeRawCoordinate(trimmed) &&
+        latitude.isFinite &&
+        longitude.isFinite) {
+      return trimmed;
+    }
+    return areaLabel.trim();
+  }
+
+  static bool _looksLikeRawCoordinate(String value) {
+    return RegExp(r'-?\d+\.\d{3,}\s*,\s*-?\d+\.\d{3,}').hasMatch(value);
   }
 
   static String selectionLabel({

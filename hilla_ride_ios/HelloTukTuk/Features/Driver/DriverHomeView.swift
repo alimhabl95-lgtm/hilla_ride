@@ -998,15 +998,19 @@ private struct DriverActiveRideMapPanel<Bottom: View>: View {
         await MainActor.run {
             lastRouteRefresh = Date()
             lastRouteOrigin = from
-            routePath = [from, to]
         }
 
-        if let route = await DirectionsRouteService().drivingRoute(from: from, to: to) {
-            await MainActor.run {
-                routePath = route.path
-                etaMinutes = route.durationMinutes
-                distanceKm = route.distanceKm
+        let route = await DirectionsRouteService().drivingRoute(from: from, to: to)
+        await MainActor.run {
+            guard let route, route.path.count >= 3, route.distanceKm >= 0.05 else {
+                routePath = []
+                etaMinutes = nil
+                distanceKm = nil
+                return
             }
+            routePath = route.path
+            etaMinutes = route.durationMinutes
+            distanceKm = route.distanceKm
         }
     }
 }

@@ -85,6 +85,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
             districtId: _districtId,
           );
       _restartNearbyWatch(force: true);
+      if (_pickup == null) unawaited(_useCurrentLocation());
     });
   }
 
@@ -374,9 +375,11 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
           .timeout(const Duration(seconds: 8));
       if (!mounted) return;
 
-      var displayLabel = label;
-      if (RegExp(r'^-?\d+\.\d{4,6},\s*-?\d+\.\d{4,6}$').hasMatch(label.trim())) {
-        displayLabel = '${l10n.currentLocation} • $districtName';
+      var displayLabel = label.trim();
+      if (displayLabel.isEmpty ||
+          RegExp(r'^-?\d+\.\d{3,}\s*,\s*-?\d+\.\d{3,}$')
+              .hasMatch(displayLabel)) {
+        displayLabel = districtName;
       }
 
       setState(() {

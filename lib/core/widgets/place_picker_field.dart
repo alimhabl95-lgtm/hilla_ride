@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
-import 'package:hilla_ride/features/customer/screens/place_search_screen.dart';
+import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
 
 class PlacePickerField extends StatelessWidget {
   const PlacePickerField({
@@ -13,6 +13,7 @@ class PlacePickerField extends StatelessWidget {
     required this.region,
     this.compact = false,
     this.leadingColor,
+    this.isPickup = true,
   });
 
   final String label;
@@ -22,6 +23,7 @@ class PlacePickerField extends StatelessWidget {
   final RegionSearchContext region;
   final bool compact;
   final Color? leadingColor;
+  final bool isPickup;
 
   Future<void> _openSearch(BuildContext context) async {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -29,11 +31,10 @@ class PlacePickerField extends StatelessWidget {
     final result = await Navigator.of(context, rootNavigator: true).push<PlaceResult>(
       MaterialPageRoute(
         fullscreenDialog: true,
-        builder: (_) => PlaceSearchScreen(
+        builder: (_) => GoogleMapPinPickerScreen(
           title: label,
-          hint: hint,
-          initialQuery: selectedLabel ?? '',
           region: region,
+          isPickup: isPickup,
         ),
       ),
     );

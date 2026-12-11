@@ -13,6 +13,9 @@ class StreetAddressFormatter {
   }) {
     if (results == null || results.isEmpty) return null;
 
+    final landmark = _landmarkLabel(results, isArabic: isArabic);
+    if (landmark != null) return landmark;
+
     String? routeResultLabel;
     String? componentRouteLabel;
     String? formattedSegmentLabel;
@@ -36,7 +39,8 @@ class StreetAddressFormatter {
       if (label != null &&
           label.isNotEmpty &&
           (hasRouteComponent || isRouteResult) &&
-          looksLikeStreetName(label)) {
+          looksLikeStreetName(label) &&
+          isDisplayableAddress(label, isArabic: isArabic)) {
         return label;
       }
 
@@ -61,12 +65,91 @@ class StreetAddressFormatter {
     ]) {
       if (candidate != null &&
           candidate.isNotEmpty &&
-          looksLikeStreetName(candidate)) {
+          looksLikeStreetName(candidate) &&
+          isDisplayableAddress(candidate, isArabic: isArabic)) {
         return candidate;
       }
     }
 
-    return routeResultLabel ?? componentRouteLabel ?? formattedSegmentLabel;
+    for (final candidate in [
+      routeResultLabel,
+      componentRouteLabel,
+      formattedSegmentLabel,
+    ]) {
+      if (candidate != null &&
+          isDisplayableAddress(candidate, isArabic: isArabic)) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /// A label the customer can read. Arabic mode keeps Arabic names only.
+  /// Bare coordinates and numbered roads without a place name are rejected.
+  static bool isDisplayableAddress(String value, {required bool isArabic}) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    if (RegExp(r'-?\d+\.\d{3,}\s*,\s*-?\d+\.\d{3,}').hasMatch(trimmed)) {
+      return false;
+    }
+    if (RegExp(r'^\d+$').hasMatch(trimmed)) return false;
+    if (RegExp(r'^(طريق|route|road)\s*\d+$', caseSensitive: false)
+        .hasMatch(trimmed)) {
+      return false;
+    }
+    if (isArabic && !RegExp(r'[\u0600-\u06FF]').hasMatch(trimmed)) return false;
+    return true;
+  }
+
+  static String? _landmarkLabel(
+    List<dynamic> results, {
+    required bool isArabic,
+  }) {
+    const preferred = {
+      'point_of_interest',
+      'establishment',
+      'premise',
+      'school',
+      'hospital',
+      'mosque',
+      'place_of_worship',
+      'restaurant',
+      'store',
+    };
+    for (final item in results) {
+      if (item is! Map<String, dynamic>) continue;
+      final types = (item['types'] as List?)?.map((type) => '$type').toList() ??
+          const <String>[];
+      if (!types.any(preferred.contains)) continue;
+      final components = item['address_components'] as List<dynamic>?;
+      String? name;
+      String? area;
+      if (components != null) {
+        for (final component in components) {
+          if (component is! Map<String, dynamic>) continue;
+          final componentTypes =
+              (component['types'] as List?)?.map((type) => '$type').toList() ??
+                  const <String>[];
+          final longName = (component['long_name'] as String?)?.trim() ?? '';
+          if (longName.isEmpty) continue;
+          if (componentTypes.any(preferred.contains)) {
+            name ??= longName;
+          }
+          if (componentTypes.contains('neighborhood') ||
+              componentTypes.contains('sublocality') ||
+              componentTypes.contains('locality')) {
+            area ??= longName;
+          }
+        }
+      }
+      final label = name == null
+          ? null
+          : _joinStreetAndArea(name, area, isArabic: isArabic);
+      if (label != null && isDisplayableAddress(label, isArabic: isArabic)) {
+        return label;
+      }
+    }
+    return null;
   }
 
   static String? fromGoogleAddressComponents(

@@ -31,8 +31,18 @@ class ServiceAreaService {
     List<ServiceProvince> provinces = const [];
     List<ServiceDistrict> districts = const [];
     List<ServiceSubDistrict> subs = const [];
+    var countriesReady = false;
+    var provincesReady = false;
+    var districtsReady = false;
+    var subsReady = false;
 
     void publish() {
+      if (!countriesReady ||
+          !provincesReady ||
+          !districtsReady ||
+          !subsReady) {
+        return;
+      }
       ServiceAreaCatalog.instance.replaceFromFirestore(
         countries: countries,
         provinces: provinces,
@@ -48,6 +58,7 @@ class ServiceAreaService {
     _countriesSub = _firestore.collection('serviceCountries').snapshots().listen(
       (snap) {
         countries = snap.docs.map(ServiceCountry.fromDoc).toList();
+        countriesReady = true;
         publish();
       },
       onError: onCatalogError,
@@ -55,6 +66,7 @@ class ServiceAreaService {
     _provincesSub = _firestore.collection('serviceProvinces').snapshots().listen(
       (snap) {
         provinces = snap.docs.map(ServiceProvince.fromDoc).toList();
+        provincesReady = true;
         publish();
       },
       onError: onCatalogError,
@@ -62,6 +74,7 @@ class ServiceAreaService {
     _districtsSub = _firestore.collection('serviceDistricts').snapshots().listen(
       (snap) {
         districts = snap.docs.map(ServiceDistrict.fromDoc).toList();
+        districtsReady = true;
         publish();
       },
       onError: onCatalogError,
@@ -69,6 +82,7 @@ class ServiceAreaService {
     _subsSub = _firestore.collection('serviceSubDistricts').snapshots().listen(
       (snap) {
         subs = snap.docs.map(ServiceSubDistrict.fromDoc).toList();
+        subsReady = true;
         publish();
       },
       onError: onCatalogError,

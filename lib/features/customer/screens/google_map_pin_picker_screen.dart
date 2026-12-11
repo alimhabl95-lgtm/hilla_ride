@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
@@ -43,6 +44,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   Timer? _labelDebounce;
   Offset _pinScreenOffset = Offset.zero;
   var _pinOffsetReady = false;
+  var _labelRequest = 0;
 
   @override
   void initState() {
@@ -76,19 +78,44 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   Future<void> _loadLabel() async {
+    final request = ++_labelRequest;
+    final point = _selectedPoint;
     setState(() => _isLoadingLabel = true);
     try {
       final geocoding = context.read<AppState>().geocodingService;
       final label = await geocoding.reverseGeocode(
-        _selectedPoint,
+        point,
         acceptLanguage: Localizations.localeOf(context).languageCode,
         region: widget.region,
         preferStreet: true,
       );
-      if (mounted) setState(() => _label = label.trim());
+      if (!mounted || request != _labelRequest) return;
+      final trimmed = label.trim();
+      final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
+      setState(() {
+        _label = trimmed.isEmpty
+            ? widget.region.label(isArabic: isArabic)
+            : trimmed;
+      });
     } finally {
-      if (mounted) setState(() => _isLoadingLabel = false);
+      if (mounted && request == _labelRequest) {
+        setState(() => _isLoadingLabel = false);
+      }
     }
+  }
+
+  Future<void> _recenterOnGps() async {
+    try {
+      var permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+      }
+      final position = await Geolocator.getCurrentPosition();
+      final target = LatLng(position.latitude, position.longitude);
+      await _mapController?.animateCamera(
+        CameraUpdate.newLatLngZoom(target, 16),
+      );
+    } catch (_) {}
   }
 
   Future<String?> _resolveStreetLabel() async {
@@ -147,7 +174,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
 
   void _scheduleLabelRefresh() {
     _labelDebounce?.cancel();
-    _labelDebounce = Timer(const Duration(milliseconds: 350), _loadLabel);
+    _labelDebounce = Timer(const Duration(milliseconds: 900), _loadLabel);
   }
 
   Future<void> _updateCenterFromMap() async {
@@ -288,6 +315,15 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                   ],
                 ),
               ),
+            ),
+          ),
+          Positioned(
+            right: 16,
+            bottom: _bottomPanelHeight + 16,
+            child: FloatingActionButton.small(
+              heroTag: 'pin-recenter',
+              onPressed: _recenterOnGps,
+              child: const Icon(Icons.my_location),
             ),
           ),
           Align(

@@ -24,10 +24,12 @@ final class DirectionsRouteService {
         from origin: CLLocationCoordinate2D,
         to destination: CLLocationCoordinate2D
     ) async -> [CLLocationCoordinate2D] {
-        if let full = await drivingRoute(from: origin, to: destination) {
+        if let full = await drivingRoute(from: origin, to: destination),
+           full.path.count >= 3,
+           full.distanceKm >= 0.05 {
             return full.path
         }
-        return [origin, destination]
+        return []
     }
 
     func drivingRoute(
@@ -37,16 +39,18 @@ final class DirectionsRouteService {
         if let cloud = await cloudFunctionRoute(from: origin, to: destination) {
             return cloud
         }
-        if let routes = await computeRoutes(from: origin, to: destination), routes.count >= 2 {
+        if let routes = await computeRoutes(from: origin, to: destination), routes.count >= 3 {
             let km = polylineLengthKm(routes)
+            guard km >= 0.05 else { return nil }
             return DrivingRouteResult(
                 path: routes,
                 distanceKm: km,
                 durationMinutes: NearbyProvidersService.estimateMinutes(distanceKm: km)
             )
         }
-        if let legacy = await legacyDirections(from: origin, to: destination), legacy.count >= 2 {
+        if let legacy = await legacyDirections(from: origin, to: destination), legacy.count >= 3 {
             let km = polylineLengthKm(legacy)
+            guard km >= 0.05 else { return nil }
             return DrivingRouteResult(
                 path: legacy,
                 distanceKm: km,
@@ -82,9 +86,10 @@ final class DirectionsRouteService {
                 return nil
             }
             let path = Self.decodePolyline(encoded)
-            guard path.count >= 2 else { return nil }
+            guard path.count >= 3 else { return nil }
             let distanceKm = (data["distanceKm"] as? NSNumber)?.doubleValue
                 ?? polylineLengthKm(path)
+            guard distanceKm >= 0.05 else { return nil }
             let durationMinutes = (data["durationMinutes"] as? NSNumber)?.intValue
                 ?? NearbyProvidersService.estimateMinutes(distanceKm: distanceKm)
             return DrivingRouteResult(

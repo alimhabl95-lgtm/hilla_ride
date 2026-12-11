@@ -322,7 +322,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           l10n.maxDistanceLimit(
                             _maxDistanceKm.toStringAsFixed(2),
                           ),
-                          '${l10n.drivingDistance}: ${quote.distanceKm.toStringAsFixed(2)} km',
+                          '${l10n.drivingDistance}: ${quote.isEstimatedDistance || quote.distanceKm < 0.05 ? '—' : '${quote.distanceKm.toStringAsFixed(2)} km'}',
                         ],
                       )
                     else if (quote != null && quote.fareIqd != null) ...[
@@ -412,7 +412,9 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           Expanded(
                             child: AppStatCard(
                               label: l10n.minutes,
-                              value: '~${quote.durationMinutes}',
+                              value: quote.isEstimatedDistance
+                                  ? '—'
+                                  : '~${quote.durationMinutes}',
                               icon: Icons.access_time,
                             ),
                           ),
@@ -420,7 +422,10 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           Expanded(
                             child: AppStatCard(
                               label: 'km',
-                              value: quote.distanceKm.toStringAsFixed(2),
+                              value: quote.isEstimatedDistance ||
+                                      quote.distanceKm < 0.05
+                                  ? '—'
+                                  : quote.distanceKm.toStringAsFixed(2),
                               icon: Icons.route,
                               accent: AppBrandAssets.brandGold,
                             ),

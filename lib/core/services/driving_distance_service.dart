@@ -30,6 +30,12 @@ class DrivingRouteInfo {
 
   /// Turn-by-turn steps when the route came from Directions.
   final List<NavigationStep> steps;
+
+  /// Distance and ETA came from a road API, not a straight-line guess.
+  bool get hasRoadMetrics => !isEstimated && distanceKm >= 0.05;
+
+  /// Geometry the map may draw. A two-point connector is not a road route.
+  bool get isRoadRoute => hasRoadMetrics && polylinePoints.length >= 3;
 }
 
 /// Driving distance via Firebase Cloud Function / Google APIs, with fallback.
@@ -86,7 +92,9 @@ class DrivingDistanceService {
             distanceKm: webRoute.distanceKm,
             durationMinutes: webRoute.durationMinutes,
             isEstimated: webRoute.isEstimated,
-            polylinePoints: points ?? _straightLinePoints(origin, destination),
+            polylinePoints: points != null && points.length >= 3
+                ? points
+                : const [],
           );
         }
       } catch (error) {
@@ -135,9 +143,7 @@ class DrivingDistanceService {
             distanceKm: result.distanceKm,
             durationMinutes: result.durationMinutes,
             isEstimated: result.isEstimated,
-            polylinePoints: points.length >= 2
-                ? points
-                : _straightLinePoints(origin, destination),
+            polylinePoints: points.length >= 3 ? points : const [],
           );
         }
       } catch (error) {
@@ -162,10 +168,8 @@ class DrivingDistanceService {
     LatLng destination,
   ) async {
     final detailed = await getDrivingRouteDetails(origin, destination);
-    if (detailed.polylinePoints.length >= 2) {
-      return detailed.polylinePoints;
-    }
-    return _straightLinePoints(origin, destination);
+    if (detailed.isRoadRoute) return detailed.polylinePoints;
+    return const [];
   }
 
   Future<DrivingRouteInfo?> _tryCloudFunctionRouteDetails(
@@ -190,9 +194,8 @@ class DrivingDistanceService {
       if (distanceKm == null || durationMinutes == null) return null;
 
       final encoded = data['encodedPolyline'] as String? ?? '';
-      final points = encoded.isEmpty
-          ? _straightLinePoints(origin, destination)
-          : decodePolyline(encoded);
+      final decoded = encoded.isEmpty ? const <LatLng>[] : decodePolyline(encoded);
+      final points = decoded.length >= 3 ? decoded : const <LatLng>[];
       final steps = TurnByTurnGuide.parseDirectionSteps(
         data['steps'] as List<dynamic>?,
       );
@@ -201,9 +204,7 @@ class DrivingDistanceService {
         distanceKm: distanceKm,
         durationMinutes: durationMinutes,
         isEstimated: false,
-        polylinePoints: points.length >= 2
-            ? points
-            : _straightLinePoints(origin, destination),
+        polylinePoints: points,
         steps: steps,
       );
     } catch (error) {
@@ -246,9 +247,10 @@ class DrivingDistanceService {
 
     final polyline = route['overview_polyline'] as Map<String, dynamic>?;
     final encoded = polyline?['points'] as String?;
-    final points = (encoded == null || encoded.isEmpty)
-        ? _straightLinePoints(origin, destination)
+    final decoded = (encoded == null || encoded.isEmpty)
+        ? const <LatLng>[]
         : decodePolyline(encoded);
+    final points = decoded.length >= 3 ? decoded : const <LatLng>[];
     final steps = TurnByTurnGuide.parseDirectionSteps(
       leg['steps'] as List<dynamic>?,
     );
@@ -257,9 +259,7 @@ class DrivingDistanceService {
       distanceKm: distanceMeters / 1000.0,
       durationMinutes: (durationSeconds / 60).ceil().clamp(1, 9999),
       isEstimated: false,
-      polylinePoints: points.length >= 2
-          ? points
-          : _straightLinePoints(origin, destination),
+      polylinePoints: points,
       steps: steps,
     );
   }
@@ -271,7 +271,7 @@ class DrivingDistanceService {
   ) async {
     final detailed =
         await _tryDirectionsRouteDetails(origin, destination, key);
-    if (detailed == null || detailed.polylinePoints.length < 2) return null;
+    if (detailed == null || !detailed.isRoadRoute) return null;
     return detailed.polylinePoints;
   }
 
@@ -326,21 +326,6 @@ class DrivingDistanceService {
     if (encoded == null || encoded.isEmpty) return null;
 
     return decodePolyline(encoded);
-  }
-
-  List<LatLng> _straightLinePoints(LatLng origin, LatLng destination) {
-    const segments = 12;
-    final points = <LatLng>[];
-    for (var i = 0; i <= segments; i++) {
-      final t = i / segments;
-      points.add(
-        LatLng(
-          origin.latitude + (destination.latitude - origin.latitude) * t,
-          origin.longitude + (destination.longitude - origin.longitude) * t,
-        ),
-      );
-    }
-    return points;
   }
 
   Future<DrivingRouteInfo?> _tryRoutesApi(
@@ -496,7 +481,6 @@ class DrivingDistanceService {
       distanceKm: estimatedKm,
       durationMinutes: durationMinutes,
       isEstimated: true,
-      polylinePoints: _straightLinePoints(origin, destination),
     );
   }
 

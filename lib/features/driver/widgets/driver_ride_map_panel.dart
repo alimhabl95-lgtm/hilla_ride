@@ -7,7 +7,6 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/app_services.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
-import 'package:hilla_ride/core/services/nearby_providers_service.dart';
 import 'package:hilla_ride/core/services/turn_by_turn_guide.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
@@ -212,7 +211,7 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
     if (!mounted) return;
     setState(() {
       _cue = cue;
-      if (cue != null && !cue.offRoute) {
+      if (cue != null && !cue.offRoute && cue.remainingMeters >= 50) {
         _distanceKm = cue.remainingMeters / 1000;
         _etaMinutes = cue.remainingMinutes;
       }
@@ -271,17 +270,17 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
       );
       if (!mounted || requestId != _routeRequestId) return;
 
-      final points = info.polylinePoints.length >= 2
-          ? info.polylinePoints
-          : [driverPos, dest];
+      final drawRoad = info.isRoadRoute;
+      final showMetrics = info.hasRoadMetrics;
+      final points = drawRoad ? info.polylinePoints : const <latlng.LatLng>[];
 
       setState(() {
         _routeLatLng = points;
-        _steps = info.steps;
-        _routeIsEstimated = info.isEstimated;
+        _steps = drawRoad ? info.steps : const [];
+        _routeIsEstimated = !showMetrics;
         _activeRoute = _toGooglePoints(points);
-        _etaMinutes = info.durationMinutes;
-        _distanceKm = info.distanceKm;
+        _etaMinutes = showMetrics ? info.durationMinutes : null;
+        _distanceKm = showMetrics ? info.distanceKm : null;
         _lastRideStatus = widget.ride.status;
         _loadedRouteKey = routeKey;
         _loadingRoutes = false;
@@ -298,14 +297,12 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
     } catch (_) {
       if (!mounted || requestId != _routeRequestId) return;
       setState(() {
-        _routeLatLng = [driverPos, dest];
+        _routeLatLng = const [];
         _steps = const [];
         _routeIsEstimated = true;
-        _activeRoute = _toGooglePoints([driverPos, dest]);
-        final km =
-            NearbyProvidersService.straightLineKm(driverPos, dest);
-        _distanceKm = km;
-        _etaMinutes = NearbyProvidersService.estimateMinutes(km);
+        _activeRoute = const [];
+        _distanceKm = null;
+        _etaMinutes = null;
         _lastRideStatus = widget.ride.status;
         _loadedRouteKey = routeKey;
         _loadingRoutes = false;

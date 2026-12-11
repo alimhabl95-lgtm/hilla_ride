@@ -597,7 +597,7 @@ struct CustomerHomeMapView: View {
                 title: L10n.string(.pickupLabel, language: appState.language),
                 value: pickup?.label ?? L10n.string(.selectPickup, language: appState.language),
                 isSet: pickup != nil,
-                onSearch: { if requireSubDistrict() { showPickupSearch = true } },
+                onSearch: { if requireSubDistrict() { showPickupPinPicker = true } },
                 onPickMap: { if requireSubDistrict() { showPickupPinPicker = true } }
             )
 
@@ -612,7 +612,7 @@ struct CustomerHomeMapView: View {
                 isSet: destination != nil,
                 onSearch: {
                     warnIfSubDistrictMissing()
-                    showDestinationSearch = true
+                    showDestinationPinPicker = true
                 },
                 onPickMap: { if requireSubDistrict() { showDestinationPinPicker = true } }
             )

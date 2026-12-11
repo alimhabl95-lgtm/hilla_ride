@@ -128,16 +128,20 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
       final info = await _routeService.getDrivingRouteDetails(origin, dest);
       if (!mounted) return;
       setState(() {
-        _etaMinutes = info.durationMinutes;
-        _distanceKm = info.distanceKm;
-        _routePoints = info.polylinePoints
-            .map((p) => LatLng(p.latitude, p.longitude))
-            .toList(growable: false);
+        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
+        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
+        _routePoints = info.isRoadRoute
+            ? info.polylinePoints
+                .map((p) => LatLng(p.latitude, p.longitude))
+                .toList(growable: false)
+            : const [];
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _routePoints = [pickup, destination];
+        _routePoints = const [];
+        _distanceKm = null;
+        _etaMinutes = null;
       });
     }
   }
@@ -177,11 +181,13 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
       final info = await _routeService.getDrivingRouteDetails(origin, dest);
       if (!mounted) return;
       setState(() {
-        _etaMinutes = info.durationMinutes;
-        _distanceKm = info.distanceKm;
-        _routePoints = info.polylinePoints
-            .map((p) => LatLng(p.latitude, p.longitude))
-            .toList(growable: false);
+        _etaMinutes = info.hasRoadMetrics ? info.durationMinutes : null;
+        _distanceKm = info.hasRoadMetrics ? info.distanceKm : null;
+        _routePoints = info.isRoadRoute
+            ? info.polylinePoints
+                .map((p) => LatLng(p.latitude, p.longitude))
+                .toList(growable: false)
+            : const [];
       });
       if (!_didInitialCameraFit || statusChanged) {
         final fitPoints = <LatLng>[
@@ -197,15 +203,11 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
         }
       }
     } catch (_) {
-      final km = NearbyProvidersService.straightLineKm(
-        ll.LatLng(driverPos.latitude, driverPos.longitude),
-        ll.LatLng(destination.latitude, destination.longitude),
-      );
       if (!mounted) return;
       setState(() {
-        _distanceKm = km;
-        _etaMinutes = NearbyProvidersService.estimateMinutes(km);
-        _routePoints = [driverPos, destination];
+        _distanceKm = null;
+        _etaMinutes = null;
+        _routePoints = const [];
       });
     }
   }

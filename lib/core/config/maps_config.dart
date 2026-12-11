@@ -9,9 +9,11 @@
 /// Do NOT use this Maps-only key in GoogleService-Info.plist (breaks login).
 ///
 /// ## Android map tiles
-/// Android ride maps use the Maps JavaScript API inside a WebView with
-/// [placesWebApiKey] (same as `web/index.html`). Native Maps SDK for Android
-/// tiles stay unused so iOS is unchanged and no Cloud key edits are required.
+/// Phone and admin maps use the native Maps SDK for Android (`GoogleMap`,
+/// normal type, buildings on), the same street and landmark map as iOS.
+/// The SDK key is the existing Android-restricted key in
+/// `android/app/src/main/AndroidManifest.xml` (`com.google.android.geo.API_KEY`).
+/// Do not edit that key or its restrictions from the app.
 ///
 /// Dedicated Android-restricted key (optional later):
 /// `AIzaSyATkDQ-s_PdP3rbRnrvkLs4XXrIAdzE7Q0`
@@ -25,8 +27,8 @@
 /// Cloud Functions `placesAutocomplete`, `placesDetails`, and
 /// `placesTextSearch`. Those functions read `GOOGLE_PLACES_SERVER_KEY`.
 /// The app does not send that key, or this browser key, to Places.
-/// Web Maps JavaScript and the Android map WebView still use this browser key
-/// until a separate referrer-restricted key is created.
+/// Web Maps JavaScript still uses this browser key until a separate
+/// referrer-restricted key is created. Android tiles use the manifest key.
 /// APIs still required on this key for published builds: Identity Toolkit,
 /// Maps JavaScript API, and Places API (New) until those builds are replaced.
 class MapsConfig {
