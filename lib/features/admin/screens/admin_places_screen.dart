@@ -231,20 +231,24 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
           ),
         );
         if (confirm == true) {
-          return _call(name, {...data, 'confirmDuplicate': true});
+          return await _call(name, {...data, 'confirmDuplicate': true});
         }
         return payload;
       }
       return payload;
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
-      }
-      rethrow;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  String _failed(bool isAr) => isAr
+      ? 'تعذر إكمال العملية. حاول مرة أخرى.'
+      : 'Could not finish that action. Try again.';
 
   void _upsert(_PlaceRow row) {
     final next = [for (final place in _places) if (place.id != row.id) place, row];
@@ -257,7 +261,8 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
       context: context,
       builder: (_) => _PlaceEditor(place: place, areas: _areas),
     );
-    if (saved == null) return;
+    if (saved == null || !mounted) return;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final payload = <String, Object?>{
       if (place != null) 'id': place.id,
       'nameAr': saved.nameAr,
@@ -273,7 +278,13 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     };
     try {
       final result = await _call('adminSavePlace', payload);
-      if (result['ok'] != true || !mounted) return;
+      if (result['ok'] != true || !mounted) {
+        final duplicates = result['duplicates'];
+        if (mounted && (duplicates is! List || duplicates.isEmpty)) {
+          _message(_failed(isAr));
+        }
+        return;
+      }
       final id = '${result['id'] ?? place?.id ?? ''}';
       if (id.isEmpty) {
         await _sync(full: false);
@@ -294,10 +305,14 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
           source: place?.source ?? 'admin',
         ),
       );
-    } catch (_) {}
+      _message(isAr ? 'تم حفظ المكان بنجاح.' : 'Place saved.');
+    } catch (_) {
+      _message(_failed(isAr));
+    }
   }
 
   Future<void> _setPublished(_PlaceRow place, {required bool published}) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     try {
       final result = await _call('adminSavePlace', {
         'id': place.id,
@@ -314,8 +329,20 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
       });
       if (result['ok'] == true) {
         _upsert(place.copyWith(published: published, status: published ? 'published' : 'review'));
+        setState(() => _selected.remove(place.id));
+        _message(
+          published
+              ? (isAr ? 'تم نشر المكان بنجاح.' : 'Place published.')
+              : (isAr ? 'تم إلغاء نشر المكان بنجاح.' : 'Place unpublished.'),
+        );
+        return;
       }
-    } catch (_) {}
+      final duplicates = result['duplicates'];
+      if (duplicates is List && duplicates.isNotEmpty) return;
+      _message(_failed(isAr));
+    } catch (_) {
+      _message(_failed(isAr));
+    }
   }
 
   Future<void> _delete(_PlaceRow place) async {
@@ -340,29 +367,53 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
         _selected.remove(place.id);
       });
       await _PlaceCache.write(next);
-    } catch (_) {}
+      _message(isAr ? 'تم حذف المكان بنجاح.' : 'Place deleted.');
+    } catch (_) {
+      _message(_failed(isAr));
+    }
   }
 
   Future<void> _publishSelected() async {
+    if (_busy) return;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final ids = _selected.where((id) {
       final match = _places.where((place) => place.id == id);
       return match.isNotEmpty && !match.first.published;
     }).toList();
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) {
+      setState(() => _selected.clear());
+      _message(isAr ? 'الأماكن المحددة منشورة بالفعل.' : 'Those places are already published.');
+      return;
+    }
     try {
       final result = await _call('adminBulkPublishPlaces', {'ids': ids});
-      if (result['ok'] != true) return;
-      setState(() {
-        _places = [
-          for (final place in _places)
-            ids.contains(place.id)
-                ? place.copyWith(published: true, status: 'published')
-                : place,
-        ];
-        _selected.clear();
-      });
-      await _PlaceCache.write(_places);
-    } catch (_) {}
+      if (!mounted) return;
+      final updated = result['updated'];
+      if (result['ok'] == true && updated is num && updated > 0) {
+        setState(() {
+          _places = [
+            for (final place in _places)
+              ids.contains(place.id)
+                  ? place.copyWith(published: true, status: 'published')
+                  : place,
+          ];
+          _selected.clear();
+        });
+        await _PlaceCache.write(_places);
+        _message('تم نشر الأماكن المحددة بنجاح.');
+        return;
+      }
+      if (result['ok'] == true) {
+        setState(() => _selected.clear());
+        _message(isAr ? 'الأماكن المحددة منشورة بالفعل.' : 'Those places are already published.');
+        return;
+      }
+      final duplicates = result['duplicates'];
+      if (duplicates is List && duplicates.isNotEmpty) return;
+      _message(isAr ? 'تعذر نشر الأماكن المحددة.' : 'Could not publish the selected places.');
+    } catch (_) {
+      _message(isAr ? 'تعذر نشر الأماكن المحددة.' : 'Could not publish the selected places.');
+    }
   }
 
   Future<void> _view(_PlaceRow place) async {
@@ -720,9 +771,20 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                   ),
                 ),
                 if (_selected.isNotEmpty)
-                  FilledButton(
+                  FilledButton.icon(
                     onPressed: _busy ? null : _publishSelected,
-                    child: Text(isAr ? 'نشر المحدد (${_selected.length})' : 'Publish selected (${_selected.length})'),
+                    icon: _busy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                          )
+                        : const Icon(Icons.publish_outlined),
+                    label: Text(
+                      _busy
+                          ? (isAr ? 'جارٍ النشر…' : 'Publishing…')
+                          : (isAr ? 'نشر المحدد (${_selected.length})' : 'Publish selected (${_selected.length})'),
+                    ),
                   ),
                 IconButton(
                   tooltip: isAr ? 'تحديث من قاعدة البيانات' : 'Reload from the database',
@@ -734,6 +796,7 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
               ],
             ),
           ),
+          if (_busy) const LinearProgressIndicator(minHeight: 3),
           if (_error.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -758,14 +821,16 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                                   Row(
                                     children: [
                                       Checkbox(
-                                        value: _selected.contains(place.id),
-                                        onChanged: (checked) => setState(() {
-                                          if (checked == true) {
-                                            _selected.add(place.id);
-                                          } else {
-                                            _selected.remove(place.id);
-                                          }
-                                        }),
+                                        value: place.published ? false : _selected.contains(place.id),
+                                        onChanged: place.published || _busy
+                                            ? null
+                                            : (checked) => setState(() {
+                                                if (checked == true) {
+                                                  _selected.add(place.id);
+                                                } else {
+                                                  _selected.remove(place.id);
+                                                }
+                                              }),
                                       ),
                                       Expanded(
                                         child: Text(

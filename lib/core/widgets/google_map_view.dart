@@ -17,6 +17,7 @@ class GoogleMapView extends StatefulWidget {
     this.onCameraMove,
     this.commands,
     this.zoom = 14,
+    this.padding = EdgeInsets.zero,
   });
 
   final LatLng initialPosition;
@@ -27,6 +28,7 @@ class GoogleMapView extends StatefulWidget {
   final void Function(CameraPosition position)? onCameraMove;
   final HillaMapCommands? commands;
   final double zoom;
+  final EdgeInsets padding;
 
   @override
   State<GoogleMapView> createState() => _GoogleMapViewState();
@@ -89,6 +91,7 @@ class _GoogleMapViewState extends State<GoogleMapView> {
       zoomControlsEnabled: false,
       compassEnabled: false,
       liteModeEnabled: false,
+      padding: widget.padding,
       markers: widget.markers,
       polylines: widget.polylines,
       onMapCreated: (controller) {

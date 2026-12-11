@@ -56,18 +56,35 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       version: Date.now(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
-    if (typeof publishedCount === "number" && Number.isFinite(publishedCount)) {
-      patch.publishedCount = publishedCount;
+    try {
+      const counted = await db().collection("places").where("published", "==", true).count().get();
+      const count = counted.data().count;
+      if (Number.isFinite(count)) patch.publishedCount = count;
+    } catch (_) {
+      if (typeof publishedCount === "number" && Number.isFinite(publishedCount)) {
+        patch.publishedCount = publishedCount;
+      }
     }
     const removed = removedIds.map((id) => String(id || "").trim()).filter(Boolean);
-    const restored = new Set(restoredIds.map((id) => String(id || "").trim()).filter(Boolean));
+    const restoredList = restoredIds.map((id) => String(id || "").trim()).filter(Boolean);
+    const restored = new Set(restoredList);
     if (removed.length > 0 || restored.size > 0) {
       const snap = await ref.get();
       const existing = Array.isArray(snap.get("removedIds")) ? snap.get("removedIds") : [];
-      patch.removedIds = [...removed, ...existing]
+      const existingChanged = Array.isArray(snap.get("changedIds")) ? snap.get("changedIds") : [];
+      const nextRemoved = [...removed, ...existing]
         .map((id) => String(id))
         .filter((id, index, all) => id && !restored.has(id) && all.indexOf(id) === index)
         .slice(0, 80);
+      patch.removedIds = nextRemoved;
+      const drop = new Set(nextRemoved);
+      const changed = existingChanged
+        .map((id) => String(id))
+        .filter((id) => id && !drop.has(id) && !restored.has(id));
+      for (const id of restoredList) {
+        if (!changed.includes(id)) changed.push(id);
+      }
+      patch.changedIds = changed.slice(-80);
     }
     await ref.set(patch, { merge: true });
   }

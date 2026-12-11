@@ -59,8 +59,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   var _confirming = false;
   String _lockedLabel = '';
   ll.LatLng? _lockedPoint;
-  Offset _pinScreenOffset = Offset.zero;
-  var _pinOffsetReady = false;
   var _labelRequest = 0;
   BitmapDescriptor? _keptPin;
   StreamSubscription<List<SavedPlace>>? _savedSub;
@@ -77,7 +75,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       }));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _updatePinScreenOffset();
       _loadLabel();
       _listenSavedPlaces();
     });
@@ -223,20 +220,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     );
   }
 
-  void _updatePinScreenOffset() {
-    if (!mounted) return;
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top + kToolbarHeight;
-    final mapHeight = media.size.height - topInset - _bottomPanelHeight;
-    setState(() {
-      _pinScreenOffset = Offset(
-        media.size.width / 2,
-        topInset + (mapHeight / 2),
-      );
-      _pinOffsetReady = true;
-    });
-  }
-
   bool _keepsLockedName(ll.LatLng point) {
     final locked = _lockedPoint;
     if (locked == null || _lockedLabel.trim().isEmpty) return false;
@@ -300,10 +283,18 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
         permission = await Geolocator.requestPermission();
       }
       final position = await Geolocator.getCurrentPosition();
+      if (!mounted) return;
       final target = LatLng(position.latitude, position.longitude);
+      setState(() {
+        _selectedPoint = ll.LatLng(position.latitude, position.longitude);
+        _lockedLabel = '';
+        _lockedPoint = null;
+        _holdLabel = false;
+      });
       await _mapController?.animateCamera(
         CameraUpdate.newLatLngZoom(target, 16),
       );
+      _scheduleLabelRefresh();
     } catch (_) {}
   }
 
@@ -433,25 +424,18 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     );
   }
 
-  Future<void> _updateCenterFromMap() async {
-    if (!mounted) return;
-    final controller = _mapController;
-    if (controller != null && _pinOffsetReady) {
-      final center = await controller.getLatLng(
-        ScreenCoordinate(
-          x: _pinScreenOffset.dx.round(),
-          y: _pinScreenOffset.dy.round(),
-        ),
-      );
-      if (!mounted) return;
-      setState(() {
-        _selectedPoint = ll.LatLng(center.latitude, center.longitude);
-      });
-      _scheduleLabelRefresh();
-      return;
-    }
+  void _updateCenterFromMap() {
     final target = _cameraTarget;
-    if (target == null) return;
+    if (target == null || !mounted) return;
+    final moved = Geolocator.distanceBetween(
+      _selectedPoint.latitude,
+      _selectedPoint.longitude,
+      target.latitude,
+      target.longitude,
+    );
+    // Zooming keeps the same camera target. Ignore sub-2m noise so the
+    // confirmed coordinates stay on the place the customer selected.
+    if (moved < 2) return;
     setState(() {
       _selectedPoint = ll.LatLng(target.latitude, target.longitude);
     });
@@ -490,6 +474,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               _selectedPoint.longitude,
             ),
             zoom: 16,
+            padding: const EdgeInsets.only(bottom: _bottomPanelHeight),
             onMapCreated: (controller) {
               _mapController = controller;
               if (widget.centerOnGps) unawaited(_recenterOnGps());

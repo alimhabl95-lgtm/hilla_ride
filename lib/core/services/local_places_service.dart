@@ -6,6 +6,7 @@ import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/utils/arabic_place_match.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/place_text_match.dart';
 import 'package:latlong2/latlong.dart';
 
 class LocalPlace {
@@ -53,8 +54,10 @@ class LocalPlacesService {
 
   static List<LocalPlace>? _places;
   static Future<List<LocalPlace>>? _loadFuture;
+  static var _generation = 0;
 
   static void invalidate() {
+    _generation += 1;
     _places = null;
     _loadFuture = null;
   }
@@ -63,17 +66,23 @@ class LocalPlacesService {
     return _loadFuture ??= _loadPlaces();
   }
 
+  Future<List<LocalPlace>> _ready() async {
+    await PlacesCatalogSync.refresh();
+    return _ensureLoaded();
+  }
+
   Future<List<LocalPlace>> _loadPlaces() async {
+    final generation = _generation;
     final hillaRaw = await rootBundle.loadString('assets/data/hilla_places.json');
     final publishedRaw =
         await rootBundle.loadString('assets/data/published_places.json');
     final hilla = _decodePlaces(hillaRaw).where((place) => place.areaId.isEmpty);
     final cached = await PlacesCatalogSync.readCache();
+    if (generation != _generation) return _places ?? _ensureLoaded();
     final published = (cached != null && cached.isNotEmpty)
         ? cached
         : _decodePlaces(publishedRaw);
     _places = [...published, ...hilla];
-    unawaited(PlacesCatalogSync.refresh());
     return _places!;
   }
 
@@ -112,7 +121,7 @@ class LocalPlacesService {
     required double latitude,
     required double longitude,
   }) async {
-    final places = await _ensureLoaded();
+    final places = await _ready();
     return arabicPlaceMatch(
       label: label,
       latitude: latitude,
@@ -135,7 +144,7 @@ class LocalPlacesService {
     double maxMeters = 150,
     String? areaId,
   }) async {
-    final places = await _ensureLoaded();
+    final places = await _ready();
     LocalPlace? best;
     var bestMeters = maxMeters;
     for (final place in places) {
@@ -166,20 +175,17 @@ class LocalPlacesService {
       return const [];
     }
 
-    final normalizedQuery = _normalize(trimmed);
-
-    final places = await _ensureLoaded();
+    final places = await _ready();
     final preferArabic = acceptLanguage.startsWith('ar');
     final scored = <({LocalPlace place, int score})>[];
 
     for (final place in places) {
-      if (areaId != null && areaId.isNotEmpty && place.areaId != areaId) {
-        continue;
+      var score = _scorePlace(place, trimmed);
+      if (score <= 0) continue;
+      if (areaId != null && areaId.isNotEmpty && place.areaId == areaId) {
+        score += 5;
       }
-      final score = _scorePlace(place, normalizedQuery);
-      if (score > 0) {
-        scored.add((place: place, score: score));
-      }
+      scored.add((place: place, score: score));
     }
 
     scored.sort((a, b) => b.score.compareTo(a.score));
@@ -192,44 +198,12 @@ class LocalPlacesService {
 
   int _scorePlace(LocalPlace place, String query) {
     var score = 0;
-    final names = [
-      _normalize(place.nameEn),
-      _normalize(place.nameAr),
-      ...place.keywords.map(_normalize),
-    ];
-
+    final names = [place.nameEn, place.nameAr, ...place.keywords];
     for (final name in names) {
-      if (_normalize(name) == query) {
-        score = maxScore(score, 100);
-      } else if (_normalize(name).startsWith(query)) {
-        score = maxScore(score, 80);
-      } else if (query.startsWith(_normalize(name)) && name.length >= 2) {
-        score = maxScore(score, 70);
-      } else if (_containsIgnoreCase(name, query)) {
-        score = maxScore(score, 60);
-      }
+      final ranked = rankPlaceName(query, name);
+      if (ranked > score) score = ranked;
     }
-
     return score;
-  }
-
-  int maxScore(int current, int candidate) => candidate > current ? candidate : current;
-
-  String _normalize(String value) {
-    return value
-        .trim()
-        .replaceAll('أ', 'ا')
-        .replaceAll('إ', 'ا')
-        .replaceAll('آ', 'ا')
-        .replaceAll('ى', 'ي')
-        .replaceAll('ة', 'ه');
-  }
-
-  bool _containsIgnoreCase(String haystack, String needle) {
-    if (_arabicScript.hasMatch(needle)) {
-      return _normalize(haystack).contains(_normalize(needle));
-    }
-    return haystack.toLowerCase().contains(needle.toLowerCase());
   }
 
   static final RegExp _arabicScript = RegExp(r'[\u0600-\u06FF]');

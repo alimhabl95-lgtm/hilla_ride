@@ -26,6 +26,7 @@ import 'package:hilla_ride/core/services/business_service.dart';
 import 'package:hilla_ride/core/services/complaint_service.dart';
 import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/services/reward_service.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/services/service_area_service.dart';
 import 'package:hilla_ride/core/services/wallet_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +95,7 @@ class AppState extends ChangeNotifier {
               monthlyPrizeService: monthlyPrizeService ?? MonthlyPrizeService(),
             ) {
     this.serviceAreaService.startCatalogSync();
+    PlacesCatalogSync.start();
   }
 
   final AuthService authService;

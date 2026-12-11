@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
@@ -12,6 +14,28 @@ import 'package:hilla_ride/core/services/places_local_store.dart';
 class PlacesCatalogSync {
   PlacesCatalogSync._();
 
+  static StreamSubscription<User?>? _authSub;
+  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _catalogSub;
+  static Future<void>? _inFlight;
+  static DateTime? _checkedAt;
+
+  /// One listener for the signed-in user. A publish, edit, delete, or
+  /// unpublish updates the catalog document and this pulls only that change.
+  static void start() {
+    _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+      unawaited(_catalogSub?.cancel());
+      _catalogSub = null;
+      if (user == null) return;
+      _catalogSub = FirebaseFirestore.instance
+          .doc('config/placesCatalog')
+          .snapshots()
+          .listen(
+            (snap) => unawaited(refresh(catalog: snap, force: true)),
+            onError: (_) {},
+          );
+    });
+  }
+
   static Future<List<LocalPlace>?> readCache() async {
     try {
       final rows = await PlacesLocalStore.readRows();
@@ -25,19 +49,49 @@ class PlacesCatalogSync {
     }
   }
 
-  static Future<void> refresh() async {
+  static Future<void> refresh({
+    DocumentSnapshot<Map<String, dynamic>>? catalog,
+    bool force = false,
+  }) {
+    final now = DateTime.now();
+    if (!force &&
+        catalog == null &&
+        _checkedAt != null &&
+        now.difference(_checkedAt!) < const Duration(seconds: 20)) {
+      return _inFlight ?? Future<void>.value();
+    }
+    final run = (_inFlight ?? Future<void>.value()).then((_) => _refresh(catalog));
+    late final Future<void> tracked;
+    tracked = run.whenComplete(() {
+      _checkedAt = DateTime.now();
+      if (identical(_inFlight, tracked)) _inFlight = null;
+    });
+    _inFlight = tracked;
+    return run;
+  }
+
+  static Future<void> _refresh(
+    DocumentSnapshot<Map<String, dynamic>>? catalog,
+  ) async {
     if (FirebaseAuth.instance.currentUser == null) return;
     try {
-      final remote = await FirebaseFirestore.instance
-          .doc('config/placesCatalog')
-          .get();
-      final version = (remote.data()?['version'] as num?)?.toInt() ?? 0;
+      final remote = catalog ??
+          await FirebaseFirestore.instance.doc('config/placesCatalog').get();
+      final data = remote.data();
+      if (data == null) return;
+      final version = (data['version'] as num?)?.toInt() ?? 0;
       if (version <= 0) return;
+      final expected = (data['publishedCount'] as num?)?.toInt();
       final local = await PlacesLocalStore.version();
-      if (local == version) return;
+      if (local == version) {
+        await _repairCount(version, expected);
+        return;
+      }
       final removed = [
-        for (final id in (remote.data()?['removedIds'] as List?) ?? const [])
-            '$id',
+        for (final id in (data['removedIds'] as List?) ?? const []) '$id',
+      ];
+      final changedIds = [
+        for (final id in (data['changedIds'] as List?) ?? const []) '$id',
       ];
       final syncedAt = DateTime.tryParse(await PlacesLocalStore.lastSyncIso() ?? '');
       final stale = syncedAt == null ||
@@ -47,14 +101,40 @@ class PlacesCatalogSync {
         await _replaceAll(version);
         return;
       }
-      final changed = await _placesChangedSince(syncedAt);
+      final since = _cursor(syncedAt);
+      final changed = await _placesChangedSince(since);
       if (changed == null) {
         await _replaceAll(version);
         return;
       }
-      await PlacesLocalStore.merge(version, changed, removed);
+      final known = {for (final row in changed) '${row['id']}'};
+      final extra = await _rowsForChangedIds(changedIds, known);
+      await PlacesLocalStore.merge(
+        version,
+        [...changed, ...extra.rows],
+        [...removed, ...extra.missing],
+      );
       LocalPlacesService.invalidate();
+      await _repairCount(version, expected);
     } catch (_) {}
+  }
+
+  /// A phone clock that is ahead of the server used to skip a new place and
+  /// then mark the catalog as already synced. Look back a few minutes, and
+  /// never start the cursor in the future.
+  static DateTime _cursor(DateTime syncedAt) {
+    final now = DateTime.now().toUtc();
+    var since = syncedAt.toUtc().subtract(const Duration(minutes: 3));
+    final latest = now.subtract(const Duration(minutes: 3));
+    if (since.isAfter(latest)) since = latest;
+    return since;
+  }
+
+  static Future<void> _repairCount(int version, int? expected) async {
+    if (expected == null || expected <= 0) return;
+    final rows = await PlacesLocalStore.readRows();
+    if ((rows?.length ?? 0) == expected) return;
+    await _replaceAll(version);
   }
 
   static Future<void> _replaceAll(int version) async {
@@ -77,6 +157,23 @@ class PlacesCatalogSync {
 
   /// Returns null when the incremental query cannot run, so the caller
   /// downloads the published catalog instead.
+  static Future<({List<Map<String, Object>> rows, List<String> missing})>
+      _rowsForChangedIds(List<String> ids, Set<String> already) async {
+    final rows = <Map<String, Object>>[];
+    final missing = <String>[];
+    for (final id in ids.take(80)) {
+      if (id.isEmpty || already.contains(id)) continue;
+      final doc = await FirebaseFirestore.instance.collection('places').doc(id).get();
+      final data = doc.data();
+      if (!doc.exists || data == null || data['published'] != true) {
+        missing.add(id);
+        continue;
+      }
+      rows.add(_row(data, id));
+    }
+    return (rows: rows, missing: missing);
+  }
+
   static Future<List<Map<String, Object>>?> _placesChangedSince(DateTime since) async {
     try {
       final snap = await FirebaseFirestore.instance
