@@ -31,6 +31,14 @@ class AdminRidesWorkspace extends StatelessWidget {
     }
     if (u.hasAdminPermission(AdminPermissions.rideHistory)) {
       tabs.add((isAr ? 'السجل' : 'History', const AdminRideHistoryPanel()));
+      tabs.add((
+        isAr ? 'ألغاها السائق' : 'Cancelled by drivers',
+        const AdminCancelledRidesPanel(cancelledByDriver: true),
+      ));
+      tabs.add((
+        isAr ? 'ألغاها الزبون' : 'Cancelled by customers',
+        const AdminCancelledRidesPanel(cancelledByDriver: false),
+      ));
     }
 
     if (tabs.isEmpty) {

@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/chat_models.dart';
@@ -63,6 +64,33 @@ class _SupportScreenState extends State<SupportScreen> {
       kind: kind,
       config: config,
       languageCode: lang,
+    );
+  }
+
+  Future<void> _optOut() async {
+    final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        content: Text(
+          isAr
+              ? 'لن تصلك رسائل تذكير عند التوقف عن طلب الرحلات. يمكنك متابعة مراسلة الإدارة في أي وقت.'
+              : 'You will not receive reminders when you stop requesting rides. You can still message administration.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context, true), child: Text(isAr ? 'إيقاف' : 'Stop')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await FirebaseFunctions.instanceFor(region: 'us-central1')
+        .httpsCallable('setInactiveFollowupOptOut')
+        .call({'optedOut': true});
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(isAr ? 'تم إيقاف رسائل العودة' : 'Reactivation messages stopped')),
     );
   }
 
@@ -237,6 +265,18 @@ class _SupportScreenState extends State<SupportScreen> {
                   },
                 ),
               ),
+              if (profile.role == UserRole.customer)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton(
+                    onPressed: _optOut,
+                    child: Text(
+                      l10n.localeName.startsWith('ar')
+                          ? 'إيقاف رسائل العودة'
+                          : 'Stop reactivation messages',
+                    ),
+                  ),
+                ),
               SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

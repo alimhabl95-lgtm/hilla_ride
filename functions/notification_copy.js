@@ -1,5 +1,7 @@
 /**
- * Visible ride-push copy. Ride notifications are always Arabic.
+ * Visible ride-push copy.
+ * Driver offers and accept pushes stay Arabic for existing app behaviour.
+ * No-driver expiry uses the customer's saved appLocale when present.
  */
 function normalizeAppLocale(value) {
   const code = String(value || "").trim().toLowerCase();
@@ -7,7 +9,31 @@ function normalizeAppLocale(value) {
   return "ar";
 }
 
-function ridePushCopy(_locale, kind) {
+function ridePushCopy(locale, kind) {
+  if (kind === "customer_no_driver") {
+    if (normalizeAppLocale(locale) === "en") {
+      return {
+        title: "No driver available",
+        body: "No drivers are available right now. Please try again later.",
+      };
+    }
+    return {
+      title: "لا يوجد سائق",
+      body: "لا يوجد سائق متاح حالياً، يرجى المحاولة مرة أخرى.",
+    };
+  }
+  if (kind === "customer_searching_again") {
+    if (normalizeAppLocale(locale) === "en") {
+      return {
+        title: "Looking for another driver",
+        body: "The driver cancelled. We are searching for another driver.",
+      };
+    }
+    return {
+      title: "نبحث عن سائق آخر",
+      body: "ألغى السائق قبل بدء الرحلة. نبحث لك عن سائق آخر الآن.",
+    };
+  }
   if (kind === "driver_offer" || kind === "driver_offer_covered") {
     const covered = kind === "driver_offer_covered";
     return {

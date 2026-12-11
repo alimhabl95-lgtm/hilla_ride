@@ -1,3 +1,4 @@
+const { readOptionalDriverPhoto } = require("./driver_photo");
 const functions = require("firebase-functions");
 const { onCall } = require("firebase-functions/v2/https");
 const admin = require("firebase-admin");
@@ -39,6 +40,27 @@ function authAdminCallable(handler) {
 })();
 
 const { normalizeAppLocale, ridePushCopy } = require("./notification_copy");
+const {
+  evaluateLowBalanceAlert,
+  walletLowBalanceCopy,
+  utcDayKey,
+} = require("./wallet_low_balance");
+const {
+  isWalletRideSuspended,
+  evaluateRideSuspendTransition,
+  walletRideSuspendCopy,
+} = require("./wallet_ride_suspend");
+const { assertAdminCustomerPassword } = require("./admin_customer_password");
+const {
+  normalizePlatformPercent,
+  resolveStoredPlatformPercent,
+} = require("./commission_config");
+const {
+  UNACCEPTED_RIDE_MAX_AGE_MS,
+  shouldExpireUnacceptedRide,
+  expireRideUpdateFields,
+  isNoDriverExpiry,
+} = require("./ride_request_expiry");
 const { driverFreeRideCompensationIqd } = require("./promotions");
 
 const {
@@ -359,15 +381,23 @@ async function syncMapPresenceFromDriver(driverId, driverData, rideStatus) {
   const isOnline = driverData.isOnline === true;
   const approved = String(driverData.approvalStatus || "") === "approved";
   const blocked = driverData.isBlocked === true || driverData.isRemoved === true;
+  const walletSuspended = isWalletRideSuspended({
+    balanceIqd: driverData.walletBalanceIqd,
+    minBalanceIqd: 1,
+    walletStatus: driverData.walletStatus,
+  });
   const explicitStatus = String(driverData.operationalStatus || "").trim();
   const status =
     explicitStatus ||
     deriveOperationalStatus(driverData, rideStatus);
 
+  // Empty/blocked wallet: hide from customer available map. Ongoing trips use
+  // ride docs, not available presence, so accepted rides stay intact.
   const shouldPublish =
     isOnline &&
     approved &&
     !blocked &&
+    !walletSuspended &&
     Number.isFinite(lat) &&
     Number.isFinite(lng) &&
     status === "available";
@@ -494,6 +524,50 @@ exports.privacyMaintenance = functions.pubsub
     functions.logger.info("privacyMaintenance", { secretsDeleted, idLinksRemoved });
     return null;
   });
+
+const { supportTemplateBody } = require("./support_templates");
+let supportTemplateCache = { at: 0, data: {} };
+
+async function supportTemplates() {
+  if (Date.now() - supportTemplateCache.at < 5 * 60 * 1000) return supportTemplateCache.data;
+  try {
+    const snap = await admin.firestore().collection("config").doc("supportTemplates").get();
+    supportTemplateCache = { at: Date.now(), data: snap.data() || {} };
+  } catch (error) {
+    functions.logger.warn("support templates unread", { message: error.message });
+    supportTemplateCache = { at: Date.now(), data: supportTemplateCache.data || {} };
+  }
+  return supportTemplateCache.data;
+}
+
+async function postRideSupportNotice({ rideId, userId, kind, message, userName, phone }) {
+  const rendered = supportTemplateBody(await supportTemplates(), kind, {
+    rideId,
+    name: userName,
+    phone,
+  });
+  message = rendered || message;
+  if (!rideId || !userId || !kind || !message) return;
+  const ref = admin.firestore().collection("support_messages").doc(`auto_${rideId}_${kind}`);
+  try {
+    await ref.create({
+      userId,
+      userRole: "customer",
+      userName: userName || "",
+      phone: phone || "",
+      message,
+      isFromManager: true,
+      status: "open",
+      rideId,
+      autoKind: kind,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (error) {
+    if (error.code !== 6) {
+      functions.logger.warn("support notice skipped", { rideId, kind, message: error.message });
+    }
+  }
+}
 
 exports.onRideUpdated = functions.firestore
   .document("rides/{rideId}")
@@ -702,13 +776,22 @@ exports.onRideUpdated = functions.firestore
             .collection("users")
             .doc(customerId)
             .get();
+          const customer = customerDoc.data() || {};
           await sendToToken(
-            customerDoc.data()?.fcmToken,
+            customer.fcmToken,
             "اكتملت الرحلة",
             "اكتملت رحلتك. شكراً لاستخدامك Hello Tuk-Tuk.",
             { rideId, type: "ride_completed" },
             "customer_ride_accepted",
           );
+          await postRideSupportNotice({
+            rideId,
+            userId: customerId,
+            kind: "completed",
+            message: `اكتملت الرحلة ${rideId}. إذا احتجت مساعدة، رد على هذه الرسالة.`,
+            userName: customer.fullName || customer.name || "",
+            phone: customer.phone || "",
+          });
         }
         if (driverId) {
           const driverDoc = await admin
@@ -733,6 +816,39 @@ exports.onRideUpdated = functions.firestore
         }
       }
 
+      if (
+        (before.status === "accepted" || before.status === "matched") &&
+        statusChanged === "searching" &&
+        after.redistributionReason === "driver_cancelled_before_start" &&
+        customerId
+      ) {
+        const customerDoc = await admin
+          .firestore()
+          .collection("users")
+          .doc(customerId)
+          .get();
+        const customer = customerDoc.data() || {};
+        const copy = ridePushCopy(
+          normalizeAppLocale(customer.appLocale),
+          "customer_searching_again",
+        );
+        await sendToToken(
+          customer.fcmToken,
+          copy.title,
+          copy.body,
+          { rideId, type: "ride_searching_again" },
+          "customer_ride_accepted",
+        );
+        await postRideSupportNotice({
+          rideId,
+          userId: customerId,
+          kind: "driver_cancelled",
+          message: "ألغى السائق قبل بدء الرحلة. نبحث لك عن سائق آخر الآن. يمكنك الرد على هذه الرسالة إذا احتجت مساعدة.",
+          userName: customer.fullName || customer.name || "",
+          phone: customer.phone || "",
+        });
+      }
+
       if (statusChanged === "cancelled") {
         const reservedIqd = Math.trunc(Number(after.loyaltyReservedIqd) || 0);
         const reservedPromoId = String(after.loyaltyPromotionId || "").trim();
@@ -754,15 +870,52 @@ exports.onRideUpdated = functions.firestore
             .collection("users")
             .doc(customerId)
             .get();
-          await sendToToken(
-            customerDoc.data()?.fcmToken,
-            "أُلغيت الرحلة",
-            "تم إلغاء رحلتك",
-            { rideId, type: "ride_cancelled" },
-            "customer_ride_accepted",
-          );
+          const customer = customerDoc.data() || {};
+          if (isNoDriverExpiry(after)) {
+            const copy = ridePushCopy(
+              normalizeAppLocale(customer.appLocale),
+              "customer_no_driver",
+            );
+            await sendToToken(
+              customer.fcmToken,
+              copy.title,
+              copy.body,
+              {
+                rideId,
+                type: "ride_cancelled",
+                cancelReason: String(after.cancelReason || ""),
+                title: copy.title,
+                body: copy.body,
+              },
+              "customer_ride_accepted",
+            );
+            await postRideSupportNotice({
+              rideId,
+              userId: customerId,
+              kind: "no_driver",
+              message: "لا يوجد سائق متاح حالياً، يرجى المحاولة مرة أخرى.",
+              userName: customer.fullName || customer.name || "",
+              phone: customer.phone || "",
+            });
+          } else {
+            await sendToToken(
+              customer.fcmToken,
+              "أُلغيت الرحلة",
+              "تم إلغاء رحلتك",
+              { rideId, type: "ride_cancelled" },
+              "customer_ride_accepted",
+            );
+            await postRideSupportNotice({
+              rideId,
+              userId: customerId,
+              kind: "cancelled",
+              message: `أُلغيت الرحلة ${rideId}. يمكنك الرد على هذه الرسالة إذا احتجت مساعدة.`,
+              userName: customer.fullName || customer.name || "",
+              phone: customer.phone || "",
+            });
+          }
         }
-        if (driverId) {
+        if (driverId && !isNoDriverExpiry(after)) {
           const driverDoc = await admin
             .firestore()
             .collection("drivers")
@@ -1716,7 +1869,10 @@ function parseCoord(value, name) {
   return num;
 }
 
-exports.getDrivingRoute = functions.https.onCall(async (data) => {
+exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
   const originLat = parseCoord(data?.originLat, "originLat");
   const originLng = parseCoord(data?.originLng, "originLng");
   const destLat = parseCoord(data?.destLat, "destLat");
@@ -2415,8 +2571,23 @@ async function deleteWhere(collectionName, field, value) {
 async function deleteDriverFirestoreData(driverId) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
-  await deleteAllSubcollections(driverRef);
-  await driverRef.delete();
+  // Remove the profile first so the admin list updates even if old
+  // subcollections are slow to clean up.
+  try {
+    await driverRef.delete();
+  } catch (error) {
+    if (error.code !== 5 && error.code !== "not-found") {
+      throw error;
+    }
+  }
+  try {
+    await deleteAllSubcollections(driverRef);
+  } catch (error) {
+    functions.logger.warn("deleteDriverFirestoreData subcollections skipped", {
+      driverId,
+      message: error.message,
+    });
+  }
 }
 
 const CLOSED_WITHDRAWAL_STATUSES = new Set(["completed", "rejected", "cancelled"]);
@@ -2932,8 +3103,11 @@ exports.createApprovedDriver = functions
       throw new functions.https.HttpsError("invalid-argument", "Promotional balance is too large.");
     }
 
-    const idPhoto = decodeDriverPhoto(payload.idPhotoBase64);
-    const profilePhoto = decodeDriverPhoto(payload.profilePhotoBase64);
+    const idPhoto = readOptionalDriverPhoto(payload.idPhotoBase64, decodeDriverPhoto);
+    const profilePhoto = readOptionalDriverPhoto(
+      payload.profilePhotoBase64,
+      decodeDriverPhoto,
+    );
     const area = await assertActiveDriverWorkArea(provinceId, districtId, subDistrictId);
 
     const authEmail = `${phone.replace(/\D/g, "")}@hello-tiktok.app`;
@@ -2992,8 +3166,13 @@ exports.createApprovedDriver = functions
 
     const uid = userRecord.uid;
     try {
-      const profilePhotoUrl = await saveCreatedDriverPhoto(uid, "profile_photo.jpg", profilePhoto);
-      await saveCreatedDriverPhoto(uid, "id_photo.jpg", idPhoto);
+      let profilePhotoUrl = "";
+      if (profilePhoto) {
+        profilePhotoUrl = await saveCreatedDriverPhoto(uid, "profile_photo.jpg", profilePhoto);
+      }
+      if (idPhoto) {
+        await saveCreatedDriverPhoto(uid, "id_photo.jpg", idPhoto);
+      }
 
       const db = admin.firestore();
       const driverRef = db.collection("drivers").doc(uid);
@@ -3120,6 +3299,52 @@ exports.createApprovedDriver = functions
     }
   });
 
+exports.adminSetDriverProfilePhoto = functions
+  .runWith({ timeoutSeconds: 60, memory: "512MB" })
+  .https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, ["allDrivers"]);
+
+    const payload = parseCallableData(data);
+    const driverId = String(payload.driverId || "").trim();
+    if (!driverId) {
+      throw new functions.https.HttpsError("invalid-argument", "Driver id required.");
+    }
+
+    const driverRef = admin.firestore().collection("drivers").doc(driverId);
+    const driverDoc = await driverRef.get();
+    if (!driverDoc.exists) {
+      throw new functions.https.HttpsError("not-found", "Driver account was not found.");
+    }
+
+    const profilePhoto = readOptionalDriverPhoto(
+      payload.profilePhotoBase64,
+      decodeDriverPhoto,
+    );
+    if (!profilePhoto) {
+      throw new functions.https.HttpsError("invalid-argument", "Profile photo is required.");
+    }
+
+    const profilePhotoUrl = await saveCreatedDriverPhoto(
+      driverId,
+      "profile_photo.jpg",
+      profilePhoto,
+    );
+    await driverRef.set({ profilePhotoUrl }, { merge: true });
+    await admin.firestore().collection("users").doc(driverId).set(
+      { profilePhotoUrl },
+      { merge: true },
+    );
+
+    await writeAdminAuditLog({
+      adminId: context.auth.uid,
+      action: "driver.profile_photo",
+      entityType: "driver",
+      entityId: driverId,
+    }).catch(() => {});
+
+    return { ok: true, profilePhotoUrl };
+  });
+
 exports.completeRequiredPasswordChange = functions.https.onCall(async (data, context) => {
   if (!context.auth) {
     throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
@@ -3159,6 +3384,126 @@ exports.completeRequiredPasswordChange = functions.https.onCall(async (data, con
   }
 
   await userRef.set({ mustChangePassword: false }, { merge: true });
+  return { ok: true };
+});
+
+/** Admin-only customer password reset (Auth Admin SDK). Never logs the password. */
+exports.adminResetCustomerPassword = authAdminCallable(async (data, context) => {
+  await assertAdminPermissionAny(context, ["customers"]);
+  const payload = parseCallableData(data);
+  const customerId = String(payload.customerId || "").trim();
+  const reason = String(payload.reason || "").trim();
+  let newPassword;
+  try {
+    newPassword = assertAdminCustomerPassword(payload.newPassword);
+  } catch (error) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      error.message || "Invalid password.",
+    );
+  }
+  const confirmPassword = String(payload.confirmPassword || "");
+  if (!customerId) {
+    throw new functions.https.HttpsError("invalid-argument", "customerId required.");
+  }
+  if (!reason || reason.length < 3) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "A short reason is required after verifying the customer.",
+    );
+  }
+  if (confirmPassword !== newPassword) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Password confirmation does not match.",
+    );
+  }
+
+  const userRef = admin.firestore().collection("users").doc(customerId);
+  const userSnap = await userRef.get();
+  if (!userSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Customer not found.");
+  }
+  const userData = userSnap.data() || {};
+  if (String(userData.role || "") !== "customer") {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Only customer accounts can be reset here.",
+    );
+  }
+
+  try {
+    await admin.auth().updateUser(customerId, { password: newPassword });
+  } catch (error) {
+    functions.logger.error("adminResetCustomerPassword update failed", {
+      customerId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Could not reset the password. Try again.",
+    );
+  }
+
+  try {
+    await admin.auth().revokeRefreshTokens(customerId);
+  } catch (error) {
+    functions.logger.warn("adminResetCustomerPassword revoke tokens failed", {
+      customerId,
+      message: error.message,
+    });
+  }
+
+  await userRef.set(
+    {
+      passwordResetAt: admin.firestore.FieldValue.serverTimestamp(),
+      passwordResetBy: context.auth.uid,
+      // Do not store the password. Reason is audit-only metadata.
+      lastPasswordResetReason: reason.slice(0, 200),
+    },
+    { merge: true },
+  );
+
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "customer.password_reset",
+    entityType: "user",
+    entityId: customerId,
+    details: {
+      reason: reason.slice(0, 200),
+      customerPhone: String(userData.phone || ""),
+      customerName: String(userData.name || ""),
+    },
+  });
+
+  try {
+    const token = userData.fcmToken || null;
+    const locale = normalizeAppLocale(userData.appLocale || "ar");
+    const copy =
+      locale === "en"
+        ? {
+            title: "Password reset",
+            body: "An administrator reset your Hello Tuk-Tuk password. Sign in with the new password.",
+          }
+        : {
+            title: "تم إعادة تعيين كلمة المرور",
+            body: "أعاد أحد المسؤولين تعيين كلمة مرور حسابك في Hello Tuk-Tuk. سجّل الدخول بكلمة المرور الجديدة.",
+          };
+    await sendToToken(
+      token,
+      copy.title,
+      copy.body,
+      { type: "customer_password_reset", customerId },
+      "default",
+    );
+  } catch (error) {
+    functions.logger.warn("adminResetCustomerPassword notify failed", {
+      customerId,
+      message: error.message,
+    });
+  }
+
   return { ok: true };
 });
 
@@ -3527,7 +3872,13 @@ async function runRegisterWithPhonePassword(data) {
   return { ok: true, uid: userRecord.uid, phone, role };
 }
 
-exports.deleteUserAccount = authAdminCallable(async (data, context) => {
+exports.deleteUserAccount = functions
+  .runWith({
+    serviceAccount: AUTH_ADMIN_SERVICE_ACCOUNT,
+    timeoutSeconds: 120,
+    memory: "512MB",
+  })
+  .https.onCall(async (data, context) => {
   const payload = parseCallableData(data);
   const targetUserId = String(payload.userId || "").trim();
   if (!targetUserId) {
@@ -3601,30 +3952,6 @@ exports.deleteUserAccount = authAdminCallable(async (data, context) => {
   let deletedFirestore = false;
 
   try {
-    await deleteAccountStorageFiles(targetUserId);
-  } catch (error) {
-    functions.logger.warn("deleteUserAccount storage cleanup skipped", {
-      targetUserId,
-      message: error.message,
-    });
-  }
-
-  try {
-    await deleteUserFirestoreData(targetUserId, role);
-    deletedFirestore = true;
-  } catch (error) {
-    functions.logger.error("deleteUserAccount firestore delete failed", {
-      targetUserId,
-      code: error.code,
-      message: error.message,
-    });
-    throw new functions.https.HttpsError(
-      "failed-precondition",
-      `Could not delete profile data: ${error.message || error.code || "unknown error"}`,
-    );
-  }
-
-  try {
     deletedAuth = await deleteAuthCredentialsForAccount(targetUserId, phone);
     if (!deletedAuth) {
       functions.logger.warn("deleteUserAccount auth user already absent", {
@@ -3646,9 +3973,48 @@ exports.deleteUserAccount = authAdminCallable(async (data, context) => {
   }
 
   try {
+    const db = admin.firestore();
+    await db.collection("drivers").doc(targetUserId).delete().catch((error) => {
+      if (error.code !== 5 && error.code !== "not-found") throw error;
+    });
+    await db.collection("users").doc(targetUserId).delete().catch((error) => {
+      if (error.code !== 5 && error.code !== "not-found") throw error;
+    });
+    deletedFirestore = true;
+  } catch (error) {
+    functions.logger.error("deleteUserAccount profile delete failed", {
+      targetUserId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      `Could not delete profile data: ${error.message || error.code || "unknown error"}`,
+    );
+  }
+
+  try {
     await markReleasedPhone(phone, targetUserId);
   } catch (error) {
     functions.logger.warn("deleteUserAccount released phone mark skipped", {
+      targetUserId,
+      message: error.message,
+    });
+  }
+
+  try {
+    await deleteAccountStorageFiles(targetUserId);
+  } catch (error) {
+    functions.logger.warn("deleteUserAccount storage cleanup skipped", {
+      targetUserId,
+      message: error.message,
+    });
+  }
+
+  try {
+    await deleteUserFirestoreData(targetUserId, role);
+  } catch (error) {
+    functions.logger.warn("deleteUserAccount leftover cleanup skipped", {
       targetUserId,
       message: error.message,
     });
@@ -3899,6 +4265,164 @@ exports.expireStaleActiveRides = functions.pubsub
     return null;
   });
 
+/**
+ * Once-per-day low wallet alerts for drivers still at/below the configured threshold.
+ * Runs hourly; evaluateLowBalanceAlert dedupes by UTC calendar day.
+ */
+exports.notifyDriversLowWalletBalance = functions.pubsub
+  .schedule("every 60 minutes")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const config = await getWalletConfig();
+    const threshold = config.lowBalanceWarningIqd;
+    let scanned = 0;
+    let notified = 0;
+    let skipped = 0;
+
+    for (const status of ["low", "blocked"]) {
+      const snap = await db
+        .collection("drivers")
+        .where("walletStatus", "==", status)
+        .limit(400)
+        .get();
+      for (const doc of snap.docs) {
+        scanned += 1;
+        const data = doc.data() || {};
+        if (data.isRemoved === true) {
+          skipped += 1;
+          continue;
+        }
+        const balance = Math.trunc(Number(data.walletBalanceIqd) || 0);
+        const decision = evaluateLowBalanceAlert({
+          nextBalanceIqd: balance,
+          thresholdIqd: threshold,
+          lastNotifiedDay: data.walletLowBalanceNotifiedOn || null,
+        });
+        if (decision.clearAlert) {
+          await doc.ref.set(
+            {
+              walletLowBalanceAlertActive: false,
+              walletLowBalanceAlertAt: admin.firestore.FieldValue.delete(),
+              walletLowBalanceNotifiedOn: admin.firestore.FieldValue.delete(),
+              walletStatus: deriveWalletStatus(
+                balance,
+                config.minBalanceIqd,
+                threshold,
+              ),
+            },
+            { merge: true },
+          );
+          skipped += 1;
+          continue;
+        }
+        if (!decision.shouldNotify) {
+          skipped += 1;
+          continue;
+        }
+        try {
+          await notifyWalletLowBalance({
+            driverId: doc.id,
+            driverName: String(data.name || ""),
+            balanceIqd: balance,
+            thresholdIqd: threshold,
+          });
+          await doc.ref.set(
+            {
+              walletLowBalanceAlertActive: true,
+              walletLowBalanceAlertAt:
+                admin.firestore.FieldValue.serverTimestamp(),
+              walletLowBalanceNotifiedOn: decision.notifiedDay,
+            },
+            { merge: true },
+          );
+          notified += 1;
+        } catch (error) {
+          functions.logger.warn("scheduled low-balance notify failed", {
+            driverId: doc.id,
+            message: error.message,
+          });
+          skipped += 1;
+        }
+      }
+    }
+
+    functions.logger.info("notifyDriversLowWalletBalance completed", {
+      threshold,
+      scanned,
+      notified,
+      skipped,
+    });
+    return null;
+  });
+
+/**
+ * Cancels searching/matched ride requests with no acceptance after 4 minutes.
+ * Uses status "cancelled" so existing Android/iOS builds leave the active ride UI.
+ * Does not increment cancellation counters (no customer/driver penalty).
+ */
+exports.expireUnacceptedRideRequests = functions.pubsub
+  .schedule("every 1 minutes")
+  .onRun(async () => {
+    const db = admin.firestore();
+    const nowMs = Date.now();
+    const cutoff = admin.firestore.Timestamp.fromDate(
+      new Date(nowMs - UNACCEPTED_RIDE_MAX_AGE_MS),
+    );
+    let expiredCount = 0;
+    let skippedCount = 0;
+
+    for (const status of ["searching", "matched"]) {
+      const snapshot = await db
+        .collection("rides")
+        .where("status", "==", status)
+        .where("createdAt", "<", cutoff)
+        .limit(100)
+        .get();
+
+      for (const doc of snapshot.docs) {
+        const before = doc.data() || {};
+        if (!shouldExpireUnacceptedRide(before, nowMs)) {
+          skippedCount += 1;
+          continue;
+        }
+
+        const didExpire = await db.runTransaction(async (tx) => {
+          const freshSnap = await tx.get(doc.ref);
+          if (!freshSnap.exists) return false;
+          const ride = freshSnap.data() || {};
+          if (!shouldExpireUnacceptedRide(ride, Date.now())) return false;
+
+          tx.update(doc.ref, expireRideUpdateFields(admin.firestore.FieldValue));
+
+          const driverId = String(ride.driverId || "").trim();
+          if (driverId) {
+            tx.set(
+              db.collection("drivers").doc(driverId),
+              {
+                hasActiveRide: false,
+                operationalStatus: "available",
+              },
+              { merge: true },
+            );
+          }
+          return true;
+        });
+
+        if (didExpire) expiredCount += 1;
+        else skippedCount += 1;
+      }
+    }
+
+    if (expiredCount > 0 || skippedCount > 0) {
+      functions.logger.info("expireUnacceptedRideRequests completed", {
+        expiredCount,
+        skippedCount,
+        maxAgeMs: UNACCEPTED_RIDE_MAX_AGE_MS,
+      });
+    }
+    return null;
+  });
+
 // --- Driver wallet (internal prepaid balance + SuperQi manual recharge) ---
 
 function deriveWalletStatus(balanceIqd, minBalanceIqd, lowBalanceWarningIqd) {
@@ -3912,7 +4436,7 @@ async function getWalletConfig() {
   const data = doc.data() || {};
   return {
     minBalanceIqd: Math.max(1, Number(data.minBalanceIqd) || 1),
-    lowBalanceWarningIqd: Number(data.lowBalanceWarningIqd) || 5000,
+    lowBalanceWarningIqd: Number(data.lowBalanceWarningIqd) || 2000,
     minWithdrawalIqd: Math.max(1000, Number(data.minWithdrawalIqd) || 5000),
     maxWithdrawalIqd: Math.max(0, Number(data.maxWithdrawalIqd) || 0),
     withdrawalsEnabled: data.withdrawalsEnabled !== false,
@@ -4117,6 +4641,72 @@ function makeWithdrawalReferenceId() {
   return `WD-${y}${m}${day}-${rand}`;
 }
 
+async function notifyWalletLowBalance({
+  driverId,
+  driverName,
+  balanceIqd,
+  thresholdIqd,
+}) {
+  const db = admin.firestore();
+  const [driverUser, driverDoc] = await Promise.all([
+    db.collection("users").doc(driverId).get(),
+    db.collection("drivers").doc(driverId).get(),
+  ]);
+  const userData = driverUser.data() || {};
+  const driverData = driverDoc.data() || {};
+  const token = userData.fcmToken || driverData.fcmToken || null;
+  const locale = normalizeAppLocale(
+    userData.appLocale || driverData.appLocale || "ar",
+  );
+  const driverCopy = walletLowBalanceCopy({
+    locale,
+    balanceIqd,
+    thresholdIqd,
+    forAdmin: false,
+  });
+  await sendToToken(
+    token,
+    driverCopy.title,
+    driverCopy.body,
+    {
+      type: "wallet_low_balance",
+      driverId,
+      balanceIqd: String(balanceIqd),
+      thresholdIqd: String(thresholdIqd),
+    },
+    "default",
+  );
+
+  // Daily driver alerts only — avoid spamming finance admins every day.
+  void driverName;
+}
+
+async function notifyWalletRideSuspended({ driverId, balanceIqd }) {
+  const db = admin.firestore();
+  const [driverUser, driverDoc] = await Promise.all([
+    db.collection("users").doc(driverId).get(),
+    db.collection("drivers").doc(driverId).get(),
+  ]);
+  const userData = driverUser.data() || {};
+  const driverData = driverDoc.data() || {};
+  const token = userData.fcmToken || driverData.fcmToken || null;
+  const locale = normalizeAppLocale(
+    userData.appLocale || driverData.appLocale || "ar",
+  );
+  const copy = walletRideSuspendCopy(locale);
+  await sendToToken(
+    token,
+    copy.title,
+    copy.body,
+    {
+      type: "wallet_ride_requests_suspended",
+      driverId,
+      balanceIqd: String(Math.trunc(Number(balanceIqd) || 0)),
+    },
+    "default",
+  );
+}
+
 async function applyWalletDelta({
   driverId,
   amountIqd,
@@ -4137,6 +4727,7 @@ async function applyWalletDelta({
   receiptStoragePath = "",
   paymentMethod = "",
   completedByName = "",
+  source = "",
 }) {
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
@@ -4153,7 +4744,7 @@ async function applyWalletDelta({
     rewardGrantId ||
     ledgerRef.id;
 
-  return db.runTransaction(async (tx) => {
+  const result = await db.runTransaction(async (tx) => {
     if (idemId) {
       const existing = await tx.get(ledgerRef);
       if (existing.exists) {
@@ -4166,11 +4757,15 @@ async function applyWalletDelta({
           });
         }
         return {
+          balanceBeforeIqd: prev.balanceBeforeIqd,
           balanceAfterIqd: prev.balanceAfterIqd,
           walletStatus: null,
           ledgerEntryId: ledgerRef.id,
           referenceId: prev.referenceId,
           duplicate: true,
+          shouldNotifyLowBalance: false,
+          shouldNotifyRideSuspend: false,
+          driverName: "",
         };
       }
     }
@@ -4200,16 +4795,54 @@ async function applyWalletDelta({
         "Promotional balance cannot be withdrawn.",
       );
     }
+    const previousWalletStatus = String(driverData.walletStatus || "active");
     const walletStatus = deriveWalletStatus(
       next,
       config.minBalanceIqd,
       config.lowBalanceWarningIqd,
     );
+    const alertDecision = evaluateLowBalanceAlert({
+      nextBalanceIqd: next,
+      thresholdIqd: config.lowBalanceWarningIqd,
+      lastNotifiedDay:
+        driverData.walletLowBalanceNotifiedOn ||
+        (driverData.walletLowBalanceAlertActive === true
+          ? utcDayKey()
+          : null),
+    });
+    const suspendDecision = evaluateRideSuspendTransition({
+      previousBalanceIqd: current,
+      nextBalanceIqd: next,
+      minBalanceIqd: config.minBalanceIqd,
+      previousWalletStatus,
+      nextWalletStatus: walletStatus,
+      suspendNotified: driverData.walletRideSuspendNotified === true,
+    });
     const driverPatch = {
       walletBalanceIqd: next,
       walletStatus,
       walletUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
     };
+    if (alertDecision.clearAlert) {
+      driverPatch.walletLowBalanceAlertActive = false;
+      driverPatch.walletLowBalanceAlertAt = admin.firestore.FieldValue.delete();
+      driverPatch.walletLowBalanceNotifiedOn =
+        admin.firestore.FieldValue.delete();
+    } else if (alertDecision.shouldNotify) {
+      driverPatch.walletLowBalanceAlertActive = true;
+      driverPatch.walletLowBalanceAlertAt =
+        admin.firestore.FieldValue.serverTimestamp();
+      driverPatch.walletLowBalanceNotifiedOn = alertDecision.notifiedDay;
+    }
+    if (suspendDecision.clearSuspendLatch) {
+      driverPatch.walletRideSuspendNotified = false;
+      driverPatch.walletRideSuspendNotifiedAt =
+        admin.firestore.FieldValue.delete();
+    } else if (suspendDecision.shouldNotifySuspend) {
+      driverPatch.walletRideSuspendNotified = true;
+      driverPatch.walletRideSuspendNotifiedAt =
+        admin.firestore.FieldValue.serverTimestamp();
+    }
     const previousLocked = Math.max(0, Math.trunc(Number(driverData.walletWelcomeLockedIqd) || 0));
     if (welcomeLocked !== previousLocked || lockPromotional) {
       driverPatch.walletWelcomeLockedIqd = welcomeLocked;
@@ -4219,6 +4852,7 @@ async function applyWalletDelta({
       driverId,
       type,
       amountIqd,
+      balanceBeforeIqd: current,
       balanceAfterIqd: next,
       status: status || "posted",
       description: description || note || "",
@@ -4231,25 +4865,192 @@ async function applyWalletDelta({
       createdBy: createdBy || "system",
       note: note || "",
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      ...(source ? { source: String(source) } : {}),
       ...(receiptStoragePath ? { receiptStoragePath } : {}),
       ...(paymentMethod ? { paymentMethod } : {}),
       ...(completedByName ? { completedByName } : {}),
     });
     return {
+      balanceBeforeIqd: current,
       balanceAfterIqd: next,
       walletStatus,
       ledgerEntryId: ledgerRef.id,
       referenceId: resolvedReferenceId,
+      duplicate: false,
+      shouldNotifyLowBalance: alertDecision.shouldNotify,
+      shouldNotifyRideSuspend: suspendDecision.shouldNotifySuspend,
+      driverName: String(driverData.name || ""),
     };
   });
+
+  if (result.shouldNotifyRideSuspend) {
+    try {
+      await notifyWalletRideSuspended({
+        driverId,
+        balanceIqd: result.balanceAfterIqd,
+      });
+    } catch (error) {
+      functions.logger.warn("wallet ride-suspend notify failed", {
+        driverId,
+        message: error.message,
+      });
+    }
+  }
+
+  if (result.shouldNotifyLowBalance) {
+    try {
+      await notifyWalletLowBalance({
+        driverId,
+        driverName: result.driverName,
+        balanceIqd: result.balanceAfterIqd,
+        thresholdIqd: config.lowBalanceWarningIqd,
+      });
+    } catch (error) {
+      functions.logger.warn("wallet low-balance notify failed", {
+        driverId,
+        message: error.message,
+      });
+    }
+  }
+
+  return {
+    balanceBeforeIqd: result.balanceBeforeIqd,
+    balanceAfterIqd: result.balanceAfterIqd,
+    walletStatus: result.walletStatus,
+    ledgerEntryId: result.ledgerEntryId,
+    referenceId: result.referenceId,
+    duplicate: result.duplicate === true,
+  };
 }
+
+exports.setDriverWorkArea = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+  const { planWorkAreaChange } = require("./driver_work_area");
+  const driverId = context.auth.uid;
+  const subDistrictId = String(data.subDistrictId || "").trim();
+  const lat = Number(data.latitude);
+  const lng = Number(data.longitude);
+  const driverRef = admin.firestore().collection("drivers").doc(driverId);
+  const subRef = admin.firestore().collection("serviceSubDistricts").doc(subDistrictId);
+  const [driverSnap, subSnap, activeSnap] = await Promise.all([
+    driverRef.get(),
+    subRef.get(),
+    admin.firestore().collection("rides")
+      .where("driverId", "==", driverId)
+      .where("status", "in", ["accepted", "inProgress", "awaitingCashPayment"])
+      .limit(1)
+      .get(),
+  ]);
+  if (!driverSnap.exists) {
+    throw new functions.https.HttpsError("failed-precondition", "driver_missing");
+  }
+  const driver = driverSnap.data() || {};
+  if (String(driver.approvalStatus || "") !== "approved" || driver.isBlocked === true) {
+    throw new functions.https.HttpsError("permission-denied", "not_approved");
+  }
+  const plan = planWorkAreaChange({
+    driver,
+    sub: subSnap.exists ? subSnap.data() : null,
+    lat,
+    lng,
+    hasActiveRide: driver.hasActiveRide === true || !activeSnap.empty,
+  });
+  if (!plan.ok) {
+    throw new functions.https.HttpsError("failed-precondition", plan.code);
+  }
+  const sub = subSnap.data() || {};
+  const update = {
+    assignedDistrictId: String(sub.districtId || driver.assignedDistrictId || ""),
+    assignedSubDistrictId: subDistrictId,
+    workAreaUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  };
+  if (!plan.keepRegistered) {
+    update.registeredDistrictId = plan.registeredDistrictId;
+    update.registeredSubDistrictId = plan.registeredSubDistrictId;
+  }
+  await driverRef.set(update, { merge: true });
+  return { ok: true, assignedSubDistrictId: subDistrictId };
+});
+
+exports.saveCommissionConfig = functions.https.onCall(async (data, context) => {
+  const adminDoc = await assertAdminPermissionAny(context, [
+    "earnings",
+    "pricing",
+  ]);
+  let platformPercent;
+  try {
+    platformPercent = normalizePlatformPercent(data.platformPercent);
+  } catch (error) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      error.message || "platformPercent must be between 0 and 100.",
+    );
+  }
+  const existing = await admin
+    .firestore()
+    .collection("config")
+    .doc("commission")
+    .get();
+  const previousPercent = resolveStoredPlatformPercent(existing.data() || {});
+  if (previousPercent === platformPercent) {
+    return { ok: true, platformPercent, unchanged: true };
+  }
+
+  const adminData = adminDoc.data() || {};
+  const adminName = String(
+    adminData.name || adminData.displayName || context.auth.uid,
+  ).trim();
+  const db = admin.firestore();
+  const historyRef = db.collection("commissionRateHistory").doc();
+  const batch = db.batch();
+  batch.set(
+    db.collection("config").doc("commission"),
+    {
+      platformPercent,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      updatedBy: context.auth.uid,
+      effectiveAt: admin.firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  batch.set(historyRef, {
+    previousPercent,
+    newPercent: platformPercent,
+    effectiveAt: admin.firestore.FieldValue.serverTimestamp(),
+    adminId: context.auth.uid,
+    adminName,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
+
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "commission.config_updated",
+    entityType: "config",
+    entityId: "commission",
+    details: {
+      platformPercent,
+      previousPercent,
+      historyId: historyRef.id,
+      adminName,
+    },
+  });
+  return {
+    ok: true,
+    platformPercent,
+    previousPercent,
+    historyId: historyRef.id,
+  };
+});
 
 exports.saveWalletConfig = functions.https.onCall(async (data, context) => {
   await assertAdminPermissionAny(context, ["wallet", "earnings"]);
   const minBalanceIqd = Math.max(1, Math.trunc(Number(data.minBalanceIqd) || 1));
   const lowBalanceWarningIqd = Math.max(
     0,
-    Math.trunc(Number(data.lowBalanceWarningIqd) || 5000),
+    Math.trunc(Number(data.lowBalanceWarningIqd) || 2000),
   );
   const enabledMethods = Array.isArray(data.enabledMethods)
     ? data.enabledMethods.map(String)
@@ -4582,9 +5383,11 @@ exports.reviewWalletRechargeRequest = functions.https.onCall(async (data, contex
         type: "recharge",
         createdBy: context.auth.uid,
         note: amountNote,
+        description: "Driver payment recharge",
         rechargeRequestId: requestId,
         idempotencyKey: `RECHARGE-${requestId}`,
         lockPromotional: false,
+        source: "driver_payment",
       });
     } catch (error) {
       await requestRef.set(
@@ -4643,24 +5446,66 @@ exports.adjustDriverWallet = functions.https.onCall(async (data, context) => {
   if (!note) {
     throw new functions.https.HttpsError("invalid-argument", "Note is required.");
   }
+  if (!idempotencyKey) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "idempotencyKey is required.",
+    );
+  }
+  const isAdminManualTopUp = amountIqd > 0 && !promotional;
+  const adminSnap = await admin
+    .firestore()
+    .collection("users")
+    .doc(context.auth.uid)
+    .get();
+  const adminName = String(
+    adminSnap.data()?.name ||
+      adminSnap.data()?.displayName ||
+      context.auth.uid,
+  ).trim();
+  const source = promotional
+    ? "admin_promotional"
+    : isAdminManualTopUp
+      ? "admin_manual_topup"
+      : "admin_adjustment";
   const result = await applyWalletDelta({
     driverId,
     amountIqd,
-    type: promotional ? "bonus" : (amountIqd > 0 ? "adjustment" : "penalty"),
+    type: promotional ? "bonus" : amountIqd > 0 ? "adjustment" : "penalty",
     createdBy: context.auth.uid,
     note,
-    description: promotional ? "Promotional credit" : note,
-    referenceId: idempotencyKey || `ADJ-${driverId}`,
-    idempotencyKey,
+    description: isAdminManualTopUp
+      ? `Administrative credit: ${note}`
+      : promotional
+        ? "Promotional credit"
+        : note,
+    referenceId: idempotencyKey,
+    idempotencyKey: `ADMIN-ADJ-${idempotencyKey}`,
     lockPromotional: promotional,
+    source,
+    completedByName: adminName,
   });
-  await writeAdminAuditLog({
-    adminId: context.auth.uid,
-    action: amountIqd > 0 ? "wallet.recharged" : "wallet.deducted",
-    entityType: "driver",
-    entityId: driverId,
-    details: { amountIqd, note },
-  });
+  if (!result.duplicate) {
+    await writeAdminAuditLog({
+      adminId: context.auth.uid,
+      action: isAdminManualTopUp
+        ? "wallet.admin_credit"
+        : amountIqd > 0
+          ? "wallet.recharged"
+          : "wallet.deducted",
+      entityType: "driver",
+      entityId: driverId,
+      details: {
+        amountIqd,
+        note,
+        previousBalanceIqd: result.balanceBeforeIqd,
+        newBalanceIqd: result.balanceAfterIqd,
+        ledgerEntryId: result.ledgerEntryId,
+        source,
+        adminName,
+      },
+    });
+  }
   return { ok: true, ...result };
 });
 
@@ -5630,6 +6475,31 @@ exports.savePromotionRules = promotionsRuntime.mod.savePromotionRules;
 exports.saveWelcomeCredit = promotionsRuntime.mod.saveWelcomeCredit;
 exports.promotionsMaintenance = promotionsRuntime.mod.promotionsMaintenance;
 exports.onUserCreatedForPromotions = promotionsRuntime.mod.onUserCreatedForPromotions;
+
+const { createInactiveFollowupModule } = require("./inactive_followup_runtime");
+const inactiveFollowup = createInactiveFollowupModule({
+  admin,
+  functions,
+  sendToToken,
+  assertAdminPermissionAny,
+  writeAdminAuditLog,
+});
+exports.inactiveFollowupSweep = inactiveFollowup.inactiveFollowupSweep;
+exports.saveInactiveFollowupConfig = inactiveFollowup.saveInactiveFollowupConfig;
+exports.sendInactiveFollowups = inactiveFollowup.sendInactiveFollowups;
+exports.previewInactiveFollowups = inactiveFollowup.previewInactiveFollowups;
+exports.setInactiveFollowupOptOut = inactiveFollowup.setInactiveFollowupOptOut;
+exports.onSupportReplyForInactiveFollowup = inactiveFollowup.onSupportReplyForInactiveFollowup;
+
+const { createPlacesProxyModule } = require("./places_proxy_runtime");
+const placesProxy = createPlacesProxyModule({
+  admin,
+  functions,
+  serverKey: process.env.GOOGLE_PLACES_SERVER_KEY || "",
+});
+exports.placesAutocomplete = placesProxy.placesAutocomplete;
+exports.placesDetails = placesProxy.placesDetails;
+exports.placesTextSearch = placesProxy.placesTextSearch;
 
 exports.onDriverUpdatedForRewards = functions.firestore
   .document("drivers/{driverId}")

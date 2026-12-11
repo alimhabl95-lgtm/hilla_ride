@@ -175,7 +175,7 @@ class NotificationService {
     unawaited(stopAlertSound());
   }
 
-  /// Re-check notification + full-screen intent (e.g. when driver goes online).
+  /// Re-check notification permission (e.g. when driver goes online).
   static Future<void> ensureAndroidAlertPermissions() async {
     if (!isAndroid) return;
     await Permission.notification.request();
@@ -183,7 +183,6 @@ class NotificationService {
         _localNotifications.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.requestNotificationsPermission();
-    await androidPlugin?.requestFullScreenIntentPermission();
   }
 
   static Future<void> unlockAudioIfNeeded() async {}
@@ -197,7 +196,6 @@ class NotificationService {
           _localNotifications.resolvePlatformSpecificImplementation<
               AndroidFlutterLocalNotificationsPlugin>();
       await androidPlugin?.requestNotificationsPermission();
-      await androidPlugin?.requestFullScreenIntentPermission();
     }
 
     await _messaging.requestPermission(

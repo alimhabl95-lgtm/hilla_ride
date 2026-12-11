@@ -5,8 +5,11 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/admin_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/customer_search.dart';
+import 'package:hilla_ride/features/admin/screens/admin_customer_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
+import 'package:hilla_ride/features/auth/widgets/password_text_field.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
@@ -43,12 +46,8 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
     if (_filters.customerStatus == 'blocked' && !customer.isBlocked) {
       return false;
     }
-    final q = _filters.query.trim().toLowerCase();
-    if (q.isNotEmpty) {
-      final haystack =
-          '${customer.name} ${customer.phone} ${customer.uid} ${customer.email ?? ''}'
-              .toLowerCase();
-      if (!haystack.contains(q)) return false;
+    if (!CustomerSearch.matchesCustomer(customer, _filters.query)) {
+      return false;
     }
     return _filters.matchesDate(customer.createdAt);
   }
@@ -66,6 +65,9 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
         AdminFilterBar(
           value: _filters,
           onChanged: (v) => setState(() => _filters = v),
+          hintText: isAr
+              ? 'بحث بالاسم أو الهاتف (07 / 964 / +964)'
+              : 'Search by name or phone (07 / 964 / +964)',
           fields: const [
             AdminFilterField.province,
             AdminFilterField.district,
@@ -93,8 +95,9 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
               }
               final all = snapshot.data ?? const [];
               final customers = all.where(_matchesCustomer).toList();
-              customers.sort((a, b) =>
-                  _displayName(a, isAr).toLowerCase().compareTo(_displayName(b, isAr).toLowerCase()));
+              customers.sort((a, b) => _displayName(a, isAr)
+                  .toLowerCase()
+                  .compareTo(_displayName(b, isAr).toLowerCase()));
 
               if (customers.isEmpty) {
                 return Center(
@@ -133,7 +136,8 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                         spacing: 8,
                         runSpacing: 6,
                         children: [
-                          for (final entry in _districtCounts(customers).entries.take(12))
+                          for (final entry
+                              in _districtCounts(customers).entries.take(12))
                             FilterChip(
                               label: Text(
                                 '${catalog.localizedDistrictName(entry.key, isAr: isAr)} (${entry.value})',
@@ -144,7 +148,8 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                                 setState(() {
                                   _filters = _filters.copyWith(
                                     districtId: entry.key,
-                                    provinceId: catalog.provinceIdForDistrict(entry.key),
+                                    provinceId: catalog
+                                        .provinceIdForDistrict(entry.key),
                                     clearSubDistrict: true,
                                   );
                                 });
@@ -173,6 +178,11 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                             adminService: adminService,
                             customer: customer,
                           ),
+                          onResetPassword: () => _showResetPasswordDialog(
+                            context,
+                            adminService: adminService,
+                            customer: customer,
+                          ),
                         );
                       },
                     ),
@@ -184,6 +194,185 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
         ),
       ],
     );
+  }
+
+  Future<void> _showResetPasswordDialog(
+    BuildContext context, {
+    required AdminService adminService,
+    required AppUser customer,
+  }) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final passwordCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    final reasonCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocal) {
+            return AlertDialog(
+              title: Text(
+                isAr ? 'إعادة تعيين كلمة المرور' : 'Reset password',
+              ),
+              content: SizedBox(
+                width: 420,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isAr
+                            ? 'تحقق من هوية الزبون قبل المتابعة.'
+                            : 'Verify the customer’s identity before continuing.',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        [
+                          customer.name.isEmpty ? '—' : customer.name,
+                          customer.phone.isEmpty ? '—' : customer.phone,
+                          customer.uid,
+                        ].join('\n'),
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 12),
+                      PasswordTextField(
+                        controller: passwordCtrl,
+                        label: isAr ? 'كلمة المرور الجديدة' : 'New password',
+                      ),
+                      const SizedBox(height: 8),
+                      PasswordTextField(
+                        controller: confirmCtrl,
+                        label: isAr
+                            ? 'تأكيد كلمة المرور'
+                            : 'Confirm password',
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: reasonCtrl,
+                        maxLines: 2,
+                        decoration: InputDecoration(
+                          labelText: isAr
+                              ? 'سبب إعادة التعيين (بعد التحقق)'
+                              : 'Reason (after identity verification)',
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        isAr
+                            ? 'على الأقل 8 أحرف، حرف واحد ورقم واحد. لن تُحفظ كلمة المرور كنص واضح.'
+                            : 'At least 8 characters, one letter and one number. The password is never stored in plaintext.',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: const Color(0xFF667085),
+                            ),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          error!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: busy ? null : () => Navigator.pop(ctx),
+                  child: Text(isAr ? 'إلغاء' : 'Cancel'),
+                ),
+                FilledButton(
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final pass = passwordCtrl.text;
+                          final confirm = confirmCtrl.text;
+                          final reason = reasonCtrl.text.trim();
+                          if (pass.length < 8 ||
+                              !RegExp(r'[A-Za-z\u0600-\u06FF]').hasMatch(pass) ||
+                              !RegExp(r'\d').hasMatch(pass)) {
+                            setLocal(() {
+                              error = isAr
+                                  ? 'كلمة المرور يجب أن تكون 8 أحرف على الأقل وتحتوي حرفاً ورقماً'
+                                  : 'Password must be 8+ characters with a letter and a number';
+                            });
+                            return;
+                          }
+                          if (pass != confirm) {
+                            setLocal(() {
+                              error = isAr
+                                  ? 'تأكيد كلمة المرور غير مطابق'
+                                  : 'Password confirmation does not match';
+                            });
+                            return;
+                          }
+                          if (reason.length < 3) {
+                            setLocal(() {
+                              error = isAr
+                                  ? 'أدخل سبب التحقق / إعادة التعيين'
+                                  : 'Enter a verification / reset reason';
+                            });
+                            return;
+                          }
+                          setLocal(() {
+                            busy = true;
+                            error = null;
+                          });
+                          try {
+                            await adminService.resetCustomerPassword(
+                              customerId: customer.uid,
+                              newPassword: pass,
+                              confirmPassword: confirm,
+                              reason: reason,
+                            );
+                            if (ctx.mounted) Navigator.pop(ctx);
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    isAr
+                                        ? 'تم إعادة تعيين كلمة المرور'
+                                        : 'Password reset successfully',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            setLocal(() {
+                              busy = false;
+                              error = '$e';
+                            });
+                          }
+                        },
+                  child: busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          isAr ? 'إعادة تعيين كلمة المرور' : 'Reset password',
+                        ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    passwordCtrl.dispose();
+    confirmCtrl.dispose();
+    reasonCtrl.dispose();
   }
 
   Future<void> _confirmDeleteCustomer(
@@ -247,7 +436,9 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
       return isAr ? 'منطقة الحجز: $district' : 'Booking area: $district';
     }
     final sub = catalog.localizedSubName(subId, isAr: isAr);
-    return isAr ? 'منطقة الحجز: $district — $sub' : 'Booking area: $district — $sub';
+    return isAr
+        ? 'منطقة الحجز: $district — $sub'
+        : 'Booking area: $district — $sub';
   }
 }
 
@@ -261,6 +452,7 @@ class _CustomerRow extends StatelessWidget {
     required this.l10n,
     required this.adminService,
     required this.onDelete,
+    required this.onResetPassword,
   });
 
   final AppUser customer;
@@ -271,6 +463,7 @@ class _CustomerRow extends StatelessWidget {
   final AppLocalizations l10n;
   final AdminService adminService;
   final VoidCallback onDelete;
+  final VoidCallback onResetPassword;
 
   @override
   Widget build(BuildContext context) {
@@ -301,7 +494,8 @@ class _CustomerRow extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               CircleAvatar(
-                backgroundColor: AppBrandAssets.brandTeal.withValues(alpha: 0.15),
+                backgroundColor:
+                    AppBrandAssets.brandTeal.withValues(alpha: 0.15),
                 child: Text(
                   title.isNotEmpty ? title.substring(0, 1).toUpperCase() : '?',
                   style: const TextStyle(
@@ -315,7 +509,27 @@ class _CustomerRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => AdminCustomerDetailScreen(customer: customer),
+                        ),
+                      ),
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        alignment: AlignmentDirectional.centerStart,
+                      ),
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
                     const SizedBox(height: 4),
                     Text(
                       sub,
@@ -339,16 +553,35 @@ class _CustomerRow extends StatelessWidget {
                       userId: customer.uid,
                       blocked: false,
                     );
+                  } else if (v == 'reset_password') {
+                    onResetPassword();
                   } else if (v == 'delete') {
                     onDelete();
                   }
                 },
                 itemBuilder: (_) => [
+                  PopupMenuItem(
+                    value: 'reset_password',
+                    child: Text(
+                      isAr
+                          ? 'إعادة تعيين كلمة المرور'
+                          : 'Reset password',
+                    ),
+                  ),
                   if (!customer.isBlocked)
-                    PopupMenuItem(value: 'block', child: Text(l10n.blockUser)),
+                    PopupMenuItem(
+                      value: 'block',
+                      child: Text(l10n.blockUser),
+                    ),
                   if (customer.isBlocked)
-                    PopupMenuItem(value: 'unblock', child: Text(l10n.unblockUser)),
-                  PopupMenuItem(value: 'delete', child: Text(l10n.deleteCustomer)),
+                    PopupMenuItem(
+                      value: 'unblock',
+                      child: Text(l10n.unblockUser),
+                    ),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(l10n.deleteCustomer),
+                  ),
                 ],
                 child: Padding(
                   padding: const EdgeInsets.all(8),

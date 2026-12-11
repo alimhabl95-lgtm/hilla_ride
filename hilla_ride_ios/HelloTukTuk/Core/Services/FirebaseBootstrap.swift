@@ -1,12 +1,24 @@
+import FirebaseAppCheck
 import FirebaseCore
 import FirebaseMessaging
 import GoogleMaps
 import UIKit
 import UserNotifications
 
+final class PlacesAppCheckProviderFactory: NSObject, AppCheckProviderFactory {
+    func createProvider(with app: FirebaseApp) -> AppCheckProvider? {
+        #if DEBUG
+        return AppCheckDebugProvider(app: app)
+        #else
+        return AppAttestProvider(app: app)
+        #endif
+    }
+}
+
 enum FirebaseBootstrap {
     static func configure() {
         guard FirebaseApp.app() == nil else { return }
+        AppCheck.setAppCheckProviderFactory(PlacesAppCheckProviderFactory())
         FirebaseApp.configure()
     }
 }

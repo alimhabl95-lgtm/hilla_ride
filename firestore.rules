@@ -635,6 +635,41 @@ service cloud.firestore {
 
 
 
+    match /config/customerPopup {
+      allow read: if signedIn();
+      allow write: if isAdminUser() && hasPermission('notifications');
+    }
+
+    match /config/supportTemplates {
+      allow read: if hasPermission('supportInbox');
+      allow write: if hasPermission('supportInbox');
+    }
+
+    match /config/inactiveFollowup {
+      allow read: if hasPermission('supportInbox');
+      allow write: if false;
+    }
+
+    match /inactiveFollowupState/{userId} {
+      allow read: if hasPermission('supportInbox');
+      allow write: if false;
+    }
+
+    match /inactiveFollowupRuns/{runId} {
+      allow read: if hasPermission('supportInbox');
+      allow write: if false;
+    }
+
+    match /bookingFailures/{failureId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.keys().hasOnly([
+          'userId', 'reason', 'districtId', 'subDistrictId', 'distanceKm', 'createdAt'
+        ]);
+      allow read: if isAdminUser();
+      allow update, delete: if false;
+    }
+
     match /config/support {
 
       // The driver login screen reads the WhatsApp number before sign-in.
@@ -650,8 +685,17 @@ service cloud.firestore {
 
       allow read: if signedIn();
 
-      allow write: if hasPermission('earnings');
+      // Writes go through saveCommissionConfig callable only.
+      allow write: if false;
 
+    }
+
+    match /commissionRateHistory/{entryId} {
+      allow read: if isManager()
+        || hasPermission('earnings')
+        || hasPermission('pricing')
+        || hasPermission('reports');
+      allow write: if false;
     }
 
 
@@ -788,6 +832,20 @@ service cloud.firestore {
     match /adminAuditLogs/{logId} {
       allow read: if hasPermission('auditLog') || isManager();
       allow create, update, delete: if false;
+    }
+
+    match /rideAcceptanceEvents/{eventId} {
+      allow read: if isAdminUser();
+      allow create, update, delete: if false;
+    }
+
+    match /rideDriverCancels/{eventId} {
+      allow read: if isAdminUser();
+      allow create, update, delete: if false;
+    }
+
+    match /placesRateLimits/{uid} {
+      allow read, write: if false;
     }
 
   }

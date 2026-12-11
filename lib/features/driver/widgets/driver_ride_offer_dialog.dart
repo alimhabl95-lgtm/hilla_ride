@@ -284,12 +284,12 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
                       ],
                       const SizedBox(height: AppSpacing.md),
                       Text(
-                        '${l10n.pickup}: ${ride.pickupLabel}',
+                        '${l10n.pickup}: ${ride.localizedPickup(isAr: isAr)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        '${l10n.destination}: ${ride.destinationLabel}',
+                        '${l10n.destination}: ${ride.localizedDestination(isAr: isAr)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ],

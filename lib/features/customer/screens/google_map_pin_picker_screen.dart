@@ -6,6 +6,7 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/features/customer/widgets/ride_search_panel.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -125,14 +126,15 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       return;
     }
 
-    final label = await _resolveStreetLabel();
+    final lookedUp = await _resolveStreetLabel();
     if (!mounted) return;
-    if (label == null || label.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.pinStreetNameRequired)),
-      );
-      return;
-    }
+    final isArabic = l10n.localeName.startsWith('ar');
+    final label = PlaceSearchPolicy.pinBookingLabel(
+      lookedUp: lookedUp,
+      areaLabel: widget.region.label(isArabic: isArabic),
+      latitude: _selectedPoint.latitude,
+      longitude: _selectedPoint.longitude,
+    );
 
     Navigator.of(context).pop(
       PlaceResult(

@@ -11,6 +11,10 @@ final class PlaceSearchService {
 
     private(set) var lastStatusMessage: String?
 
+    func beginPlacesSession() {
+        google.beginSession()
+    }
+
     init(session: URLSession = .shared) {
         self.session = session
     }
@@ -26,7 +30,8 @@ final class PlaceSearchService {
         districtName: String? = nil,
         subDistrictId: String? = nil,
         subDistrictName: String? = nil,
-        boundary: [CLLocationCoordinate2D]? = nil
+        boundary: [CLLocationCoordinate2D]? = nil,
+        allowTextFallback: Bool = false
     ) async -> [PlacesSearchResult] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let minLength = containsArabic(trimmed) ? 1 : 2
@@ -69,16 +74,30 @@ final class PlaceSearchService {
             districtId: districtId,
             languageCode: languageCode
         )
+        let areaBox = GeoPolygon.boundingBox(
+            center: center,
+            radiusKm: max(radiusKm, 1),
+            storedBoundary: boundary
+        )
+        let restrictToCircle = (boundary?.count ?? 0) < 3
         async let googleTask = google.searchPlaces(
             query: trimmed,
             center: center,
-            radiusKm: providerBiasKm,
+            radiusKm: max(radiusKm, 1),
             languageCode: languageCode,
-            regionLabel: districtLabel
+            regionLabel: districtLabel,
+            allowTextFallback: allowTextFallback,
+            south: areaBox.south,
+            west: areaBox.west,
+            north: areaBox.north,
+            east: areaBox.east,
+            useCircle: restrictToCircle
         )
 
         let local = await localTask
         let googleResults = await googleTask
+        let pendingGoogle = googleResults.filter(\.coordinatesPending)
+        let locatedGoogle = googleResults.filter { !$0.coordinatesPending }
 
         let keepRadiusKm = selectedSubId.isEmpty
             ? max(providerBiasKm, 40)
@@ -92,23 +111,23 @@ final class PlaceSearchService {
                 center: center,
                 radiusKm: keepRadiusKm,
                 boundary: boundary,
-                groups: [local, googleResults]
+                groups: [local, locatedGoogle]
             )
         } else {
             merged = await mergeNearCenter(
                 center: center,
                 radiusKm: keepRadiusKm,
-                groups: [local, googleResults],
+                groups: [local, locatedGoogle],
                 districtId: districtId
             )
         }
 
-        if !merged.isEmpty {
+        if !pendingGoogle.isEmpty || !merged.isEmpty {
             lastStatusMessage = nil
             log.info(
                 "Place search google path q=\(trimmed, privacy: .public) district=\(districtId, privacy: .public) sub=\(selectedSubId, privacy: .public) count=\(merged.count) googleRaw=\(googleResults.count)"
             )
-            return Array(merged.prefix(25))
+            return combinePlaces(pending: pendingGoogle, located: merged)
         }
 
         // Last resort only when no sub-district is selected.
@@ -292,20 +311,30 @@ final class PlaceSearchService {
             for group in groups {
                 for place in group {
                     let distance = GeoMath.distanceKm(from: center, to: place.coordinate)
-                    let nearSub = BabilRegions.isNearSubDistrictForSearch(
-                        districtId: districtId,
-                        subDistrictId: subDistrictId,
-                        point: place.coordinate,
-                        extraBufferKm: 6
-                    )
-                    let inSoftCircle = distance <= radiusKm + 4
-                    let inBoundary = GeoPolygon.isWithinBoundary(
-                        point: place.coordinate,
-                        center: center,
-                        radiusKm: max(radiusKm, 8) + 6,
-                        storedBoundary: boundary
-                    )
-                    guard nearSub || inSoftCircle || inBoundary else { continue }
+                    let googleLocated = !(place.placeId ?? "").isEmpty
+                    if googleLocated {
+                        // Google coordinates must sit inside the selected ناحية.
+                        // Local landmarks have no place id and keep the wider match.
+                        guard BabilRegions.isWithin(
+                            subDistrictId: subDistrictId,
+                            point: place.coordinate
+                        ) else { continue }
+                    } else {
+                        let nearSub = BabilRegions.isNearSubDistrictForSearch(
+                            districtId: districtId,
+                            subDistrictId: subDistrictId,
+                            point: place.coordinate,
+                            extraBufferKm: 6
+                        )
+                        let inSoftCircle = distance <= radiusKm + 4
+                        let inBoundary = GeoPolygon.isWithinBoundary(
+                            point: place.coordinate,
+                            center: center,
+                            radiusKm: max(radiusKm, 8) + 6,
+                            storedBoundary: boundary
+                        )
+                        guard nearSub || inSoftCircle || inBoundary else { continue }
+                    }
 
                     let key = String(format: "%.4f,%.4f", place.latitude, place.longitude)
                     guard seen.insert(key).inserted else { continue }
@@ -849,6 +878,28 @@ final class LocalPlacesCatalog {
 
     private var places: [LocalPlaceRecord]?
     private let lock = NSLock()
+
+    func resolveSelection(
+        _ result: PlacesSearchResult,
+        languageCode: String
+    ) async -> PlacesSearchResult? {
+        await google.resolveSelection(result, languageCode: languageCode)
+    }
+
+    private func combinePlaces(
+        pending: [PlacesSearchResult],
+        located: [PlacesSearchResult]
+    ) -> [PlacesSearchResult] {
+        guard !pending.isEmpty else { return Array(located.prefix(25)) }
+        var seen = Set(pending.compactMap(\.placeId))
+        var combined = pending
+        for place in located {
+            if let placeId = place.placeId, seen.contains(placeId) { continue }
+            if let placeId = place.placeId { seen.insert(placeId) }
+            combined.append(place)
+        }
+        return Array(combined.prefix(25))
+    }
 
     func search(query: String, preferArabic: Bool) async -> [PlacesSearchResult] {
         let all = load()

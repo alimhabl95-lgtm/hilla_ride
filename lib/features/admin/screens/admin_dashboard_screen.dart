@@ -18,6 +18,8 @@ import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_driver_wallets_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_platform_revenue_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_announcements_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_competitions_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart';
@@ -82,6 +84,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminSimpleRewardsPage();
       case AdminMainNav.finance:
         return const AdminSimpleFinancePage();
+      case AdminMainNav.driverWallets:
+        return const AdminDriverWalletsPage();
+      case AdminMainNav.platformRevenue:
+        return const AdminPlatformRevenuePage();
       case AdminMainNav.financialRequests:
         return const AdminFinancialRequestsPage();
       case AdminMainNav.pricing:

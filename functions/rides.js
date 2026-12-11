@@ -1,4 +1,8 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
+const { planDriverCancel } = require("./ride_redistribute");
+const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
+const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
+const { createdAtMillis } = require("./ride_request_expiry");
 const { promoConfigFromDoc, promoDiscountFor } = require("./promo_math");
 const {
   campaignOwnsCustomerFreeRide,
@@ -16,6 +20,40 @@ function createRidesModule({
   promotionsRuntime,
 }) {
   const db = () => admin.firestore();
+
+  /** Global + optional per-subdistrict platform commission percent (0–100). */
+  async function resolveCommissionPercent(subDistrictId, { tx } = {}) {
+    const { resolveStoredPlatformPercent } = require("./commission_config");
+    const commissionRef = db().collection("config").doc("commission");
+    const commissionDoc = tx ? await tx.get(commissionRef) : await commissionRef.get();
+    let percent = resolveStoredPlatformPercent(commissionDoc.data() || {});
+    const subId = String(subDistrictId || "").trim();
+    if (subId) {
+      const subRef = db().collection("serviceSubDistricts").doc(subId);
+      const subSnap = tx ? await tx.get(subRef) : await subRef.get();
+      if (subSnap.exists) {
+        const sub = subSnap.data() || {};
+        if (
+          sub.useGlobalCommission === false &&
+          Number.isFinite(Number(sub.commissionPercent))
+        ) {
+          percent = Number(sub.commissionPercent);
+        }
+      }
+    }
+    return Math.min(100, Math.max(0, percent));
+  }
+
+  function commissionFromFare(fareIqd, commissionPercent) {
+    const fare = Math.max(0, Math.trunc(Number(fareIqd) || 0));
+    const percent = Math.min(100, Math.max(0, Number(commissionPercent) || 0));
+    const platformCommissionIqd = Math.round((fare * percent) / 100);
+    return {
+      commissionPercent: percent,
+      platformCommissionIqd,
+      driverEarningsIqd: Math.max(0, fare - platformCommissionIqd),
+    };
+  }
 
   /**
    * Soft area check for booking — selected ناحية (+ buffer), or any active
@@ -129,20 +167,6 @@ function createRidesModule({
     return DEFAULT_PRICING;
   }
 
-  function quoteFareFromDistanceKm(distanceKm, config) {
-    if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
-      return { ok: false, reason: "invalid_distance" };
-    }
-    if (distanceKm > config.maxDistanceKm + 0.05) {
-      return { ok: false, reason: "out_of_range" };
-    }
-    for (const bracket of config.brackets) {
-      if (distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm + 0.05) {
-        return { ok: true, fareIqd: bracket.priceIqd };
-      }
-    }
-    return { ok: false, reason: "no_bracket" };
-  }
 
   async function expectedPromoDiscountIqd({ customerId, promoCode, districtId, baseFareIqd }) {
     const code = String(promoCode || "").trim();
@@ -192,14 +216,13 @@ function createRidesModule({
     }
 
     const straightKm = haversineKm(pickupLat, pickupLng, destinationLat, destinationLng);
-    const estimatedRoadKm = straightKm * 1.3;
     const clientKm = Number(distanceKm) || 0;
-    if (clientKm <= 0 || clientKm > estimatedRoadKm * 1.35 + 0.5) {
+    const quoteKm = quoteDistanceKm({ clientKm, straightKm });
+    if (quoteKm == null) {
       throw new functions.https.HttpsError("invalid-argument", "invalid_distance");
     }
 
     const pricing = await loadPricingConfig(districtId, subDistrictId);
-    const quoteKm = Math.max(clientKm, estimatedRoadKm * 0.85);
     const quote = quoteFareFromDistanceKm(quoteKm, pricing);
     if (!quote.ok) {
       throw new functions.https.HttpsError("failed-precondition", "out_of_service");
@@ -423,13 +446,24 @@ function createRidesModule({
       throw new functions.https.HttpsError("failed-precondition", "no_service_area");
     }
 
-    const driversSnap = await db()
+    const subSnap = await db().collection("serviceSubDistricts").doc(subDistrictId).get();
+    const searchRadiusKm = Number(subSnap.data()?.searchRadiusKm) || 18;
+    const driverDocs = [];
+    let driverQuery = db()
       .collection("drivers")
       .where("isOnline", "==", true)
       .where("approvalStatus", "==", "approved")
       .where("assignedSubDistrictId", "==", subDistrictId)
-      .limit(40)
-      .get();
+      .orderBy(admin.firestore.FieldPath.documentId())
+      .limit(100);
+    while (driverDocs.length < 400) {
+      const page = await driverQuery.get();
+      if (page.empty) break;
+      driverDocs.push(...page.docs);
+      if (page.size < 100) break;
+      driverQuery = driverQuery.startAfter(page.docs[page.docs.length - 1]);
+    }
+    const driversSnap = { docs: driverDocs, size: driverDocs.length };
 
     const candidates = [];
     for (const doc of driversSnap.docs) {
@@ -444,15 +478,25 @@ function createRidesModule({
       }
       const balance = Number(d.walletBalanceIqd) || 0;
       const walletStatus = String(d.walletStatus || "active");
-      if (walletStatus === "blocked" || balance < walletConfig.minBalanceIqd) {
+      // Zero/negative/blocked wallets cannot receive new offers. Active rides
+      // are unaffected because matching only runs for searching/matched rides.
+      if (
+        walletStatus === "blocked" ||
+        balance <= 0 ||
+        balance < walletConfig.minBalanceIqd
+      ) {
         continue;
       }
       if (String(d.assignedSubDistrictId || "").trim() !== subDistrictId) {
         continue;
       }
-      const point = await driverMatchingPoint(d);
-      if (!point) continue;
-      const km = haversineKm(pickupLat, pickupLng, point.lat, point.lng);
+      const seenMs = createdAtMillis(d.locationUpdatedAt);
+      if (!seenMs || Date.now() - seenMs > 3 * 60 * 1000) continue;
+      const lat = Number(d.latitude);
+      const lng = Number(d.longitude);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const km = haversineKm(pickupLat, pickupLng, lat, lng);
+      if (km > searchRadiusKm) continue;
       candidates.push({ id: doc.id, km });
     }
     candidates.sort((a, b) => a.km - b.km);
@@ -477,7 +521,7 @@ function createRidesModule({
       throw new functions.https.HttpsError("failed-precondition", "no_drivers");
     }
 
-    const offered = candidates.slice(0, 5).map((c) => c.id);
+    const offered = candidates.map((c) => c.id);
     await db().runTransaction(async (tx) => {
       const freshSnap = await tx.get(rideRef);
       if (!freshSnap.exists) return;
@@ -651,6 +695,10 @@ function createRidesModule({
       pickupLng,
       subDistrictId,
     );
+    const effectiveSubId = matchedSubDistrictId || subDistrictId;
+    // Snapshot rate at request time so later admin % changes do not rewrite open rides.
+    const commissionPercent = await resolveCommissionPercent(effectiveSubId);
+    const commissionSnap = commissionFromFare(fareAmountIqd, commissionPercent);
 
     const active = await db()
       .collection("rides")
@@ -712,6 +760,16 @@ function createRidesModule({
         customerId,
         pickupLabel,
         destinationLabel,
+        ...(String(data.pickupLabelAr || "").trim()
+          ? { pickupLabelAr: String(data.pickupLabelAr).trim() }
+          : /[\u0600-\u06FF]/.test(pickupLabel)
+            ? { pickupLabelAr: pickupLabel }
+            : {}),
+        ...(String(data.destinationLabelAr || "").trim()
+          ? { destinationLabelAr: String(data.destinationLabelAr).trim() }
+          : /[\u0600-\u06FF]/.test(destinationLabel)
+            ? { destinationLabelAr: destinationLabel }
+            : {}),
         pickupLat,
         pickupLng,
         destinationLat,
@@ -723,6 +781,9 @@ function createRidesModule({
         districtId,
         subDistrictId: matchedSubDistrictId || subDistrictId,
         distanceKm,
+        commissionPercent: commissionSnap.commissionPercent,
+        platformCommissionIqd: commissionSnap.platformCommissionIqd,
+        driverEarningsIqd: commissionSnap.driverEarningsIqd,
         offeredDriverIds: [],
         notifyDrivers: false,
         notifyCustomer: false,
@@ -737,6 +798,18 @@ function createRidesModule({
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
+
+    try {
+      await noteCustomerRideRequested(admin, customerId, {
+        districtId,
+        subDistrictId: matchedSubDistrictId || subDistrictId,
+      });
+    } catch (error) {
+      functions.logger.warn("inactive followup stamp skipped", {
+        customerId,
+        message: error.message,
+      });
+    }
 
     // Matching runs in onRideDispatchSync. Waiting here made the callable
     // time out after the ride document already existed, so the app showed
@@ -855,6 +928,14 @@ function createRidesModule({
       tx.update(driverRef, {
         hasActiveRide: true,
         operationalStatus: "arrivingPickup",
+      });
+      tx.set(db().collection("rideAcceptanceEvents").doc(), {
+        rideId,
+        driverId,
+        driverName: String(driver.name || driver.displayName || ""),
+        districtId: String(ride.districtId || ""),
+        subDistrictId: String(ride.subDistrictId || ""),
+        acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
 
@@ -1039,8 +1120,6 @@ function createRidesModule({
     }
     const rideId = String(data.rideId || "").trim();
     const rideRef = db().collection("rides").doc(rideId);
-    const commissionDoc = await db().collection("config").doc("commission").get();
-    const defaultCommissionPercent = Number(commissionDoc.data()?.platformPercent) || 15;
     const loyaltyConfig = await getLoyaltyConfig();
     let liveFreeRidePromos = [];
     try {
@@ -1078,12 +1157,7 @@ function createRidesModule({
 
       const fare = Math.trunc(Number(ride.fareAmountIqd) || 0);
       const driverId = String(ride.driverId || "");
-      let commissionPercent = defaultCommissionPercent;
       const subId = String(ride.subDistrictId || "");
-      let subSnap = null;
-      if (subId) {
-        subSnap = await tx.get(db().collection("serviceSubDistricts").doc(subId));
-      }
       const customerId = String(ride.customerId || "");
       let customerSnap = null;
       if (customerId) {
@@ -1094,23 +1168,22 @@ function createRidesModule({
         driverSnapForStats = await tx.get(db().collection("drivers").doc(driverId));
       }
 
-      if (subSnap && subSnap.exists) {
-        const sub = subSnap.data() || {};
-        if (
-          sub.useGlobalCommission === false &&
-          Number.isFinite(Number(sub.commissionPercent))
-        ) {
-          commissionPercent = Number(sub.commissionPercent);
-        }
+      // Prefer rate snapshotted at ride request; fall back for older rides.
+      let commissionPercent = Number(ride.commissionPercent);
+      if (!Number.isFinite(commissionPercent)) {
+        commissionPercent = await resolveCommissionPercent(subId, { tx });
       }
-      const platformCommissionIqd = Math.round((fare * commissionPercent) / 100);
-      const driverEarningsIqd = Math.max(0, fare - platformCommissionIqd);
+      const {
+        platformCommissionIqd,
+        driverEarningsIqd,
+        commissionPercent: appliedPercent,
+      } = commissionFromFare(fare, commissionPercent);
 
       tx.update(rideRef, {
         cashCollectedByDriver: true,
         status: "completed",
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
-        commissionPercent,
+        commissionPercent: appliedPercent,
         platformCommissionIqd,
         driverEarningsIqd,
         earningsApplied: true,
@@ -1266,17 +1339,49 @@ function createRidesModule({
       }
 
       const role = isDriver ? "driver" : cancelledByRole || "customer";
-      tx.update(rideRef, {
-        status: "cancelled",
-        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
-        cancelledBy: role,
-        offeredDriverIds: [],
-        notifyDrivers: false,
-        notifyCustomer: false,
-      });
-
+      const plan = isDriver ? planDriverCancel(ride, uid) : { action: "cancel" };
+      if (plan.action === "reject") {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "Ride can no longer be cancelled after it has started.",
+        );
+      }
       const assignedDriverId = String(ride.driverId || "");
-      if (assignedDriverId) {
+      if (plan.action === "redistribute") {
+        tx.update(rideRef, {
+          status: "searching",
+          driverId: admin.firestore.FieldValue.delete(),
+          offeredDriverIds: [],
+          rejectedDriverIds: plan.rejectedDriverIds,
+          notifyDrivers: false,
+          notifyCustomer: true,
+          searchRestartedAt: admin.firestore.FieldValue.serverTimestamp(),
+          redistributionReason: "driver_cancelled_before_start",
+          lastDriverCancelAt: admin.firestore.FieldValue.serverTimestamp(),
+          lastDriverCancelId: uid,
+        });
+        tx.set(db().collection("rideDriverCancels").doc(), {
+          rideId,
+          driverId: uid,
+          customerId: String(ride.customerId || ""),
+          districtId: String(ride.districtId || ""),
+          subDistrictId: String(ride.subDistrictId || ""),
+          previousStatus: status,
+          reason: "driver_cancelled_before_start",
+          cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      } else if (plan.action !== "noop") {
+        tx.update(rideRef, {
+          status: "cancelled",
+          cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+          cancelledBy: role,
+          offeredDriverIds: [],
+          notifyDrivers: false,
+          notifyCustomer: false,
+        });
+      }
+
+      if (assignedDriverId && plan.action !== "noop") {
         tx.update(db().collection("drivers").doc(assignedDriverId), {
           hasActiveRide: false,
           operationalStatus: "available",
@@ -1390,8 +1495,6 @@ function createRidesModule({
         .get();
     }
 
-    const commissionDoc = await db().collection("config").doc("commission").get();
-    const defaultCommissionPercent = Number(commissionDoc.data()?.platformPercent) || 15;
     let applied = 0;
 
     for (const doc of snapshot.docs) {
@@ -1419,29 +1522,25 @@ function createRidesModule({
 
         const fare = Math.trunc(Number(ride.fareAmountIqd) || 0);
         const driverId = String(ride.driverId || "");
-        let commissionPercent = defaultCommissionPercent;
         const subId = String(ride.subDistrictId || "");
         let driverSnapForStats = null;
         if (driverId) {
           driverSnapForStats = await tx.get(db().collection("drivers").doc(driverId));
         }
-        if (subId) {
-          const subSnap = await tx.get(db().collection("serviceSubDistricts").doc(subId));
-          const sub = subSnap.data() || {};
-          if (
-            sub.useGlobalCommission === false &&
-            Number.isFinite(Number(sub.commissionPercent))
-          ) {
-            commissionPercent = Number(sub.commissionPercent);
-          }
+        let commissionPercent = Number(ride.commissionPercent);
+        if (!Number.isFinite(commissionPercent)) {
+          commissionPercent = await resolveCommissionPercent(subId, { tx });
         }
-        const platformCommissionIqd = Math.round((fare * commissionPercent) / 100);
-        const driverEarningsIqd = Math.max(0, fare - platformCommissionIqd);
+        const {
+          platformCommissionIqd,
+          driverEarningsIqd,
+          commissionPercent: appliedPercent,
+        } = commissionFromFare(fare, commissionPercent);
 
         tx.update(rideRef, {
           status: "completed",
           completedAt: admin.firestore.FieldValue.serverTimestamp(),
-          commissionPercent,
+          commissionPercent: appliedPercent,
           platformCommissionIqd,
           driverEarningsIqd,
           earningsApplied: true,

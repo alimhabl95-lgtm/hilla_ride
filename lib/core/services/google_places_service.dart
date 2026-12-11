@@ -47,7 +47,6 @@ class GooglePlacesService {
     final enrichedQuery = regionLabel == null || regionLabel.isEmpty
         ? '${query.trim()} Babil Iraq'
         : '${query.trim()} $regionLabel Babil Iraq';
-
     try {
       final response = await _client
           .post(
@@ -134,41 +133,10 @@ class GooglePlacesService {
     LatLng point, {
     String languageCode = 'ar',
   }) async {
-    if (!MapsConfig.useGooglePlacesHttp || _apiDenied) {
+    if (!MapsConfig.useGooglePlacesHttp || _apiDenied || languageCode.isEmpty) {
       return _coordLabel(point);
     }
-
-    try {
-      final response = await _client
-          .post(
-            Uri.parse('https://places.googleapis.com/v1/places:searchNearby'),
-            headers: _headers,
-            body: jsonEncode({
-              'locationRestriction': {
-                'circle': {
-                  'center': {
-                    'latitude': point.latitude,
-                    'longitude': point.longitude,
-                  },
-                  'radius': 50.0,
-                },
-              },
-              'languageCode': languageCode,
-              'regionCode': 'iq',
-              'maxResultCount': 1,
-            }),
-          )
-          .timeout(_timeout);
-
-      if (!_isSuccess(response)) return _coordLabel(point);
-
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      final places = _parseNewPlaces(data['places'] as List<dynamic>?);
-      if (places.isEmpty) return _coordLabel(point);
-      return places.first.label;
-    } catch (_) {
-      return _coordLabel(point);
-    }
+    return _coordLabel(point);
   }
 
   List<PlaceResult> _parseNewPlaces(List<dynamic>? places) {

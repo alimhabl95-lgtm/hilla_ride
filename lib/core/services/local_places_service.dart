@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/utils/arabic_place_match.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -72,6 +73,29 @@ class LocalPlacesService {
       return listAll(preferArabic: preferArabic);
     }
     return search(trimmed, acceptLanguage: preferArabic ? 'ar' : 'en');
+  }
+
+  Future<String> arabicNameNear({
+    required String label,
+    required double latitude,
+    required double longitude,
+  }) async {
+    final places = await _ensureLoaded();
+    return arabicPlaceMatch(
+      label: label,
+      latitude: latitude,
+      longitude: longitude,
+      places: [
+        for (final place in places)
+          CatalogPlaceName(
+            nameEn: place.nameEn,
+            nameAr: place.nameAr,
+            keywords: place.keywords,
+            latitude: place.lat,
+            longitude: place.lon,
+          ),
+      ],
+    );
   }
 
   Future<List<PlaceResult>> search(String query, {String acceptLanguage = 'en'}) async {

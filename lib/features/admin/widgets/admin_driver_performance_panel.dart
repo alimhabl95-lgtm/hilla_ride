@@ -41,10 +41,14 @@ class _AdminDriverPerformancePanelState
   bool _matches(DriverProfile d) {
     final catalog = ServiceAreaCatalog.instance;
     final provinceId = catalog.provinceIdForDistrict(d.assignedDistrictId);
-    if (!_filters.matchesGeo(
-      provinceId: provinceId,
-      districtId: d.assignedDistrictId,
-      subDistrictId: d.assignedSubDistrictId,
+    if (!_filters.matchesDriverWorkArea(
+      assignedDistrictId: d.assignedDistrictId,
+      assignedSubDistrictId: d.assignedSubDistrictId,
+      registeredDistrictId: d.registeredDistrictId,
+      registeredSubDistrictId: d.registeredSubDistrictId,
+      activeProvinceId: provinceId,
+      registeredProvinceId:
+          catalog.provinceIdForDistrict(d.registeredDistrictId),
     )) {
       return false;
     }
@@ -84,6 +88,7 @@ class _AdminDriverPerformancePanelState
             AdminFilterField.province,
             AdminFilterField.district,
             AdminFilterField.subDistrict,
+            AdminFilterField.driverAreaScope,
             AdminFilterField.driverStatus,
             AdminFilterField.search,
           ],

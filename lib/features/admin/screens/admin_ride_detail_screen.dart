@@ -4,6 +4,8 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
+import 'package:hilla_ride/features/admin/screens/admin_customer_detail_screen.dart';
+import 'package:hilla_ride/features/admin/screens/admin_driver_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_ride_promo_summary.dart';
 import 'package:hilla_ride/features/shared/widgets/ride_earnings_summary.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -51,7 +53,39 @@ class AdminRideDetailScreen extends StatelessWidget {
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 8),
-                          Text('${l10n.statusLabel}: ${ride.status.name}'),
+                          Text(
+                            ride.status == RideStatus.cancelled
+                                ? '${l10n.statusLabel}: ${ride.cancellationLabel(isAr: l10n.localeName.startsWith('ar'))}'
+                                : '${l10n.statusLabel}: ${ride.status.name}',
+                          ),
+                          if (ride.cancelledBy.trim().isNotEmpty)
+                            Text(
+                              l10n.localeName.startsWith('ar')
+                                  ? 'ألغاها: ${ride.cancellationLabel(isAr: true)}'
+                                  : 'Cancelled by: ${ride.cancelledBy}',
+                            ),
+                          StreamBuilder(
+                            stream: context
+                                .read<AppState>()
+                                .adminService
+                                .watchRideAcceptanceEvents(ride.id),
+                            builder: (context, snap) {
+                              final events = snap.data ?? const <Map<String, dynamic>>[];
+                              if (events.isEmpty) return const SizedBox.shrink();
+                              final isAr = l10n.localeName.startsWith('ar');
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const SizedBox(height: 8),
+                                  Text(isAr ? 'سجل القبول' : 'Acceptance history'),
+                                  for (final event in events)
+                                    Text(
+                                      '${event['driverName'] ?? event['driverId'] ?? ''}',
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
                           Text(
                             '${l10n.cashFare}: ${fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}',
                           ),
@@ -77,7 +111,16 @@ class AdminRideDetailScreen extends StatelessWidget {
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 8),
-                          Text('${l10n.fullName}: ${customer?.name ?? '—'}'),
+                          TextButton(
+                            onPressed: customer == null
+                                ? null
+                                : () => Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => AdminCustomerDetailScreen(customer: customer),
+                                      ),
+                                    ),
+                            child: Text('${l10n.fullName}: ${customer?.name ?? '—'}'),
+                          ),
                           Text('${l10n.phoneHint}: ${customer?.phone ?? '—'}'),
                           const SizedBox(height: 8),
                           Text('${l10n.pickup}: ${ride.pickupLabel}'),
@@ -100,7 +143,14 @@ class AdminRideDetailScreen extends StatelessWidget {
                           if (driver == null)
                             Text(l10n.noDriverAssigned)
                           else ...[
-                            Text('${l10n.fullName}: ${driver.name}'),
+                            TextButton(
+                              onPressed: () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => AdminDriverDetailScreen(driver: driver),
+                                ),
+                              ),
+                              child: Text('${l10n.fullName}: ${driver.name}'),
+                            ),
                             Text('${l10n.phoneHint}: ${driver.phone}'),
                             Text('${l10n.vehicleType}: ${driver.vehicleType}'),
                             Text('${l10n.vehiclePlate}: ${driver.vehiclePlate}'),

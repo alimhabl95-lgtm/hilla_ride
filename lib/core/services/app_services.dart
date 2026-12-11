@@ -15,6 +15,7 @@ import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/pricing_service.dart';
 import 'package:hilla_ride/core/services/promo_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -554,10 +555,44 @@ class DriverService {
   final FirebaseFirestore _firestore;
   final FirebaseFunctions _functions;
   StreamSubscription<Position>? _locationSubscription;
+  final _localFixes = StreamController<Position>.broadcast();
+  String? _trackingDriverId;
+  Future<void>? _locationStart;
+  int _tripMapListeners = 0;
+  int _listenGeneration = 0;
   DateTime? _lastLocationWriteAt;
   Position? _lastWrittenPosition;
   LatLng? _workAreaCenter;
   double _workAreaMaxGpsDriftKm = 35;
+  var _publishBeyondWorkArea = false;
+
+  /// During an accepted or ongoing ride, publish the real GPS even when it
+  /// is outside the driver's selected work-area center.
+  void setPublishesOutsideWorkArea(bool enabled) {
+    _publishBeyondWorkArea = enabled;
+  }
+
+  /// Positions from the single driver GPS stream. Firestore writes stay
+  /// throttled inside [_writeDriverLocation].
+  Stream<Position> get localPositionFixes => _localFixes.stream;
+
+  bool get isPublishingLocation => _trackingDriverId != null;
+
+  /// Ask the shared GPS stream for the trip map's 5 m fixes.
+  void retainTripMapFixes() {
+    _tripMapListeners++;
+    if (_tripMapListeners == 1 && _trackingDriverId != null) {
+      unawaited(_retargetGps());
+    }
+  }
+
+  void releaseTripMapFixes() {
+    if (_tripMapListeners == 0) return;
+    _tripMapListeners--;
+    if (_tripMapListeners == 0 && _trackingDriverId != null) {
+      unawaited(_retargetGps());
+    }
+  }
 
   Future<void> submitRegistration({
     required String uid,
@@ -744,11 +779,6 @@ class DriverService {
         'hasActiveRide': false,
         'operationalStatus': DriverOperationalStatus.available.value,
         'onlineSince': FieldValue.serverTimestamp(),
-        if (data['latitude'] == null) 'latitude': sub.center.latitude,
-        if (data['longitude'] == null) 'longitude': sub.center.longitude,
-        if ((data['geohash'] as String? ?? '').isEmpty)
-          'geohash': Geohash.encode(sub.center.latitude, sub.center.longitude),
-        'locationUpdatedAt': FieldValue.serverTimestamp(),
       });
 
       await _startLocationUpdates(driverId);
@@ -762,6 +792,20 @@ class DriverService {
       'onlineSince': null,
     });
     await _stopLocationUpdates();
+  }
+
+  Future<void> changeWorkArea({required String subDistrictId}) async {
+    final position = await Geolocator.getCurrentPosition(
+      locationSettings: const LocationSettings(
+        accuracy: LocationAccuracy.best,
+        timeLimit: Duration(seconds: 15),
+      ),
+    );
+    await _functions.httpsCallable('setDriverWorkArea').call({
+      'subDistrictId': subDistrictId,
+      'latitude': position.latitude,
+      'longitude': position.longitude,
+    });
   }
 
   Future<void> refreshOnlineMatchingProfile(String driverId) async {
@@ -782,19 +826,6 @@ class DriverService {
     _workAreaCenter = sub.center;
     _workAreaMaxGpsDriftKm = sub.searchRadiusKm + 12;
 
-    final needsLocationSeed =
-        data['latitude'] == null ||
-        data['longitude'] == null ||
-        (data['geohash'] as String? ?? '').isEmpty;
-    if (!needsLocationSeed) return;
-
-    await _firestore.collection('drivers').doc(driverId).update({
-      if (data['latitude'] == null) 'latitude': sub.center.latitude,
-      if (data['longitude'] == null) 'longitude': sub.center.longitude,
-      if ((data['geohash'] as String? ?? '').isEmpty)
-        'geohash': Geohash.encode(sub.center.latitude, sub.center.longitude),
-      'locationUpdatedAt': FieldValue.serverTimestamp(),
-    });
   }
 
   Future<void> _repairStaleActiveRideFlag(String driverId) async {
@@ -825,12 +856,30 @@ class DriverService {
   }
 
   Future<void> ensureLocationUpdates(String driverId) async {
-    if (_locationSubscription != null) return;
-    await _startLocationUpdates(driverId);
+    if (_trackingDriverId == driverId && _locationStart != null) {
+      await _locationStart;
+      return;
+    }
+    if (_trackingDriverId == driverId && _locationSubscription != null) {
+      return;
+    }
+    _trackingDriverId = driverId;
+    final gate = Completer<void>();
+    _locationStart = gate.future;
+    try {
+      await _startLocationUpdates(driverId);
+      if (!gate.isCompleted) gate.complete();
+    } catch (error, stack) {
+      if (!gate.isCompleted) gate.completeError(error, stack);
+      rethrow;
+    } finally {
+      if (identical(_locationStart, gate.future)) _locationStart = null;
+    }
   }
 
   Future<void> _startLocationUpdates(String driverId) async {
-    await _stopLocationUpdates();
+    _trackingDriverId = driverId;
+    await _cancelListen();
     _lastLocationWriteAt = null;
     _lastWrittenPosition = null;
 
@@ -846,17 +895,46 @@ class DriverService {
           timeLimit: Duration(seconds: 15),
         ),
       );
+      if (!_localFixes.isClosed) _localFixes.add(position);
       await _writeDriverLocation(driverId, position, force: true);
     } catch (_) {}
 
-    _locationSubscription = Geolocator.getPositionStream(
+    if (_trackingDriverId != driverId) return;
+    await _retargetGps();
+  }
+
+  Future<void> _cancelListen() async {
+    _listenGeneration++;
+    final previous = _locationSubscription;
+    _locationSubscription = null;
+    await previous?.cancel();
+  }
+
+  Future<void> _retargetGps() async {
+    final driverId = _trackingDriverId;
+    if (driverId == null) return;
+    final generation = ++_listenGeneration;
+    final filter = MapPresenceConfig.gpsDistanceFilterMeters(
+      tripMapAttached: _tripMapListeners > 0,
+    );
+    final next = Geolocator.getPositionStream(
       locationSettings: LocationSettings(
-        distanceFilter: MapPresenceConfig.locationPublishMinMoveMeters.round(),
+        distanceFilter: filter,
         accuracy: LocationAccuracy.best,
       ),
     ).listen((position) async {
+      if (!_localFixes.isClosed) _localFixes.add(position);
       await _writeDriverLocation(driverId, position);
     });
+    if (generation != _listenGeneration || _trackingDriverId != driverId) {
+      await next.cancel();
+      return;
+    }
+    final previous = _locationSubscription;
+    _locationSubscription = next;
+    if (previous != null && !identical(previous, next)) {
+      await previous.cancel();
+    }
   }
 
   Future<void> _writeDriverLocation(
@@ -864,7 +942,7 @@ class DriverService {
     Position position, {
     bool force = false,
   }) async {
-    if (_workAreaCenter != null) {
+    if (_workAreaCenter != null && !_publishBeyondWorkArea) {
       const distance = Distance();
       final driftKm = distance.as(
         LengthUnit.Kilometer,
@@ -909,8 +987,8 @@ class DriverService {
   }
 
   Future<void> _stopLocationUpdates() async {
-    await _locationSubscription?.cancel();
-    _locationSubscription = null;
+    _trackingDriverId = null;
+    await _cancelListen();
   }
 
   Stream<DriverProfile?> watchDriverLocation(String driverId) {
@@ -1199,6 +1277,25 @@ class RideService {
     throw error;
   }
 
+  Future<void> _logBookingFailure({
+    required String customerId,
+    required String reason,
+    required String districtId,
+    required String subDistrictId,
+    required double distanceKm,
+  }) async {
+    try {
+      await _firestore.collection('bookingFailures').add({
+        'userId': customerId,
+        'reason': reason,
+        'districtId': districtId,
+        'subDistrictId': subDistrictId,
+        'distanceKm': distanceKm,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
   Future<Ride> bookRide({
     required String customerId,
     required String pickupLabel,
@@ -1233,6 +1330,13 @@ class RideService {
       destination: destination,
     );
     if (areaError != null) {
+      await _logBookingFailure(
+        customerId: customerId,
+        reason: areaError,
+        districtId: resolvedDistrictId,
+        subDistrictId: resolvedSubDistrictId,
+        distanceKm: distanceKm,
+      );
       throw StateError(areaError);
     }
 
@@ -1241,10 +1345,31 @@ class RideService {
       if (alreadyActive != null) return alreadyActive;
     } catch (_) {}
 
+    var pickupLabelAr = '';
+    var destinationLabelAr = '';
+    try {
+      final places = LocalPlacesService();
+      pickupLabelAr = await places.arabicNameNear(
+        label: pickupLabel,
+        latitude: pickup.latitude,
+        longitude: pickup.longitude,
+      );
+      destinationLabelAr = await places.arabicNameNear(
+        label: destinationLabel,
+        latitude: destination.latitude,
+        longitude: destination.longitude,
+      );
+    } catch (_) {}
+
     try {
       final result = await _functions.httpsCallable('createRide').call({
         'pickupLabel': pickupLabel,
         'destinationLabel': destinationLabel,
+        if (pickupLabelAr.isNotEmpty && pickupLabelAr != pickupLabel.trim())
+          'pickupLabelAr': pickupLabelAr,
+        if (destinationLabelAr.isNotEmpty &&
+            destinationLabelAr != destinationLabel.trim())
+          'destinationLabelAr': destinationLabelAr,
         'pickupLat': pickup.latitude,
         'pickupLng': pickup.longitude,
         'destinationLat': destination.latitude,
@@ -1277,6 +1402,13 @@ class RideService {
         final recovered = await fetchActiveRideForCustomer(customerId);
         if (recovered != null) return recovered;
       } catch (_) {}
+      await _logBookingFailure(
+        customerId: customerId,
+        reason: '$error',
+        districtId: resolvedDistrictId,
+        subDistrictId: resolvedSubDistrictId,
+        distanceKm: distanceKm,
+      );
       _rethrowRideCallable(error);
     }
   }
@@ -1316,6 +1448,13 @@ class RideService {
       subDistrictId: pickupRegion.subDistrictId,
     );
     if (!quote.canBook || quote.fareIqd == null) {
+      await _logBookingFailure(
+        customerId: customerId,
+        reason: 'out_of_service',
+        districtId: pickupRegion.districtId,
+        subDistrictId: pickupRegion.subDistrictId,
+        distanceKm: quote.distanceKm,
+      );
       throw StateError('out_of_service');
     }
 

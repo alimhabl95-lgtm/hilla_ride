@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -5,8 +8,15 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/hilla_constants.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/driver_directory.dart';
 import 'package:hilla_ride/core/utils/geohash.dart';
 import 'package:uuid/uuid.dart';
+
+/// Profile photo is optional. An identity document is never sent from this form.
+Map<String, Object> adminApprovedDriverPhotoFields({Uint8List? profilePhoto}) {
+  if (profilePhoto == null || profilePhoto.isEmpty) return const {};
+  return {'profilePhotoBase64': base64Encode(profilePhoto)};
+}
 
 class AdminService {
   AdminService({
@@ -19,17 +29,135 @@ class AdminService {
   final FirebaseFirestore _firestore;
   final FirebaseFunctions _functions;
 
-  Stream<List<DriverProfile>> watchAllDrivers({int limit = 1000}) {
-    return _firestore
+  Stream<List<DriverProfile>> watchAllDrivers({
+    int limit = 1000,
+    bool liveLocation = false,
+  }) {
+    final stream = _firestore
         .collection('drivers')
         .limit(limit)
         .snapshots()
         .map((snapshot) {
-      return snapshot.docs
+      final drivers = snapshot.docs
           .map((doc) => DriverProfile.fromMap(doc.id, doc.data()))
           .where((driver) => !driver.isRemoved)
           .toList();
+      drivers.sort((a, b) => a.uid.compareTo(b.uid));
+      return drivers;
     });
+    if (liveLocation) return stream;
+    return _ignoreLocationChurn(stream);
+  }
+
+  /// Saved `drivers` documents only. No status, online, or limit filter.
+  Stream<List<DriverProfile>> watchDriverRecords() {
+    return _ignoreLocationChurn(
+      _firestore.collection('drivers').snapshots().map((snapshot) {
+        return _sortedForAdmin(_recordsFromSnapshot(snapshot));
+      }),
+    );
+  }
+
+  /// Saved driver files plus older accounts whose role is driver but who never
+  /// got a `drivers/{uid}` document. Either snapshot updates the list.
+  Stream<List<DriverProfile>> watchDriverDirectory() {
+    return _ignoreLocationChurn(Stream.multi((controller) {
+      QuerySnapshot<Map<String, dynamic>>? records;
+      QuerySnapshot<Map<String, dynamic>>? users;
+
+      void emit() {
+        if (records == null || users == null) return;
+        if (controller.isClosed) return;
+        controller.add(
+          _sortedForAdmin(
+            mergeDriverDirectory(
+              records: _recordsFromSnapshot(records!),
+              roleUsers: [
+                for (final doc in users!.docs)
+                  if (_driverRole(doc.data()))
+                    DriverProfile.fromUserAccount(doc.id, doc.data()),
+              ],
+            ),
+          ),
+        );
+      }
+
+      final recordSub = _firestore.collection('drivers').snapshots().listen(
+        (snapshot) {
+          records = snapshot;
+          emit();
+        },
+        onError: controller.addError,
+      );
+      final userSub = _firestore
+          .collection('users')
+          .where('role', isEqualTo: UserRole.driver.value)
+          .snapshots()
+          .listen(
+        (snapshot) {
+          users = snapshot;
+          emit();
+        },
+        onError: controller.addError,
+      );
+      controller.onCancel = () {
+        recordSub.cancel();
+        userSub.cancel();
+      };
+    }));
+  }
+
+  List<DriverProfile> _sortedForAdmin(List<DriverProfile> drivers) {
+    final sorted = List<DriverProfile>.of(drivers);
+    sorted.sort((a, b) => a.uid.compareTo(b.uid));
+    return sorted;
+  }
+
+  /// Drops snapshots that only moved a driver's GPS pin.
+  Stream<List<DriverProfile>> _ignoreLocationChurn(
+    Stream<List<DriverProfile>> source,
+  ) {
+    return source.distinct((previous, next) {
+      if (previous.length != next.length) return false;
+      for (var i = 0; i < previous.length; i++) {
+        if (previous[i].adminListSignature() != next[i].adminListSignature()) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }
+
+  List<DriverProfile> _recordsFromSnapshot(
+    QuerySnapshot<Map<String, dynamic>> snapshot,
+  ) {
+    final drivers = <DriverProfile>[];
+    for (final doc in snapshot.docs) {
+      try {
+        final driver = DriverProfile.fromMap(doc.id, doc.data());
+        if (!driver.isRemoved) drivers.add(driver);
+      } catch (_) {
+        drivers.add(
+          DriverProfile(
+            uid: doc.id,
+            phone: '',
+            name: doc.id,
+            vehicleType: '',
+            vehiclePlate: '',
+            licenseNumber: '',
+            approvalStatus: DriverApprovalStatusX.fromString(
+              doc.data()['approvalStatus']?.toString(),
+            ),
+            isOnline: false,
+          ),
+        );
+      }
+    }
+    return drivers;
+  }
+
+  bool _driverRole(Map<String, dynamic> data) {
+    return data['role']?.toString().trim().toLowerCase() == 'driver';
   }
 
   Stream<List<Ride>> watchActiveRides({int limit = 150}) {
@@ -67,6 +195,16 @@ class AdminService {
     });
   }
 
+  Stream<List<Map<String, dynamic>>> watchRideAcceptanceEvents(String rideId) {
+    if (rideId.trim().isEmpty) return Stream.value(const []);
+    return _firestore
+        .collection('rideAcceptanceEvents')
+        .where('rideId', isEqualTo: rideId)
+        .limit(20)
+        .snapshots()
+        .map((snapshot) => snapshot.docs.map((doc) => doc.data()).toList());
+  }
+
   Stream<List<Ride>> watchRidesSince(DateTime start, {int limit = 500}) {
     return _firestore
         .collection('rides')
@@ -90,6 +228,21 @@ class AdminService {
         .where('status', isEqualTo: RideStatus.completed.value)
         .where('completedAt', isGreaterThanOrEqualTo: Timestamp.fromDate(start))
         .orderBy('completedAt', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map(
+          (snapshot) => snapshot.docs
+              .map((doc) => Ride.fromMap(doc.id, doc.data()))
+              .toList(),
+        );
+  }
+
+  /// Recent cancelled rides, newest first. Who cancelled is filtered in the UI.
+  Stream<List<Ride>> watchCancelledRides({int limit = 300}) {
+    return _firestore
+        .collection('rides')
+        .where('status', isEqualTo: RideStatus.cancelled.value)
+        .orderBy('createdAt', descending: true)
         .limit(limit)
         .snapshots()
         .map(
@@ -384,20 +537,17 @@ class AdminService {
     });
   }
 
-  Stream<List<Ride>> watchRidesForDriver(String driverId) {
+  Stream<List<Ride>> watchRidesForDriver(String driverId, {int limit = 200}) {
     return _firestore
         .collection('rides')
         .where('driverId', isEqualTo: driverId)
+        .orderBy('createdAt', descending: true)
+        .limit(limit)
         .snapshots()
         .map((snapshot) {
-      final rides = snapshot.docs
+      return snapshot.docs
           .map((doc) => Ride.fromMap(doc.id, doc.data()))
           .toList();
-      rides.sort(
-        (a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-            .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
-      );
-      return rides;
     });
   }
 
@@ -428,14 +578,31 @@ class AdminService {
     });
   }
 
+  /// Admin-assisted customer password reset. Password is sent only to Auth; never stored in Firestore.
+  Future<void> resetCustomerPassword({
+    required String customerId,
+    required String newPassword,
+    required String confirmPassword,
+    required String reason,
+  }) async {
+    await _functions.httpsCallable('adminResetCustomerPassword').call({
+      'customerId': customerId,
+      'newPassword': newPassword,
+      'confirmPassword': confirmPassword,
+      'reason': reason.trim(),
+    });
+  }
+
   Future<AppUser?> getUser(String uid) async {
     final doc = await _firestore.collection('users').doc(uid).get();
     if (!doc.exists || doc.data() == null) return null;
     return AppUser.fromMap(doc.id, doc.data()!);
   }
 
-  Future<DriverProfile?> getDriver(String uid) async {
-    final doc = await _firestore.collection('drivers').doc(uid).get();
+  Future<DriverProfile?> getDriver(String uid, {bool fromServer = false}) async {
+    final doc = await _firestore.collection('drivers').doc(uid).get(
+          fromServer ? const GetOptions(source: Source.server) : null,
+        );
     if (!doc.exists || doc.data() == null) return null;
     return DriverProfile.fromMap(doc.id, doc.data()!);
   }
@@ -605,7 +772,7 @@ class AdminService {
     final driverDoc = await driverRef.get();
 
     if (!userDoc.exists && !driverDoc.exists) {
-      throw StateError('account_not_found');
+      return;
     }
 
     final userData = userDoc.data();
@@ -629,7 +796,12 @@ class AdminService {
 
     FirebaseFunctionsException? cloudError;
     try {
-      final result = await _functions.httpsCallable('deleteUserAccount').call({
+      final result = await _functions
+          .httpsCallable(
+            'deleteUserAccount',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 45)),
+          )
+          .call({
         'userId': userId,
         'phone': phone,
         'role': role,
@@ -645,14 +817,17 @@ class AdminService {
       cloudError = error;
     }
 
+    if (await _accountDocsGone(userRef, driverRef)) {
+      return;
+    }
+
     try {
       await _deleteUserAccountLocally(userId);
     } catch (_) {
-      throw cloudError ??
-          FirebaseFunctionsException(
-            code: 'failed-precondition',
-            message: 'Could not delete this account.',
-          );
+      if (await _accountDocsGone(userRef, driverRef)) {
+        return;
+      }
+      throw cloudError;
     }
 
     if (phone.isNotEmpty) {
@@ -661,9 +836,18 @@ class AdminService {
           'phone': phone,
         });
       } catch (_) {
-        // Auth cleanup may still require cloud function permissions.
+        // The profile is already gone. Login cleanup can be retried later.
       }
     }
+  }
+
+  Future<bool> _accountDocsGone(
+    DocumentReference<Map<String, dynamic>> userRef,
+    DocumentReference<Map<String, dynamic>> driverRef,
+  ) async {
+    final user = await userRef.get();
+    final driver = await driverRef.get();
+    return !user.exists && !driver.exists;
   }
 
   bool _callableSucceeded(dynamic data) {
@@ -697,11 +881,15 @@ class AdminService {
     final driverRef = _firestore.collection('drivers').doc(driverId);
     final driverDoc = await driverRef.get();
     if (!driverDoc.exists) {
-      throw StateError('driver_not_found');
+      return;
     }
 
-    await _deleteCollection(driverRef.collection('bonuses'));
-    await _deleteCollection(driverRef.collection('profit_settlements'));
+    try {
+      await _deleteCollection(driverRef.collection('bonuses'));
+    } catch (_) {}
+    try {
+      await _deleteCollection(driverRef.collection('profit_settlements'));
+    } catch (_) {}
     await driverRef.delete();
   }
 
@@ -712,35 +900,41 @@ class AdminService {
     }
 
     final userRef = _firestore.collection('users').doc(userId);
+    final driverRef = _firestore.collection('drivers').doc(userId);
     final userDoc = await userRef.get();
-    if (!userDoc.exists || userDoc.data() == null) {
-      throw StateError('account_not_found');
+    final driverDoc = await driverRef.get();
+    if (!userDoc.exists && !driverDoc.exists) {
+      return;
     }
 
-    final data = userDoc.data()!;
-    final role = data['role'] as String? ?? '';
-    if (role == UserRole.manager.value || role == UserRole.assistant.value) {
-      throw StateError('admin_account_protected');
-    }
-
-    final phone = (data['phone'] as String? ?? '').trim();
-
-    try {
-      await _deleteCollection(userRef.collection('saved_places'));
-    } catch (_) {
-      // Continue even if saved places cannot be listed/deleted.
-    }
-
-    try {
-      final driverRef = _firestore.collection('drivers').doc(userId);
-      if ((await driverRef.get()).exists) {
-        await _deleteDriverLocally(userId);
+    var phone = '';
+    if (userDoc.exists && userDoc.data() != null) {
+      final data = userDoc.data()!;
+      final role = data['role'] as String? ?? '';
+      if (role == UserRole.manager.value || role == UserRole.assistant.value) {
+        throw StateError('admin_account_protected');
       }
-    } catch (_) {
-      // Continue if driver cleanup fails; user profile removal is primary.
+      phone = (data['phone'] as String? ?? '').trim();
+    }
+    if (phone.isEmpty && driverDoc.data() != null) {
+      phone = (driverDoc.data()?['phone'] as String? ?? '').trim();
     }
 
-    await userRef.delete();
+    if (userDoc.exists) {
+      try {
+        await _deleteCollection(userRef.collection('saved_places'));
+      } catch (_) {
+        // Continue even if saved places cannot be listed/deleted.
+      }
+    }
+
+    if (driverDoc.exists) {
+      await _deleteDriverLocally(userId);
+    }
+
+    if (userDoc.exists) {
+      await userRef.delete();
+    }
 
     if (phone.isNotEmpty) {
       final phoneKey = phone.replaceAll(RegExp(r'\D'), '');
@@ -754,7 +948,104 @@ class AdminService {
 
   Future<void> removeCustomer(String userId) => deleteUserAccount(userId);
 
+  /// Creates an approved driver who can sign in with [phone] and [password].
+  ///
+  /// Promotional balance uses the existing registration-bonus credit and stays
+  /// locked from withdrawal. A zero amount creates the account with no credit.
+  Future<String> createApprovedDriver({
+    required String name,
+    required String phone,
+    required String password,
+    required int age,
+    required String vehicleColor,
+    String vehicleColorNote = '',
+    required String vehiclePlate,
+    required String provinceId,
+    required String districtId,
+    required String subDistrictId,
+    Uint8List? profilePhoto,
+    required int promotionalBalanceIqd,
+  }) async {
+    final result = await _functions
+        .httpsCallable(
+          'createApprovedDriver',
+          options: HttpsCallableOptions(timeout: const Duration(seconds: 120)),
+        )
+        .call({
+          'name': name.trim(),
+          'phone': phone.trim(),
+          'password': password,
+          'age': age,
+          'vehicleColor': vehicleColor.trim(),
+          if (vehicleColorNote.trim().isNotEmpty)
+            'vehicleColorNote': vehicleColorNote.trim(),
+          'vehiclePlate': vehiclePlate.trim(),
+          'provinceId': provinceId,
+          'districtId': districtId,
+          'subDistrictId': subDistrictId,
+          ...adminApprovedDriverPhotoFields(profilePhoto: profilePhoto),
+          'promotionalBalanceIqd': promotionalBalanceIqd,
+        });
+    final data = Map<String, dynamic>.from(result.data as Map);
+    final uid = data['uid'] as String? ?? '';
+    if (uid.isEmpty) {
+      throw StateError('driver_create_failed');
+    }
+    return uid;
+  }
+
+  /// Replaces only the driver's profile photo. Identity documents stay as they are.
+  Future<void> setDriverProfilePhoto({
+    required String driverId,
+    required Uint8List profilePhoto,
+  }) async {
+    if (profilePhoto.isEmpty) {
+      throw ArgumentError.value(profilePhoto, 'profilePhoto', 'Photo is empty');
+    }
+    await _functions
+        .httpsCallable(
+          'adminSetDriverProfilePhoto',
+          options: HttpsCallableOptions(timeout: const Duration(seconds: 60)),
+        )
+        .call({
+          'driverId': driverId,
+          'profilePhotoBase64': base64Encode(profilePhoto),
+        });
+  }
+
   Future<void> removeDriver(String driverId) => deleteUserAccount(driverId);
+
+  /// Hides the driver from dispatch and the admin list.
+  ///
+  /// The account, wallet, and ride history stay in Firestore.
+  Future<void> archiveDriver(String driverId) async {
+    final driverRef = _firestore.collection('drivers').doc(driverId);
+    final userRef = _firestore.collection('users').doc(driverId);
+    final driverDoc = await driverRef.get();
+    final userDoc = await userRef.get();
+    if (!driverDoc.exists && !userDoc.exists) {
+      throw StateError('account_not_found');
+    }
+    if (userDoc.exists) {
+      final role = userDoc.data()?['role'] as String? ?? '';
+      if (role == UserRole.manager.value || role == UserRole.assistant.value) {
+        throw StateError('admin_account_protected');
+      }
+    }
+    if (driverDoc.exists) {
+      await driverRef.update({
+        'isRemoved': true,
+        'isOnline': false,
+        'removedAt': FieldValue.serverTimestamp(),
+      });
+    }
+    if (userDoc.exists) {
+      await userRef.update({
+        'isRemoved': true,
+        'removedAt': FieldValue.serverTimestamp(),
+      });
+    }
+  }
 
   Future<DriverProfile> createFakeDriver({
     required String name,
@@ -866,7 +1157,12 @@ class AdminService {
     final lat = sub.center.latitude;
     final lng = sub.center.longitude;
 
-    await _firestore.collection('drivers').doc(driverId).update({
+    final ref = _firestore.collection('drivers').doc(driverId);
+    final existing = await ref.get();
+    if (!existing.exists) {
+      throw StateError('driver_profile_missing');
+    }
+    await ref.update({
       'assignedDistrictId': district.id,
       'assignedSubDistrictId': sub.id,
       'latitude': lat,

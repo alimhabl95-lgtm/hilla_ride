@@ -17,6 +17,7 @@ class AdminFilterCriteria {
     this.dateFrom,
     this.dateTo,
     this.query = '',
+    this.areaScope = 'active',
   });
 
   final String? provinceId;
@@ -35,6 +36,11 @@ class AdminFilterCriteria {
   final DateTime? dateFrom;
   final DateTime? dateTo;
   final String query;
+
+  /// `active` uses the driver's current work area. `registered` uses the
+  /// area stored at registration, falling back to the active area until a
+  /// driver changes area.
+  final String areaScope;
 
   static const empty = AdminFilterCriteria();
 
@@ -62,6 +68,7 @@ class AdminFilterCriteria {
     DateTime? dateFrom,
     DateTime? dateTo,
     String? query,
+    String? areaScope,
     bool clearProvince = false,
     bool clearDistrict = false,
     bool clearSubDistrict = false,
@@ -100,6 +107,7 @@ class AdminFilterCriteria {
       dateFrom: clearDateFrom ? null : (dateFrom ?? this.dateFrom),
       dateTo: clearDateTo ? null : (dateTo ?? this.dateTo),
       query: query ?? this.query,
+      areaScope: areaScope ?? this.areaScope,
     );
   }
 
@@ -139,6 +147,24 @@ class AdminFilterCriteria {
       return false;
     }
     return true;
+  }
+
+  bool matchesDriverWorkArea({
+    required String assignedDistrictId,
+    required String assignedSubDistrictId,
+    required String registeredDistrictId,
+    required String registeredSubDistrictId,
+    required String? activeProvinceId,
+    required String? registeredProvinceId,
+  }) {
+    final useRegistered =
+        areaScope == 'registered' && registeredDistrictId.isNotEmpty;
+    return matchesGeo(
+      provinceId: useRegistered ? registeredProvinceId : activeProvinceId,
+      districtId: useRegistered ? registeredDistrictId : assignedDistrictId,
+      subDistrictId:
+          useRegistered ? registeredSubDistrictId : assignedSubDistrictId,
+    );
   }
 
   bool matchesFinance({
@@ -194,6 +220,7 @@ enum AdminFilterField {
   province,
   district,
   subDistrict,
+  driverAreaScope,
   serviceArea,
   paymentMethod,
   requestStatus,

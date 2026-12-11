@@ -9,8 +9,10 @@ import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/utils/android_waze_navigation.dart';
+import 'package:hilla_ride/core/utils/driver_place_label.dart';
 import 'package:hilla_ride/core/utils/driver_accepted_ride_preview.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/driver/screens/driver_rewards_screen.dart';
@@ -89,10 +91,13 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       });
     }
     _locationKickSubscription = _assignedRideStream?.listen((ride) {
+      final onTrip = ride != null &&
+          (ride.status == RideStatus.accepted ||
+              ride.status == RideStatus.inProgress ||
+              ride.status == RideStatus.awaitingCashPayment);
+      driverService.setPublishesOutsideWorkArea(onTrip);
       if (ride == null) return;
-      if (ride.status == RideStatus.accepted ||
-          ride.status == RideStatus.inProgress ||
-          ride.status == RideStatus.awaitingCashPayment) {
+      if (onTrip) {
         unawaited(driverService.ensureLocationUpdates(widget.driver.uid));
       }
       if (ride.status == RideStatus.completed ||
@@ -106,6 +111,52 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   void dispose() {
     unawaited(_locationKickSubscription?.cancel());
     super.dispose();
+  }
+
+  Future<void> _changeWorkArea(DriverProfile driver) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final subs = ServiceAreaCatalog.instance.activeSubsForDistrict(null);
+    if (subs.isEmpty || !mounted) return;
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(isAr ? 'منطقة العمل الحالية' : 'Active work area'),
+            ),
+            for (final sub in subs)
+              ListTile(
+                title: Text(isAr ? sub.nameAr : sub.nameEn),
+                trailing: sub.id == driver.assignedSubDistrictId
+                    ? const Icon(Icons.check)
+                    : null,
+                onTap: () => Navigator.pop(ctx, sub.id),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    try {
+      await context.read<AppState>().driverService.changeWorkArea(
+            subDistrictId: selected,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'تم حفظ منطقة العمل' : 'Work area saved',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$error')),
+      );
+    }
   }
 
   Future<void> _toggleOnline(bool value) async {
@@ -443,6 +494,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                           isUpdatingOnline: _isUpdatingOnline,
                           onToggleOnline: _toggleOnline,
                           onOpenWallet: () => _openWallet(driver),
+                          onChangeWorkArea: () => _changeWorkArea(driver),
                           availabilityHint: _availabilityHint(driver, l10n),
                         );
                       },
@@ -473,6 +525,7 @@ class _IdleDriverPanel extends StatelessWidget {
     required this.isUpdatingOnline,
     required this.onToggleOnline,
     required this.onOpenWallet,
+    required this.onChangeWorkArea,
     required this.availabilityHint,
   });
 
@@ -482,6 +535,7 @@ class _IdleDriverPanel extends StatelessWidget {
   final bool isUpdatingOnline;
   final Future<void> Function(bool) onToggleOnline;
   final VoidCallback onOpenWallet;
+  final VoidCallback onChangeWorkArea;
   final String availabilityHint;
 
   @override
@@ -567,6 +621,11 @@ class _IdleDriverPanel extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: AppSpacing.md),
+        AppSecondaryButton(
+          label: isAr ? 'تغيير منطقة العمل' : 'Change work area',
+          onPressed: onChangeWorkArea,
+        ),
         const SizedBox(height: AppSpacing.lg),
         AppCard(
           child: Column(
@@ -937,6 +996,7 @@ class _ActiveRidePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final rideService = context.read<AppState>().rideService;
+    final isAr = l10n.localeName.startsWith('ar');
     final isMatched = ride.status == RideStatus.matched ||
         (ride.status == RideStatus.searching &&
             ride.offeredDriverIds.contains(driver.uid));
@@ -1129,14 +1189,24 @@ class _ActiveRidePanel extends StatelessWidget {
                     icon: Icons.trip_origin,
                     iconColor: AppBrandAssets.brandSuccess,
                     title: l10n.pickup,
-                    label: ride.pickupLabel,
+                    label: driverPlaceLabel(
+                      label: ride.localizedPickup(isAr: isAr),
+                      latitude: ride.pickupLat,
+                      longitude: ride.pickupLng,
+                      isAr: isAr,
+                    ),
                   ),
                   const SizedBox(height: AppSpacing.sm),
                   _TripLocationTile(
                     icon: Icons.flag_rounded,
                     iconColor: AppBrandAssets.brandDanger,
                     title: l10n.destination,
-                    label: ride.destinationLabel,
+                    label: driverPlaceLabel(
+                      label: ride.localizedDestination(isAr: isAr),
+                      latitude: ride.destinationLat,
+                      longitude: ride.destinationLng,
+                      isAr: isAr,
+                    ),
                   ),
                   if (ride.status == RideStatus.completed) ...[
                     const SizedBox(height: AppSpacing.md),

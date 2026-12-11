@@ -6,6 +6,7 @@ import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/features/admin/screens/admin_create_driver_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_card.dart';
@@ -16,25 +17,128 @@ import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+List<DropdownMenuItem<String?>> driverAccountStatusItems(bool isAr) {
+  return [
+    DropdownMenuItem(value: null, child: Text(isAr ? 'الكل' : 'All')),
+    DropdownMenuItem(
+      value: 'pending',
+      child: Text(isAr ? 'بانتظار الموافقة' : 'Pending'),
+    ),
+    DropdownMenuItem(
+      value: 'approved',
+      child: Text(isAr ? 'مقبول' : 'Approved'),
+    ),
+    DropdownMenuItem(
+      value: 'rejected',
+      child: Text(isAr ? 'مرفوض' : 'Rejected'),
+    ),
+    DropdownMenuItem(
+      value: 'blocked',
+      child: Text(isAr ? 'محظور' : 'Blocked'),
+    ),
+    DropdownMenuItem(
+      value: 'online',
+      child: Text(isAr ? 'متصل' : 'Online'),
+    ),
+    DropdownMenuItem(
+      value: 'offline',
+      child: Text(isAr ? 'غير متصل' : 'Offline'),
+    ),
+    DropdownMenuItem(
+      value: 'busy',
+      child: Text(isAr ? 'في رحلة' : 'On a ride'),
+    ),
+    DropdownMenuItem(
+      value: 'wallet_blocked',
+      child: Text(isAr ? 'الرصيد يمنع العروض' : 'Wallet blocks offers'),
+    ),
+    DropdownMenuItem(
+      value: 'area_changed',
+      child: Text(isAr ? 'المنطقة النشطة تختلف عن التسجيل' : 'Active area differs from registration'),
+    ),
+  ];
+}
+
+bool driverMatchesAccountStatus(DriverProfile driver, String? status) {
+  switch (status) {
+    case null:
+    case '':
+      return true;
+    case 'approved':
+      return driver.isApproved;
+    case 'pending':
+      return driver.approvalStatus == DriverApprovalStatus.pending;
+    case 'rejected':
+      return driver.approvalStatus == DriverApprovalStatus.rejected;
+    case 'blocked':
+      return driver.isBlocked;
+    case 'online':
+      return driver.isOnline;
+    case 'offline':
+      return !driver.isOnline;
+    case 'busy':
+      return driver.hasActiveRide;
+    case 'wallet_blocked':
+      return driver.walletBalanceIqd <= 0 || driver.walletStatus == 'blocked';
+    case 'area_changed':
+      return driver.registeredSubDistrictId.isNotEmpty &&
+          driver.registeredSubDistrictId != driver.assignedSubDistrictId;
+    default:
+      return true;
+  }
+}
+
+bool driverMatchesSearch(DriverProfile driver, String query) {
+  final q = query.trim().toLowerCase();
+  if (q.isEmpty) return true;
+  if (driver.name.toLowerCase().contains(q)) return true;
+  if (driver.phone.toLowerCase().contains(q)) return true;
+  final digits = q.replaceAll(RegExp(r'\D'), '');
+  if (digits.isEmpty) return false;
+  return driver.phone.replaceAll(RegExp(r'\D'), '').contains(digits);
+}
+
 class AdminPendingDriversPanel extends StatefulWidget {
-  const AdminPendingDriversPanel();
+  const AdminPendingDriversPanel({this.onDriverApproved});
+
+  final ValueChanged<String>? onDriverApproved;
 
   @override
   State<AdminPendingDriversPanel> createState() => AdminPendingDriversPanelState();
 }
 
-class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
+class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel>
+    with AutomaticKeepAliveClientMixin {
+  Stream<List<DriverProfile>>? _drivers;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _drivers ??= context.read<AppState>().adminService.watchDriverRecords();
+  }
   AdminFilterCriteria _filters = AdminFilterCriteria.empty;
 
   bool _matchesDriverFilter(DriverProfile driver) {
     final catalog = ServiceAreaCatalog.instance;
-    if (!_filters.matchesGeo(
-      provinceId: catalog.provinceIdForDistrict(driver.assignedDistrictId),
-      districtId: driver.assignedDistrictId,
-      subDistrictId: driver.assignedSubDistrictId,
+    if (!_filters.matchesDriverWorkArea(
+      assignedDistrictId: driver.assignedDistrictId,
+      assignedSubDistrictId: driver.assignedSubDistrictId,
+      registeredDistrictId: driver.registeredDistrictId,
+      registeredSubDistrictId: driver.registeredSubDistrictId,
+      activeProvinceId: catalog.provinceIdForDistrict(driver.assignedDistrictId),
+      registeredProvinceId:
+          catalog.provinceIdForDistrict(driver.registeredDistrictId),
     )) {
       return false;
     }
+    if (!driverMatchesAccountStatus(driver, _filters.driverStatus)) {
+      return false;
+    }
+    if (!driverMatchesSearch(driver, _filters.query)) return false;
+    if (driver.createdAt == null) return true;
     return _filters.matchesDate(driver.createdAt);
   }
 
@@ -68,9 +172,9 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
-    final adminService = context.read<AppState>().adminService;
     final walletService = context.read<AppState>().walletService;
 
     return StreamBuilder<WalletConfig>(
@@ -78,7 +182,7 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
       builder: (context, walletSnap) {
         final bonusIqd = walletSnap.data?.registrationBonusIqd ?? 0;
         return StreamBuilder<List<DriverProfile>>(
-          stream: adminService.watchAllDrivers(),
+          stream: _drivers,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
@@ -136,10 +240,17 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
                         AdminFilterBar(
                           value: _filters,
                           onChanged: (v) => setState(() => _filters = v),
+                          hintText: isAr ? 'الاسم أو الهاتف' : 'Name or phone',
+                          driverStatusLabel:
+                              isAr ? 'حالة الحساب' : 'Account status',
+                          driverStatusItems: driverAccountStatusItems(isAr),
                           fields: const [
                             AdminFilterField.province,
                             AdminFilterField.district,
                             AdminFilterField.subDistrict,
+                            AdminFilterField.driverAreaScope,
+                            AdminFilterField.driverStatus,
+                            AdminFilterField.search,
                             AdminFilterField.dateRange,
                           ],
                         ),
@@ -187,17 +298,27 @@ class AdminPendingDriversPanelState extends State<AdminPendingDriversPanel> {
                       AdminFilterBar(
                         value: _filters,
                         onChanged: (v) => setState(() => _filters = v),
+                        hintText: isAr ? 'الاسم أو الهاتف' : 'Name or phone',
+                        driverStatusLabel:
+                            isAr ? 'حالة الحساب' : 'Account status',
+                        driverStatusItems: driverAccountStatusItems(isAr),
                         fields: const [
                           AdminFilterField.province,
                           AdminFilterField.district,
                           AdminFilterField.subDistrict,
+                          AdminFilterField.driverAreaScope,
+                          AdminFilterField.driverStatus,
+                          AdminFilterField.search,
                           AdminFilterField.dateRange,
                         ],
                       ),
                     ],
                   );
                 }
-                return AdminDriverCard(driver: drivers[index - 1]);
+                return AdminDriverCard(
+                  driver: drivers[index - 1],
+                  onApproved: widget.onDriverApproved,
+                );
               },
             );
           },
@@ -277,63 +398,92 @@ class AdminActiveRidesPanelState extends State<AdminActiveRidesPanel> {
 }
 
 class AdminAllDriversPanel extends StatefulWidget {
-  const AdminAllDriversPanel({required this.adminUser});
+  const AdminAllDriversPanel({
+    required this.adminUser,
+    this.focusDriverId,
+    this.onDriverApproved,
+  });
 
   final AppUser adminUser;
+  final String? focusDriverId;
+  final ValueChanged<String>? onDriverApproved;
 
   @override
   State<AdminAllDriversPanel> createState() => AdminAllDriversPanelState();
 }
 
-class AdminAllDriversPanelState extends State<AdminAllDriversPanel> {
+class AdminAllDriversPanelState extends State<AdminAllDriversPanel>
+    with AutomaticKeepAliveClientMixin {
   AdminFilterCriteria _filters = AdminFilterCriteria.empty;
+  Stream<List<DriverProfile>>? _drivers;
+
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _drivers ??= context.read<AppState>().adminService.watchDriverDirectory();
+  }
+
+  @override
+  void didUpdateWidget(covariant AdminAllDriversPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.focusDriverId != null &&
+        widget.focusDriverId != oldWidget.focusDriverId) {
+      _filters = AdminFilterCriteria.empty;
+    }
+  }
 
   bool _matchesDriverFilter(DriverProfile driver) {
     final catalog = ServiceAreaCatalog.instance;
-    if (!_filters.matchesGeo(
-      provinceId: catalog.provinceIdForDistrict(driver.assignedDistrictId),
-      districtId: driver.assignedDistrictId,
-      subDistrictId: driver.assignedSubDistrictId,
+    if (!_filters.matchesDriverWorkArea(
+      assignedDistrictId: driver.assignedDistrictId,
+      assignedSubDistrictId: driver.assignedSubDistrictId,
+      registeredDistrictId: driver.registeredDistrictId,
+      registeredSubDistrictId: driver.registeredSubDistrictId,
+      activeProvinceId: catalog.provinceIdForDistrict(driver.assignedDistrictId),
+      registeredProvinceId:
+          catalog.provinceIdForDistrict(driver.registeredDistrictId),
     )) {
       return false;
     }
-    if (_filters.driverStatus != null) {
-      final status = _filters.driverStatus!;
-      switch (status) {
-        case 'online':
-          if (!driver.isOnline) return false;
-        case 'offline':
-          if (driver.isOnline) return false;
-        case 'approved':
-          if (!driver.isApproved) return false;
-        case 'pending':
-          if (driver.approvalStatus != DriverApprovalStatus.pending) {
-            return false;
-          }
-        case 'blocked':
-          if (!driver.isBlocked) return false;
-        case 'busy':
-          if (!driver.hasActiveRide) return false;
-      }
+    if (!driverMatchesAccountStatus(driver, _filters.driverStatus)) {
+      return false;
     }
+    if (!driverMatchesSearch(driver, _filters.query)) return false;
+    if (driver.createdAt == null) return true;
     return _filters.matchesDate(driver.createdAt);
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final l10n = AppLocalizations.of(context)!;
-    final adminService = context.read<AppState>().adminService;
     final isManager = widget.adminUser.isOwnerManager;
 
     return StreamBuilder<List<DriverProfile>>(
-      stream: adminService.watchAllDrivers(),
+      stream: _drivers,
       builder: (context, snapshot) {
-        final drivers = List<DriverProfile>.from(snapshot.data ?? const [])
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError && !snapshot.hasData) {
+          return Center(child: Text(l10n.pendingDriversLoadError));
+        }
+        final everyone = snapshot.data ?? const <DriverProfile>[];
+        final focusId = widget.focusDriverId;
+        final drivers = List<DriverProfile>.from(everyone)
           ..retainWhere(_matchesDriverFilter)
-          ..sort(
-            (a, b) => (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
-                .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0)),
-          );
+          ..sort((a, b) {
+            if (focusId != null) {
+              if (a.uid == focusId) return -1;
+              if (b.uid == focusId) return 1;
+            }
+            return (b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                .compareTo(a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0));
+          });
 
         return ListView.separated(
           padding: const EdgeInsets.all(24),
@@ -347,25 +497,167 @@ class AdminAllDriversPanelState extends State<AdminAllDriversPanel> {
               return AdminFilterBar(
                 value: _filters,
                 onChanged: (v) => setState(() => _filters = v),
+                hintText: l10n.localeName.startsWith('ar')
+                    ? 'الاسم أو الهاتف'
+                    : 'Name or phone',
+                driverStatusLabel: l10n.localeName.startsWith('ar')
+                    ? 'حالة الحساب'
+                    : 'Account status',
+                driverStatusItems: driverAccountStatusItems(
+                  l10n.localeName.startsWith('ar'),
+                ),
                 fields: const [
                   AdminFilterField.province,
                   AdminFilterField.district,
                   AdminFilterField.subDistrict,
+                  AdminFilterField.driverAreaScope,
                   AdminFilterField.driverStatus,
+                  AdminFilterField.search,
                   AdminFilterField.dateRange,
                 ],
               );
             }
             if (index == 1) {
-              return AdminFakeDriverBar(isManager: isManager);
+              final isAr = l10n.localeName.startsWith('ar');
+              final approvedShown =
+                  drivers.where((driver) => driver.isApproved).length;
+              final countLabel = drivers.length == everyone.length
+                  ? (isAr
+                      ? '${drivers.length} سائق • $approvedShown مقبول'
+                      : '${drivers.length} drivers • $approvedShown approved')
+                  : (isAr
+                      ? '${drivers.length} من ${everyone.length} • $approvedShown مقبول'
+                      : '${drivers.length} of ${everyone.length} • $approvedShown approved');
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: FilledButton.icon(
+                      onPressed: () async {
+                        final uid = await Navigator.of(context).push<String>(
+                          MaterialPageRoute(
+                            builder: (_) => const AdminCreateDriverScreen(),
+                          ),
+                        );
+                        if (uid != null) widget.onDriverApproved?.call(uid);
+                      },
+                      icon: const Icon(Icons.person_add),
+                      label: Text(isAr ? 'إضافة سائق جديد' : 'Add a new driver'),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    countLabel,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  AdminFakeDriverBar(isManager: isManager),
+                ],
+              );
             }
             if (drivers.isEmpty) {
-              return Center(child: Text(l10n.noDriversYet));
+              return Center(
+                child: Text(
+                  everyone.isEmpty
+                      ? l10n.noDriversYet
+                      : (l10n.localeName.startsWith('ar')
+                          ? 'لا يوجد سائق يطابق التصفية'
+                          : 'No drivers match these filters'),
+                ),
+              );
             }
             final driver = drivers[index - 2];
             return AdminDriverCard(
               driver: driver,
               isManager: isManager,
+              highlighted: driver.uid == widget.focusDriverId,
+              onApproved: widget.onDriverApproved,
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+/// Cancelled rides split by who cancelled them.
+class AdminCancelledRidesPanel extends StatelessWidget {
+  const AdminCancelledRidesPanel({required this.cancelledByDriver});
+
+  final bool cancelledByDriver;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
+    final adminService = context.read<AppState>().adminService;
+    const fareService = FareService();
+
+    return StreamBuilder<List<Ride>>(
+      stream: adminService.watchCancelledRides(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError && !snapshot.hasData) {
+          return Center(child: Text(l10n.pendingDriversLoadError));
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
+        final rides = (snapshot.data ?? const <Ride>[])
+            .where(
+              (ride) => cancelledByDriver
+                  ? ride.cancelledByDriver
+                  : ride.cancelledByCustomer,
+            )
+            .toList();
+
+        if (rides.isEmpty) {
+          return Center(
+            child: Text(
+              cancelledByDriver
+                  ? (isAr
+                      ? 'لا توجد مشاوير ألغاها السائق'
+                      : 'No rides cancelled by drivers')
+                  : (isAr
+                      ? 'لا توجد مشاوير ألغاها الزبون'
+                      : 'No rides cancelled by customers'),
+            ),
+          );
+        }
+
+        return ListView.separated(
+          padding: const EdgeInsets.all(24),
+          itemCount: rides.length + 1,
+          separatorBuilder: (_, index) => const SizedBox(height: 12),
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return Text(
+                isAr ? '${rides.length} مشوار' : '${rides.length} rides',
+                style: Theme.of(context).textTheme.bodySmall,
+              );
+            }
+            final ride = rides[index - 1];
+            final when = ride.cancelledAt ?? ride.createdAt;
+            final dateLabel = when == null
+                ? '—'
+                : DateFormat.yMMMd(l10n.localeName).add_jm().format(when);
+            return ListTile(
+              title: Text(
+                ride.rideNumber.isNotEmpty
+                    ? '${l10n.rideNumberLabel(ride.rideNumber)} • ${ride.pickupLabel} → ${ride.destinationLabel}'
+                    : '${ride.pickupLabel} → ${ride.destinationLabel}',
+              ),
+              subtitle: Text(
+                '$dateLabel • ${fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AdminRideDetailScreen(ride: ride),
+                ),
+              ),
             );
           },
         );
@@ -444,7 +736,9 @@ class AdminRideHistoryPanelState extends State<AdminRideHistoryPanel> {
                       separatorBuilder: (_, __) => const SizedBox(height: 12),
                       itemBuilder: (context, index) {
                         final ride = filtered[index];
-                        final when = ride.completedAt ?? ride.createdAt;
+                        final when = ride.status == RideStatus.cancelled
+                            ? (ride.cancelledAt ?? ride.createdAt)
+                            : (ride.completedAt ?? ride.createdAt);
                         final dateLabel = when == null
                             ? '—'
                             : DateFormat.yMMMd(l10n.localeName)
@@ -477,7 +771,9 @@ class AdminRideHistoryPanelState extends State<AdminRideHistoryPanel> {
                                 [
                                   if (cityLabel.isNotEmpty) cityLabel,
                                   if (subLabel.isNotEmpty) subLabel,
-                                  ride.status.name,
+                                  ride.status == RideStatus.cancelled
+                                      ? ride.cancellationLabel(isAr: isAr)
+                                      : ride.status.name,
                                   fareService.formatIqd(
                                     ride.fareAmountIqd,
                                     locale: l10n.localeName,

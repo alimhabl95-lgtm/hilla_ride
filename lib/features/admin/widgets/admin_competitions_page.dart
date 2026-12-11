@@ -349,11 +349,15 @@ class _AdminCompetitionsPageState extends State<AdminCompetitionsPage> {
           listenable: ServiceAreaCatalog.instance,
           builder: (context, _) {
             final catalog = ServiceAreaCatalog.instance;
-            final provinces = catalog.provincesForAdminFilters;
-            final districts = catalog.districtsForProvince(
+            final provinces = catalog.activeProvinces;
+            final districts = catalog.activeDistrictsForProvince(
               _provinceId.isEmpty ? null : _provinceId,
             );
-            final subs = catalog.subsForDistrict(_districtId.isEmpty ? null : _districtId);
+            final subs = _districtId.isNotEmpty
+                ? catalog.activeSubsForDistrict(_districtId)
+                : catalog.activeSubsForProvince(
+                    _provinceId.isEmpty ? null : _provinceId,
+                  );
             return Column(
               children: [
                 _areaDropdown(

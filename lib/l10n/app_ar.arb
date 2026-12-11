@@ -53,7 +53,7 @@
   "requestRide": "اطلب رحلة",
   "searchingDriver": "جاري البحث عن سائق...",
   "driverFound": "السائق في الطريق",
-  "noDriversAvailable": "لا يوجد سائقون متاحون حالياً. حاول لاحقاً.",
+  "noDriversAvailable": "لا يوجد سائق متاح حالياً، يرجى المحاولة مرة أخرى.",
   "liveDriverLocation": "موقع السائق المباشر",
   "driverRegistration": "تسجيل السائق",
   "vehicleType": "نوع المركبة",

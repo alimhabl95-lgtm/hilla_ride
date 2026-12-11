@@ -46,6 +46,38 @@ class AdminGlobalSearch {
       : _firestore = firestore ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _firestore;
+  DateTime? _cachedAt;
+  List<DriverProfile> _drivers = const [];
+  List<AppUser> _customers = const [];
+  List<BusinessPartner> _businesses = const [];
+
+  Future<void> _ensureDirectory() async {
+    final cachedAt = _cachedAt;
+    if (cachedAt != null &&
+        DateTime.now().difference(cachedAt) < const Duration(seconds: 30)) {
+      return;
+    }
+    final driversSnap = await _firestore.collection('drivers').limit(300).get();
+    final customersSnap = await _firestore
+        .collection('users')
+        .where('role', isEqualTo: UserRole.customer.value)
+        .limit(300)
+        .get();
+    final businessSnap =
+        await _firestore.collection('businesses').limit(200).get();
+    _drivers = [
+      for (final doc in driversSnap.docs)
+        if (!(doc.data()['isRemoved'] == true))
+          DriverProfile.fromMap(doc.id, doc.data()),
+    ];
+    _customers = [
+      for (final doc in customersSnap.docs) AppUser.fromMap(doc.id, doc.data()),
+    ];
+    _businesses = [
+      for (final doc in businessSnap.docs) BusinessPartner.fromDoc(doc),
+    ];
+    _cachedAt = DateTime.now();
+  }
 
   Future<List<AdminSearchResult>> search({
     required String query,
@@ -54,6 +86,7 @@ class AdminGlobalSearch {
   }) async {
     final q = query.trim().toLowerCase();
     if (q.length < 2) return const [];
+    await _ensureDirectory();
 
     final results = <AdminSearchResult>[];
 
@@ -65,8 +98,7 @@ class AdminGlobalSearch {
 
     bool matchesText(String value) => value.toLowerCase().contains(q);
 
-    final drivers = await appState.adminService.watchAllDrivers().first;
-    for (final driver in drivers) {
+    for (final driver in _drivers) {
       if (results.length >= limit) break;
       if (matchesText('${driver.name} ${driver.phone} ${driver.uid}')) {
         add(
@@ -81,8 +113,7 @@ class AdminGlobalSearch {
       }
     }
 
-    final customers = await appState.adminService.watchCustomers().first;
-    for (final customer in customers) {
+    for (final customer in _customers) {
       if (results.length >= limit) break;
       if (matchesText('${customer.name} ${customer.phone} ${customer.uid}')) {
         add(
@@ -97,9 +128,7 @@ class AdminGlobalSearch {
       }
     }
 
-    final businesses =
-        await appState.businessService.watchBusinesses(limit: 500).first;
-    for (final business in businesses) {
+    for (final business in _businesses) {
       if (results.length >= limit) break;
       if (matchesText(
         '${business.nameEn} ${business.nameAr} ${business.phone} ${business.id}',

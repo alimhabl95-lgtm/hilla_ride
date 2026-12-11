@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/auth/auth_error_messages.dart';
 import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
+import 'package:hilla_ride/core/auth/phone_digit_formatter.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -136,13 +137,13 @@ class _LoginScreenState extends State<LoginScreen> {
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
                 textInputAction: TextInputAction.next,
+                inputFormatters: const [PhoneDigitFormatter()],
                 decoration: InputDecoration(
                   labelText: l10n.phoneHint,
                   prefixIcon: const Icon(
                     Icons.phone_outlined,
                     color: AppBrandAssets.brandTealDark,
                   ),
-                  hintText: '7701234567',
                 ),
               ),
               const SizedBox(height: 14),

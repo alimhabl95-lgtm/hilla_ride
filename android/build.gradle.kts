@@ -5,10 +5,13 @@ allprojects {
     }
 }
 
+val buildDirOverride = System.getenv("HILLA_ANDROID_BUILD_DIR")
 val newBuildDir: Directory =
-    rootProject.layout.buildDirectory
-        .dir("../../build")
-        .get()
+    if (buildDirOverride.isNullOrBlank()) {
+        rootProject.layout.buildDirectory.dir("../../build").get()
+    } else {
+        rootProject.layout.buildDirectory.dir(buildDirOverride).get()
+    }
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {

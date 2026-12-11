@@ -370,7 +370,9 @@ class PricingService {
       );
     }
 
-    for (final bracket in config.brackets) {
+    final brackets = [...config.brackets]
+      ..sort((a, b) => a.minKm.compareTo(b.minKm));
+    for (final bracket in brackets) {
       if (distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm) {
         return RideQuote(
           distanceKm: distanceKm,
@@ -378,6 +380,14 @@ class PricingService {
           fareIqd: bracket.priceIqd,
         );
       }
+    }
+
+    if (brackets.isNotEmpty && distanceKm < brackets.first.minKm) {
+      return RideQuote(
+        distanceKm: distanceKm,
+        durationMinutes: 0,
+        fareIqd: brackets.first.priceIqd,
+      );
     }
 
     return RideQuote(

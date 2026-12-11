@@ -17,6 +17,18 @@ class MapPresenceConfig {
   static const Duration locationPublishMinInterval = Duration(seconds: 3);
   static const double locationPublishMinMoveMeters = 10;
 
+  /// Trip-map marker fixes. Firestore still publishes at
+  /// [locationPublishMinMoveMeters] and [locationPublishMinInterval].
+  static const double tripMapFixMeters = 5;
+
+  /// One GPS stream serves both publishing and the trip map.
+  /// The map's 5 m fixes are requested only while a trip map is attached.
+  static int gpsDistanceFilterMeters({required bool tripMapAttached}) {
+    final meters =
+        tripMapAttached ? tripMapFixMeters : locationPublishMinMoveMeters;
+    return meters.round();
+  }
+
   /// Animate markers between Firestore updates.
   static const Duration markerAnimationDuration = Duration(milliseconds: 900);
 

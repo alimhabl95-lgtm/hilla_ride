@@ -7,7 +7,7 @@ import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-Future<void> approveDriver(
+Future<bool> approveDriver(
   BuildContext context, {
   required String driverId,
 }) async {
@@ -19,7 +19,7 @@ Future<void> approveDriver(
     final config = await app.walletService.fetchConfig();
     if (config.welcomeCreditEnabled) suggested = config.registrationBonusIqd;
   } catch (_) {}
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
 
   final choice = await showDialog<_ApprovalChoice>(
     context: context,
@@ -28,7 +28,7 @@ Future<void> approveDriver(
       suggestedAmount: suggested,
     ),
   );
-  if (choice == null || !context.mounted) return;
+  if (choice == null || !context.mounted) return false;
 
   final driverService = app.driverService;
 
@@ -41,16 +41,49 @@ Future<void> approveDriver(
       districtId: choice.districtId,
       subDistrictId: choice.subDistrictId,
     );
-    if (!context.mounted) return;
+    final saved = await _savedApproval(app, driverId);
+    if (!context.mounted) return false;
+    if (saved != null && !saved.isApproved) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.driverApprovalFailed)),
+      );
+      return false;
+    }
+    if (saved != null && !saved.hasAssignedWorkArea) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'تمت الموافقة، لكن منطقة العمل لم تُحفظ. عيّنها من تغيير منطقة العمل.'
+                : 'Approved, but the work area was not saved. Set it from Change work area.',
+          ),
+        ),
+      );
+      return true;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(l10n.driverApprovedSuccess)),
     );
+    return true;
   } catch (error) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(l10n.driverApprovalFailed)),
     );
+    return false;
   }
+}
+
+Future<DriverProfile?> _savedApproval(AppState app, String driverId) async {
+  DriverProfile? latest;
+  for (var attempt = 0; attempt < 2; attempt++) {
+    try {
+      latest = await app.adminService.getDriver(driverId, fromServer: true);
+      if (latest != null && latest.isApproved) return latest;
+    } catch (_) {}
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+  }
+  return latest;
 }
 
 Future<void> rejectDriver(
@@ -145,16 +178,20 @@ class _ApproveDriverDialogState extends State<_ApproveDriverDialog> {
   @override
   Widget build(BuildContext context) {
     final isAr = widget.isAr;
-    final catalog = ServiceAreaCatalog.instance;
-    final districts = _provinceId.isEmpty
-        ? const <ServiceDistrict>[]
-        : catalog.districtsForProvince(_provinceId);
-    final subs = _districtId.isEmpty
-        ? const <ServiceSubDistrict>[]
-        : catalog.subsForDistrict(_districtId);
-    final canSave = _districtId.isNotEmpty && _subId.isNotEmpty;
 
-    return AlertDialog(
+    return ListenableBuilder(
+      listenable: ServiceAreaCatalog.instance,
+      builder: (context, _) {
+        final catalog = ServiceAreaCatalog.instance;
+        final districts = _provinceId.isEmpty
+            ? const <ServiceDistrict>[]
+            : catalog.activeDistrictsForProvince(_provinceId);
+        final subs = _districtId.isEmpty
+            ? const <ServiceSubDistrict>[]
+            : catalog.activeSubsForDistrict(_districtId);
+        final canSave = _districtId.isNotEmpty && _subId.isNotEmpty;
+
+        return AlertDialog(
       title: Text(isAr ? 'الموافقة على السائق' : 'Approve driver'),
       content: SizedBox(
         width: 420,
@@ -188,7 +225,7 @@ class _ApproveDriverDialogState extends State<_ApproveDriverDialog> {
                     value: '',
                     child: Text(isAr ? 'اختر المحافظة' : 'Choose governorate'),
                   ),
-                  for (final p in catalog.provincesForAdminFilters)
+                  for (final p in catalog.activeProvinces)
                     DropdownMenuItem(
                       value: p.id,
                       child: Text(catalog.localizedProvinceName(p.id, isAr: isAr)),
@@ -267,6 +304,8 @@ class _ApproveDriverDialogState extends State<_ApproveDriverDialog> {
           child: Text(isAr ? 'موافقة' : 'Approve'),
         ),
       ],
+    );
+      },
     );
   }
 }

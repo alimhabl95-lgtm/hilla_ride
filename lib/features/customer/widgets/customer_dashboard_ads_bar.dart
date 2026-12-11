@@ -406,7 +406,8 @@ class _OfferCard extends StatelessWidget {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 20),
-              child: Column(
+              child: SingleChildScrollView(
+                child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -430,8 +431,6 @@ class _OfferCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     gold,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: theme.accent,
@@ -467,8 +466,6 @@ class _OfferCard extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(
                       detail,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: theme.text.withValues(alpha: 0.92),
@@ -478,6 +475,7 @@ class _OfferCard extends StatelessWidget {
                     ),
                   ],
                 ],
+              ),
               ),
             ),
           ),

@@ -28,6 +28,8 @@ class AnimatedMapMarker {
     _t = 0;
   }
 
+  bool get isAnimating => _to != null && _t < 1;
+
   bool tick(double dtSeconds, Duration duration) {
     if (_to == null || _t >= 1) return false;
     _t = math.min(1, _t + dtSeconds / (duration.inMilliseconds / 1000));
@@ -74,12 +76,20 @@ class MarkerAnimator {
   Map<String, AnimatedMapMarker> get markers => _markers;
 
   void start() {
-    _timer ??= Timer.periodic(const Duration(milliseconds: 32), (_) {
+    if (_timer != null) return;
+    if (!_markers.values.any((marker) => marker.isAnimating)) return;
+    _timer = Timer.periodic(const Duration(milliseconds: 32), (_) {
       var changed = false;
+      var moving = false;
       for (final marker in _markers.values) {
         if (marker.tick(0.032, duration)) changed = true;
+        if (marker.isAnimating) moving = true;
       }
       if (changed) onTick?.call();
+      if (!moving) {
+        _timer?.cancel();
+        _timer = null;
+      }
     });
   }
 
@@ -90,7 +100,6 @@ class MarkerAnimator {
   }
 
   void syncTargets(Map<String, ({LatLng position, double heading})> targets) {
-    start();
     final keep = targets.keys.toSet();
     _markers.removeWhere((id, _) => !keep.contains(id));
     targets.forEach((id, value) {
@@ -109,6 +118,7 @@ class MarkerAnimator {
         }
       }
     });
+    start();
   }
 
   static double _distanceMeters(LatLng a, LatLng b) {

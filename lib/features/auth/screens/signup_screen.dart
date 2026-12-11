@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/auth/auth_error_messages.dart';
 import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
+import 'package:hilla_ride/core/auth/phone_digit_formatter.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
@@ -372,10 +373,10 @@ class _SignupScreenState extends State<SignupScreen> {
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
+                inputFormatters: const [PhoneDigitFormatter()],
                 decoration: InputDecoration(
                   labelText: l10n.phoneHint,
                   prefixIcon: const Icon(Icons.phone),
-                  hintText: '7701234567',
                 ),
               ),
               const SizedBox(height: 12),

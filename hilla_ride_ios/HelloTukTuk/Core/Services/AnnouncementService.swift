@@ -39,8 +39,7 @@ final class AnnouncementService {
                     let sorted = items.sorted {
                         ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
                     }
-                    let bannerItems = Array(sorted.filter(\.showAsBanner).prefix(5))
-                    continuation.yield(bannerItems.isEmpty ? Array(sorted.prefix(5)) : bannerItems)
+                    continuation.yield(Array(sorted.prefix(5)))
                 }
             continuation.onTermination = { _ in listener.remove() }
         }

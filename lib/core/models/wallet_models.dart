@@ -193,7 +193,7 @@ class WalletConfig {
   const WalletConfig({
     /// Managers can raise this in Admin → Wallet. Balance must also be > 0.
     this.minBalanceIqd = 1,
-    this.lowBalanceWarningIqd = 5000,
+    this.lowBalanceWarningIqd = 2000,
     this.minWithdrawalIqd = 5000,
     this.maxWithdrawalIqd = 0,
     this.withdrawalsEnabled = true,
@@ -238,7 +238,7 @@ class WalletConfig {
     return WalletConfig(
       minBalanceIqd: (data['minBalanceIqd'] as num?)?.toInt() ?? 1,
       lowBalanceWarningIqd:
-          (data['lowBalanceWarningIqd'] as num?)?.toInt() ?? 5000,
+          (data['lowBalanceWarningIqd'] as num?)?.toInt() ?? 2000,
       minWithdrawalIqd: (data['minWithdrawalIqd'] as num?)?.toInt() ?? 5000,
       maxWithdrawalIqd: (data['maxWithdrawalIqd'] as num?)?.toInt() ?? 0,
       withdrawalsEnabled: data['withdrawalsEnabled'] as bool? ?? true,
@@ -357,6 +357,7 @@ class WalletLedgerEntry {
     required this.type,
     required this.amountIqd,
     required this.balanceAfterIqd,
+    this.balanceBeforeIqd,
     this.rideId = '',
     this.rechargeRequestId = '',
     this.withdrawalRequestId = '',
@@ -368,6 +369,7 @@ class WalletLedgerEntry {
     this.receiptStoragePath = '',
     this.paymentMethod = '',
     this.completedByName = '',
+    this.source = '',
     this.createdAt,
   });
 
@@ -376,6 +378,7 @@ class WalletLedgerEntry {
   final WalletLedgerType type;
   final int amountIqd;
   final int balanceAfterIqd;
+  final int? balanceBeforeIqd;
   final String rideId;
   final String rechargeRequestId;
   final String withdrawalRequestId;
@@ -387,15 +390,22 @@ class WalletLedgerEntry {
   final String receiptStoragePath;
   final String paymentMethod;
   final String completedByName;
+  /// e.g. admin_manual_topup vs driver payment recharge.
+  final String source;
   final DateTime? createdAt;
 
   String get displayDescription =>
       description.isNotEmpty ? description : note;
 
-  factory WalletLedgerEntry.fromDoc(
-    DocumentSnapshot<Map<String, dynamic>> doc,
+  bool get isAdminManualTopUp => source == 'admin_manual_topup';
+
+  bool get isDriverPayment =>
+      type == WalletLedgerType.recharge || source == 'driver_payment';
+
+  factory WalletLedgerEntry.fromMap(
+    String id,
+    Map<String, dynamic> data,
   ) {
-    final data = doc.data() ?? {};
     final rideId = data['rideId'] as String? ?? '';
     final rechargeRequestId = data['rechargeRequestId'] as String? ?? '';
     final withdrawalRequestId = data['withdrawalRequestId'] as String? ?? '';
@@ -410,11 +420,12 @@ class WalletLedgerEntry {
                     ? rideId
                     : rewardGrantId)));
     return WalletLedgerEntry(
-      id: doc.id,
+      id: id,
       driverId: data['driverId'] as String? ?? '',
       type: WalletLedgerTypeX.fromString(data['type'] as String?),
       amountIqd: (data['amountIqd'] as num?)?.toInt() ?? 0,
       balanceAfterIqd: (data['balanceAfterIqd'] as num?)?.toInt() ?? 0,
+      balanceBeforeIqd: (data['balanceBeforeIqd'] as num?)?.toInt(),
       rideId: rideId,
       rechargeRequestId: rechargeRequestId,
       withdrawalRequestId: withdrawalRequestId,
@@ -426,8 +437,15 @@ class WalletLedgerEntry {
       receiptStoragePath: data['receiptStoragePath'] as String? ?? '',
       paymentMethod: data['paymentMethod'] as String? ?? '',
       completedByName: data['completedByName'] as String? ?? '',
+      source: data['source'] as String? ?? '',
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
+  }
+
+  factory WalletLedgerEntry.fromDoc(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) {
+    return WalletLedgerEntry.fromMap(doc.id, doc.data() ?? const {});
   }
 }
 

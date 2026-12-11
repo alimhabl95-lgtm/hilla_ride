@@ -613,7 +613,6 @@ class _PromotionEditorState extends State<_PromotionEditor> {
   }
 
   List<Widget> _eligibilityFields() {
-    final districts = ServiceAreaCatalog.instance.districtsForAdminFilters;
     return [
       if (!isDriver) ...[
         DropdownButtonFormField<String>(
@@ -663,24 +662,41 @@ class _PromotionEditorState extends State<_PromotionEditor> {
         else
           const SizedBox.shrink(),
       ]),
-      if (districts.isNotEmpty) ...[
-        const SizedBox(height: 8),
-        Text(isAr ? 'المناطق (بدون تحديد = كل المناطق)' : 'Districts (none selected = all)',
-            style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: [
-            for (final d in districts)
-              FilterChip(
-                label: Text(isAr ? d.nameAr : d.nameEn),
-                selected: _districts.contains(d.id),
-                onSelected: (on) => setState(() => on ? _districts.add(d.id) : _districts.remove(d.id)),
+      ListenableBuilder(
+        listenable: ServiceAreaCatalog.instance,
+        builder: (context, _) {
+          final districts =
+              ServiceAreaCatalog.instance.activeDistrictsForProvince(null);
+          if (districts.isEmpty) return const SizedBox.shrink();
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 8),
+              Text(
+                isAr
+                    ? 'المناطق (بدون تحديد = كل المناطق النشطة)'
+                    : 'Districts (none selected = all active areas)',
+                style: Theme.of(context).textTheme.labelLarge,
               ),
-          ],
-        ),
-      ],
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final d in districts)
+                    FilterChip(
+                      label: Text(isAr ? d.nameAr : d.nameEn),
+                      selected: _districts.contains(d.id),
+                      onSelected: (on) => setState(
+                        () => on ? _districts.add(d.id) : _districts.remove(d.id),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
     ];
   }
 
@@ -741,11 +757,22 @@ class _PromotionEditorState extends State<_PromotionEditor> {
     );
   }
 
+  DateTime _baghdadWallToUtc(DateTime wall) {
+    return DateTime.utc(wall.year, wall.month, wall.day, wall.hour, wall.minute)
+        .subtract(const Duration(hours: 3));
+  }
+
+  DateTime _utcToBaghdadWall(DateTime utc) {
+    final b = utc.toUtc().add(const Duration(hours: 3));
+    return DateTime(b.year, b.month, b.day, b.hour, b.minute);
+  }
+
   Widget _datePicker(String label, DateTime? value, ValueChanged<DateTime?> onChanged, {bool endOfDay = false}) {
-    final fmt = DateFormat('yyyy-MM-dd');
+    final fmt = DateFormat('yyyy-MM-dd HH:mm');
+    final shown = value == null ? null : _utcToBaghdadWall(value.toUtc());
     return InputDecorator(
       decoration: InputDecoration(
-        labelText: label,
+        labelText: '$label (${isAr ? 'توقيت بغداد' : 'Baghdad time'})',
         border: const OutlineInputBorder(),
         suffixIcon: value == null
             ? null
@@ -754,16 +781,29 @@ class _PromotionEditorState extends State<_PromotionEditor> {
       child: InkWell(
         onTap: () async {
           final now = DateTime.now();
-          final picked = await showDatePicker(
+          final pickedDate = await showDatePicker(
             context: context,
-            initialDate: value ?? now,
+            initialDate: shown ?? now,
             firstDate: DateTime(now.year - 3),
             lastDate: DateTime(now.year + 3),
           );
-          if (picked == null) return;
-          onChanged(endOfDay ? DateTime(picked.year, picked.month, picked.day, 23, 59, 59) : picked);
+          if (pickedDate == null || !mounted) return;
+          final pickedTime = await showTimePicker(
+            context: context,
+            initialTime: TimeOfDay.fromDateTime(
+              shown ?? (endOfDay ? DateTime(now.year, now.month, now.day, 23, 59) : now),
+            ),
+          );
+          if (pickedTime == null) return;
+          onChanged(_baghdadWallToUtc(DateTime(
+            pickedDate.year,
+            pickedDate.month,
+            pickedDate.day,
+            pickedTime.hour,
+            pickedTime.minute,
+          )));
         },
-        child: Text(value == null ? (isAr ? 'غير محدد' : 'Not set') : fmt.format(value)),
+        child: Text(shown == null ? (isAr ? 'غير محدد' : 'Not set') : fmt.format(shown)),
       ),
     );
   }

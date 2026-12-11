@@ -153,7 +153,8 @@ class AppLocalizationsAr extends AppLocalizations {
   String get driverFound => 'السائق في الطريق';
 
   @override
-  String get noDriversAvailable => 'لا يوجد سائقون متاحون حالياً. حاول لاحقاً.';
+  String get noDriversAvailable =>
+      'لا يوجد سائق متاح حالياً، يرجى المحاولة مرة أخرى.';
 
   @override
   String get liveDriverLocation => 'موقع السائق المباشر';

@@ -92,7 +92,8 @@ class NativeGooglePlacesService {
     List<Place> places,
     RegionSearchContext region,
   ) {
-    if (!region.hasSubDistrict) return const [];
+    final mapped = places.map(_toPlaceResult).whereType<PlaceResult>().toList();
+    if (!region.hasSubDistrict) return mapped;
 
     return places
         .map(_toPlaceResult)

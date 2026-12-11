@@ -250,6 +250,17 @@ test("promotionIsLive respects status and dates", () => {
   assert.strictEqual(promotionIsLive({ status: "paused" }, now), false);
   assert.strictEqual(promotionIsLive({ status: "active", startAt: new Date("2026-12-06") }, now), false);
   assert.strictEqual(promotionIsLive({ status: "active", endAt: new Date("2026-12-04") }, now), false);
+  const baghdadTen = new Date("2026-12-10T07:00:00Z");
+  assert.strictEqual(promotionIsLive({
+    status: "active",
+    startAt: new Date("2026-12-10T06:30:00Z"),
+    endAt: new Date("2026-12-10T09:00:00Z"),
+  }, baghdadTen), true);
+  assert.strictEqual(promotionIsLive({
+    status: "active",
+    startAt: new Date("2026-12-10T07:30:00Z"),
+    endAt: new Date("2026-12-10T09:00:00Z"),
+  }, baghdadTen), false);
 });
 
 test("profileEligible checks rides, join date, district, rating and test accounts", () => {

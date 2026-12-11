@@ -181,6 +181,73 @@ class ServiceAreaCatalog extends ChangeNotifier {
     return all.where((d) => idsInProvince.contains(d.id)).toList();
   }
 
+  bool _countryAcceptsRides(String countryId) {
+    if (countryId.isEmpty) return true;
+    final country = _countriesById[countryId];
+    return country == null || country.status.acceptsNewRides;
+  }
+
+  /// Active governorate whose country is also active.
+  bool provinceIsSelectable(ServiceProvince province) =>
+      province.status.acceptsNewRides && _countryAcceptsRides(province.countryId);
+
+  /// Active district whose governorate and country are also active.
+  bool districtIsSelectable(ServiceDistrict district) {
+    if (!district.status.acceptsNewRides) return false;
+    final province = _provincesById[district.provinceId];
+    if (province != null && !province.status.acceptsNewRides) return false;
+    final countryId = province != null && province.countryId.isNotEmpty
+        ? province.countryId
+        : district.countryId;
+    return _countryAcceptsRides(countryId);
+  }
+
+  /// Active subdistrict whose district, governorate, and country are active.
+  bool subIsSelectable(ServiceSubDistrict sub) {
+    if (!sub.status.acceptsNewRides) return false;
+    final district = districtById(sub.districtId);
+    return district != null && districtIsSelectable(district);
+  }
+
+  /// Governorates offered in admin dropdowns. Inactive areas stay in Service Areas.
+  List<ServiceProvince> get activeProvinces {
+    if (!_synced) return const [];
+    final list = _provincesById.values.where(provinceIsSelectable).toList();
+    list.sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
+    return list;
+  }
+
+  /// Active districts, optionally limited to one governorate.
+  List<ServiceDistrict> activeDistrictsForProvince(String? provinceId) {
+    if (!_synced) return const [];
+    final list = _rawDistricts.where((district) {
+      if (!districtIsSelectable(district)) return false;
+      if (provinceId == null || provinceId.isEmpty) return true;
+      return district.provinceId == provinceId;
+    }).toList();
+    list.sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
+    return list;
+  }
+
+  /// Active subdistricts, optionally limited to one district.
+  List<ServiceSubDistrict> activeSubsForDistrict(String? districtId) {
+    if (!_synced) return const [];
+    final list = _rawSubs.where((sub) {
+      if (!subIsSelectable(sub)) return false;
+      if (districtId == null || districtId.isEmpty) return true;
+      return sub.districtId == districtId;
+    }).toList();
+    list.sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
+    return list;
+  }
+
+  /// Active subdistricts under one governorate.
+  List<ServiceSubDistrict> activeSubsForProvince(String? provinceId) {
+    final subs = activeSubsForDistrict(null);
+    if (provinceId == null || provinceId.isEmpty) return subs;
+    return subs.where((sub) => sub.provinceId == provinceId).toList();
+  }
+
   List<ServiceDistrict> get _allDistrictsForAdmin => _rawDistricts;
 
   List<ServiceSubDistrict> get _allSubsForAdmin => _rawSubs;

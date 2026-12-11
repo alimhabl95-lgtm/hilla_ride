@@ -7,8 +7,10 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/services/google_places_service.dart';
+import 'package:hilla_ride/core/services/place_search_policy.dart';
+import 'package:hilla_ride/core/services/places_gateway.dart';
+import 'package:uuid/uuid.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
-import 'package:hilla_ride/core/services/native_google_places_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/street_address_formatter.dart';
 import 'package:hilla_ride/core/services/web_geocoding_stub.dart'
@@ -21,18 +23,23 @@ class GeocodingService {
     http.Client? client,
     LocalPlacesService? localPlacesService,
     GooglePlacesService? googlePlacesService,
-    NativeGooglePlacesService? nativeGooglePlacesService,
+    PlacesGateway? placesGateway,
+    Uuid? uuid,
   })  : _client = client ?? http.Client(),
         _localPlaces = localPlacesService ?? LocalPlacesService(),
         _googlePlaces = googlePlacesService ?? GooglePlacesService(),
-        _nativePlaces = nativeGooglePlacesService ?? NativeGooglePlacesService();
+        _places = placesGateway ?? PlacesGateway(),
+        _uuid = uuid ?? const Uuid();
 
   final http.Client _client;
   final LocalPlacesService _localPlaces;
   final GooglePlacesService _googlePlaces;
-  final NativeGooglePlacesService _nativePlaces;
+  final PlacesGateway _places;
+  final Uuid _uuid;
+  String? _sessionToken;
+  String _languageCode = 'ar';
+  final Set<String> _textSearchedQueries = {};
   final Distance _distance = const Distance();
-  bool _webGooglePlacesAvailable = false;
   static final RegExp _arabicScript = RegExp(r'[\u0600-\u06FF]');
   static final RegExp _coordinateLabel = RegExp(
     r'^-?\d+\.\d{4,6},\s*-?\d+\.\d{4,6}$',
@@ -53,6 +60,7 @@ class GeocodingService {
     String query, {
     required RegionSearchContext region,
     String acceptLanguage = 'en',
+    bool allowTextFallback = false,
   }) async {
     final trimmed = query.trim();
     final minLength = _arabicScript.hasMatch(trimmed) ? 1 : 2;
@@ -70,23 +78,37 @@ class GeocodingService {
       region,
       acceptLanguage: acceptLanguage,
     );
+    if (!PlaceSearchPolicy.shouldQueryGoogle(
+      trimmed,
+      languageCode,
+      localMiss: localResults.isEmpty,
+    )) {
+      return localResults;
+    }
 
     List<PlaceResult> googleResults = await _searchGooglePlaces(
       query: trimmed,
       center: center,
       radiusKm: radiusKm,
-      region: region,
       languageCode: languageCode,
       regionLabel: regionLabel,
+      allowTextFallback: allowTextFallback,
+      area: PlacesAreaRestriction.fromRegion(region),
     );
+    final pending = googleResults.where((place) => place.coordinatesPending);
+    final located =
+        googleResults.where((place) => !place.coordinatesPending).toList();
 
     // Prefer Google + local first; OSM supplements only if still thin.
     var merged = _mergeNearDistrict(
       region: region,
       center: center,
       radiusKm: radiusKm,
-      groups: [localResults, googleResults],
+      groups: [localResults, located],
     );
+    if (pending.isNotEmpty) {
+      merged = _dedupePlaces([...pending, ...merged]);
+    }
 
     if (merged.length < 8) {
       final onlineResults = await Future.wait([
@@ -133,68 +155,88 @@ class GeocodingService {
     return merged;
   }
 
+  /// Starts a new Autocomplete session. Call when the search screen opens.
+  void beginPlacesSession() {
+    _sessionToken = _uuid.v4();
+    _textSearchedQueries.clear();
+  }
+
+  String? get placesSessionToken => _sessionToken;
+
+  String get _activeSessionToken {
+    return _sessionToken ??= _uuid.v4();
+  }
+
+  Future<PlaceResult?> resolvePlaceSelection(PlaceResult place) async {
+    if (!place.coordinatesPending) return place;
+    final placeId = place.placeId;
+    final token = place.sessionToken ?? _activeSessionToken;
+    if (placeId == null || placeId.isEmpty) return null;
+    final resolved = await _places.details(
+      placeId: placeId,
+      sessionToken: token,
+      languageCode: _languageCode,
+      fallbackLabel: place.label,
+    );
+    if (resolved == null) return null;
+    _sessionToken = _uuid.v4();
+    return resolved;
+  }
+
   Future<List<PlaceResult>> _searchGooglePlaces({
     required String query,
     required LatLng center,
     required double radiusKm,
-    required RegionSearchContext region,
     required String languageCode,
     required String regionLabel,
+    required bool allowTextFallback,
+    required PlacesAreaRestriction area,
   }) async {
-    if (!MapsConfig.useGooglePlacesHttp) {
-      return const [];
+    _languageCode = languageCode;
+    final token = _activeSessionToken;
+    final predictions = await _places.autocomplete(
+      query: query,
+      sessionToken: token,
+      center: center,
+      radiusKm: radiusKm,
+      languageCode: languageCode,
+      area: area,
+    );
+    final key = query.trim().toLowerCase();
+    if (!PlaceSearchPolicy.shouldIssueTextSearch(
+      autocompleteCount: predictions.length,
+      autocompleteFailed: _places.lastCallFailed,
+      allowTextFallback: allowTextFallback,
+      query: query,
+      alreadyTried: _textSearchedQueries,
+    )) {
+      return predictions;
     }
-
-    // Places API (New) over HTTP — works on web, Android, and iOS.
-    if (kIsWeb) {
-      final webResults = await _googlePlaces.searchPlaces(
-        query: query,
-        center: center,
-        radiusKm: radiusKm,
-        languageCode: languageCode,
-        regionLabel: regionLabel,
-      );
-      if (webResults.isNotEmpty) {
-        _webGooglePlacesAvailable = true;
-      }
-      return webResults;
-    }
-
-    var googleResults = <PlaceResult>[];
-
-    if (!_nativePlaces.isApiDenied) {
-      final nativeResults = await _nativePlaces.searchPlaces(
-        query: query,
-        center: center,
-        radiusKm: radiusKm,
-        region: region,
-        regionLabel: regionLabel,
-      );
-      if (nativeResults.isNotEmpty) {
-        googleResults = nativeResults;
-      }
-    }
-
-    if (!_googlePlaces.isApiDenied) {
-      final httpResults = await _googlePlaces.searchPlaces(
-        query: query,
-        center: center,
-        radiusKm: radiusKm,
-        languageCode: languageCode,
-        regionLabel: regionLabel,
-      );
-      googleResults = _dedupePlaces([...googleResults, ...httpResults]);
-    }
-
-    return googleResults;
+    _textSearchedQueries.add(key);
+    if (_places.isBlocked) return const [];
+    final areaLabel = regionLabel.trim();
+    final textQuery = areaLabel.isEmpty
+        ? '$query Babil Iraq'
+        : '$query $areaLabel Babil Iraq';
+    return _places.textSearch(
+      query: textQuery,
+      center: center,
+      radiusKm: radiusKm,
+      languageCode: languageCode,
+      area: area,
+    );
   }
 
   List<PlaceResult> _dedupePlaces(List<PlaceResult> places) {
     final seen = <String>{};
     final merged = <PlaceResult>[];
     for (final place in places) {
-      final key =
-          '${place.latitude.toStringAsFixed(4)},${place.longitude.toStringAsFixed(4)}';
+      final id = place.placeId;
+      final key = id != null && id.isNotEmpty
+          ? 'id:$id'
+          : place.coordinatesPending
+              ? 'pending:${place.label}'
+              : '${place.latitude.toStringAsFixed(4)},${place.longitude.toStringAsFixed(4)}';
       if (seen.add(key)) {
         merged.add(place);
       }
@@ -202,67 +244,16 @@ class GeocodingService {
     return merged;
   }
 
-  Future<List<PlaceResult>> _nearbyGooglePlaces({
-    required LatLng center,
-    required double radiusKm,
-    required RegionSearchContext region,
-    required String languageCode,
-  }) async {
-    if (!MapsConfig.useGooglePlacesHttp) {
-      return const [];
-    }
-
-    if (kIsWeb) {
-      final webResults = await _googlePlaces.nearbyPlaces(
-        center: center,
-        radiusKm: radiusKm,
-        languageCode: languageCode,
-      );
-      if (webResults.isNotEmpty) {
-        _webGooglePlacesAvailable = true;
-      }
-      return webResults;
-    }
-
-    var googleNearby = <PlaceResult>[];
-
-    if (!_nativePlaces.isApiDenied) {
-      final nativeResults = await _nativePlaces.nearbyPlaces(
-        center: center,
-        radiusKm: radiusKm,
-        region: region,
-      );
-      if (nativeResults.isNotEmpty) {
-        googleNearby = nativeResults;
-      }
-    }
-
-    if (!_googlePlaces.isApiDenied) {
-      final httpResults = await _googlePlaces.nearbyPlaces(
-        center: center,
-        radiusKm: radiusKm,
-        languageCode: languageCode,
-      );
-      googleNearby = _dedupePlaces([...googleNearby, ...httpResults]);
-    }
-
-    return googleNearby;
-  }
-
-  bool get _hasGooglePlacesSource =>
-      _nativePlaces.isAvailable ||
-      _webGooglePlacesAvailable ||
-      (!kIsWeb && MapsConfig.useGooglePlacesHttp && !_googlePlaces.isApiDenied);
+  bool get _hasGooglePlacesSource => !_places.isBlocked;
 
   Future<List<PlaceResult>> listPlacesInRegion(
     RegionSearchContext region, {
     String acceptLanguage = 'en',
   }) async {
-    final languageCode = acceptLanguage.startsWith('ar') ? 'ar' : 'en';
     final center = region.searchCenter;
     final radiusKm = region.searchBiasRadiusKm;
 
-    final local = await _localPlaces.listAll(preferArabic: true);
+    final local = await _localPlaces.listAll(preferArabic: acceptLanguage.startsWith('ar'));
     final localInRegion = local.where((place) {
       final point = LatLng(place.latitude, place.longitude);
       if (region.hasSubDistrict) {
@@ -280,20 +271,13 @@ class GeocodingService {
       );
     }).toList();
 
-    final googleNearby = await _nearbyGooglePlaces(
-      center: center,
-      radiusKm: radiusKm,
-      region: region,
-      languageCode: languageCode,
-    );
-
     final osmNearby = await _overpassNearbyPois(center, radiusKm);
 
     return _mergeNearDistrict(
       region: region,
       center: center,
       radiusKm: radiusKm,
-      groups: [localInRegion, googleNearby, osmNearby],
+      groups: [localInRegion, osmNearby],
     );
   }
 
@@ -721,31 +705,49 @@ out center 40;
 
     for (final group in groups) {
       for (final place in group) {
+        if (place.coordinatesPending) {
+          final pendingKey = 'pending:${place.placeId ?? place.label}';
+          if (!seen.add(pendingKey)) continue;
+          scored.add((place: place, distance: 0, inScope: true));
+          continue;
+        }
         final point = LatLng(place.latitude, place.longitude);
         final distance = const Distance().as(
           LengthUnit.Kilometer,
           center,
           point,
         );
+        final googleLocated = place.placeId != null && place.placeId!.isNotEmpty;
+        if (googleLocated && region.hasSubDistrict) {
+          if (!BabilRegions.isWithinSubDistrict(
+            region.districtId,
+            region.subDistrictId!,
+            point,
+          )) {
+            continue;
+          }
+        }
         final inBox = BabilRegions.isInBabilServiceBox(point);
-        if (distance > radiusKm && !inBox) continue;
+        if (!googleLocated && distance > radiusKm && !inBox) continue;
 
         final key =
             '${place.latitude.toStringAsFixed(4)},${place.longitude.toStringAsFixed(4)}';
         if (!seen.add(key)) continue;
 
-        final inScope = region.hasSubDistrict
-            ? BabilRegions.isNearSubDistrictForSearch(
-                region.districtId,
-                region.subDistrictId!,
-                point,
-                extraBufferKm: 6,
-              )
-            : BabilRegions.isNearDistrictForSearch(
-                region.districtId,
-                point,
-                extraBufferKm: 20,
-              );
+        final inScope = googleLocated
+            ? true
+            : region.hasSubDistrict
+                ? BabilRegions.isNearSubDistrictForSearch(
+                    region.districtId,
+                    region.subDistrictId!,
+                    point,
+                    extraBufferKm: 6,
+                  )
+                : BabilRegions.isNearDistrictForSearch(
+                    region.districtId,
+                    point,
+                    extraBufferKm: 20,
+                  );
         // When a ناحية is selected, drop out-of-scope hits entirely.
         if (region.hasSubDistrict && !inScope) continue;
 
@@ -986,10 +988,7 @@ out center 40;
     return ServiceAreaCatalog.instance.isWithinAnyActiveArea(point);
   }
 
-  bool get isGooglePlacesBlocked =>
-      kIsWeb
-          ? !_webGooglePlacesAvailable && _googlePlaces.isApiDenied
-          : !_hasGooglePlacesSource;
+  bool get isGooglePlacesBlocked => _places.isBlocked;
 
   bool get isUsingGooglePlaces => _hasGooglePlacesSource;
 

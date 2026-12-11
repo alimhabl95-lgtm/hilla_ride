@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -35,10 +36,31 @@ Future<void> _useAndroidSystemPhotoPicker() async {
   }
 }
 
+const _placesDebugCheck = bool.fromEnvironment('PLACES_DEBUG_CHECK');
+
+Future<void> _activateAppCheck() async {
+  try {
+    await FirebaseAppCheck.instance.activate(
+      providerAndroid: kDebugMode || _placesDebugCheck
+          ? const AndroidDebugProvider()
+          : const AndroidPlayIntegrityProvider(),
+      providerApple: kDebugMode
+          ? const AppleDebugProvider()
+          : const AppleAppAttestProvider(),
+    );
+  } catch (error) {
+    debugPrint('App Check activation failed: $error');
+  }
+}
+
 Future<void> bootstrapApp(AppVariant variant) async {
   WidgetsFlutterBinding.ensureInitialized();
   AppConfig.variant = variant;
-  await _initAndroidMapsRenderer();
+  // The phone app draws Android maps with street tiles, not the native
+  // Google Maps renderer. Admin keeps the renderer for its boundary editor.
+  if (variant != AppVariant.mobile) {
+    await _initAndroidMapsRenderer();
+  }
   await _useAndroidSystemPhotoPicker();
 
   var firebaseReady = false;
@@ -51,12 +73,18 @@ Future<void> bootstrapApp(AppVariant variant) async {
     } else {
       await FirebaseConfig.ensureInitialized();
       firebaseReady = true;
+      if (!kIsWeb) {
+        await _activateAppCheck();
+      }
     }
   } catch (error, stackTrace) {
     // Native Android may already have created [DEFAULT]; treat that as ready.
     if (error.toString().contains('duplicate-app') &&
         Firebase.apps.isNotEmpty) {
       firebaseReady = true;
+      if (!kIsWeb) {
+        await _activateAppCheck();
+      }
     } else {
       firebaseError = error.toString();
       debugPrint('Firebase.initializeApp failed: $error\n$stackTrace');

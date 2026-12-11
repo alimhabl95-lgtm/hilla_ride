@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
+import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/input_parsers.dart';
@@ -30,7 +31,7 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
   @override
   void initState() {
     super.initState();
-    final districts = ServiceAreaCatalog.instance.districtsForAdminFilters;
+    final districts = ServiceAreaCatalog.instance.activeDistrictsForProvince(null);
     _selectedDistrictId =
         districts.isNotEmpty ? districts.first.id : BabilRegions.customerDistrict.id;
     _applyConfig(PricingConfig.defaults);
@@ -241,30 +242,29 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
       listenable: ServiceAreaCatalog.instance,
       builder: (context, _) {
         final catalog = ServiceAreaCatalog.instance;
-        final districts = catalog.districtsForAdminFilters;
+        final districts = catalog.activeDistrictsForProvince(null);
         final districtIds = districts.map((d) => d.id).toSet();
         final safeDistrictId = districtIds.contains(_selectedDistrictId)
             ? _selectedDistrictId
             : (districts.isNotEmpty ? districts.first.id : null);
         final districtSubs = safeDistrictId == null
-            ? const <BabilSubDistrict>[]
-            : catalog
-                .subsForDistrict(safeDistrictId)
-                .map(
-                  (s) => BabilSubDistrict(
-                    id: s.id,
-                    nameAr: s.nameAr,
-                    nameEn: s.nameEn,
-                    center: s.center,
-                    searchRadiusKm: s.searchRadiusKm,
-                  ),
-                )
-                .toList();
+            ? const <ServiceSubDistrict>[]
+            : catalog.activeSubsForDistrict(safeDistrictId);
         final subIds = districtSubs.map((s) => s.id).toSet();
         final safeSubId = _selectedSubDistrictId == null ||
                 subIds.contains(_selectedSubDistrictId)
             ? _selectedSubDistrictId
             : null;
+        if (safeDistrictId != null && safeDistrictId != _selectedDistrictId) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _onDistrictChanged(safeDistrictId);
+          });
+        } else if (_selectedSubDistrictId != null &&
+            !subIds.contains(_selectedSubDistrictId)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _onSubDistrictChanged(null);
+          });
+        }
 
         return ListView(
           padding: EdgeInsets.fromLTRB(
@@ -281,7 +281,14 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
             const SizedBox(height: 8),
             Text(l10n.pricingRulesHint),
             const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
+            if (safeDistrictId == null)
+              Text(
+                isArabic
+                    ? 'لا توجد مناطق نشطة. فعّل منطقة من مناطق الخدمة.'
+                    : 'No active areas. Activate one in Service Areas.',
+              )
+            else
+              DropdownButtonFormField<String>(
               value: safeDistrictId,
               decoration: InputDecoration(labelText: l10n.cityPricingLabel),
               items: districts
@@ -294,6 +301,7 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
                   .toList(),
               onChanged: _isSaving ? null : _onDistrictChanged,
             ),
+            if (safeDistrictId != null) ...[
             const SizedBox(height: 12),
             DropdownButtonFormField<String?>(
               value: safeSubId,
@@ -312,6 +320,7 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
               ],
               onChanged: _isSaving ? null : _onSubDistrictChanged,
             ),
+            ],
             if (_showLoadWarning) ...[
               const SizedBox(height: 12),
               MaterialBanner(

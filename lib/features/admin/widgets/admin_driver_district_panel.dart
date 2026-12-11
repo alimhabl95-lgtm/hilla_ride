@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -32,11 +32,11 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
 
   void _syncFromDriver() {
     final catalog = ServiceAreaCatalog.instance;
-    final districts = catalog.districtsForAdminFilters;
+    final districts = catalog.activeDistrictsForProvince(null);
     _districtId = widget.driver.assignedDistrictId.isNotEmpty
         ? widget.driver.assignedDistrictId
         : (districts.isNotEmpty ? districts.first.id : '');
-    final subs = catalog.subsForDistrict(_districtId);
+    final subs = catalog.activeSubsForDistrict(_districtId);
     if (widget.driver.assignedSubDistrictId.isNotEmpty) {
       _subDistrictId = widget.driver.assignedSubDistrictId;
     } else if (subs.isNotEmpty) {
@@ -56,6 +56,19 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
 
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    if (!widget.driver.hasDriverRecord) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'لا يوجد ملف سائق لحفظ منطقة العمل.'
+                : 'This account has no driver file, so the work area cannot be saved.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _isSaving = true);
     try {
       await context.read<AppState>().adminService.setDriverWorkDistrict(
@@ -75,8 +88,17 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
       );
     } catch (error) {
       if (!mounted) return;
+      final missing = error is StateError && error.message == 'driver_profile_missing';
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('$error')),
+        SnackBar(
+          content: Text(
+            missing
+                ? (isAr
+                    ? 'لا يوجد ملف سائق لتحديثه.'
+                    : 'No driver file exists to update.')
+                : '$error',
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -93,11 +115,13 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
       listenable: ServiceAreaCatalog.instance,
       builder: (context, _) {
         final catalog = ServiceAreaCatalog.instance;
-        final districts = catalog.districtsForAdminFilters;
+        final districts = catalog.activeDistrictsForProvince(null);
         final districtIds = districts.map((d) => d.id).toSet();
         final safeDistrictId =
             districtIds.contains(_districtId) ? _districtId : null;
-        final subs = catalog.subsForDistrict(safeDistrictId ?? _districtId);
+        final subs = safeDistrictId == null
+            ? const <ServiceSubDistrict>[]
+            : catalog.activeSubsForDistrict(safeDistrictId);
         final subIds = subs.map((s) => s.id).toSet();
         final safeSubId =
             subIds.contains(_subDistrictId) ? _subDistrictId : null;
@@ -129,53 +153,63 @@ class _AdminDriverDistrictPanelState extends State<AdminDriverDistrictPanel> {
                   ),
                 ],
                 const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String?>(
                   isExpanded: true,
                   value: safeDistrictId,
                   decoration: InputDecoration(
                     labelText: l10n.districtLabel,
                     isDense: true,
                   ),
-                  items: districts
-                      .map(
-                        (d) => DropdownMenuItem(
-                          value: d.id,
-                          child: Text(isArabic ? d.nameAr : d.nameEn),
+                  items: [
+                    if (safeDistrictId == null)
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          isArabic ? 'اختر قضاءً نشطاً' : 'Choose an active district',
                         ),
-                      )
-                      .toList(),
+                      ),
+                    for (final d in districts)
+                      DropdownMenuItem<String?>(
+                        value: d.id,
+                        child: Text(isArabic ? d.nameAr : d.nameEn),
+                      ),
+                  ],
                   onChanged: _isSaving
                       ? null
                       : (value) {
                           if (value == null) return;
-                          final nextSubs = catalog.subsForDistrict(value);
+                          final nextSubs = catalog.activeSubsForDistrict(value);
                           setState(() {
                             _districtId = value;
-                            _subDistrictId = nextSubs.isNotEmpty
-                                ? nextSubs.first.id
-                                : BabilRegions.districtById(value)
-                                    .subDistricts
-                                    .first
-                                    .id;
+                            _subDistrictId =
+                                nextSubs.isNotEmpty ? nextSubs.first.id : '';
                           });
                         },
                 ),
                 const SizedBox(height: 8),
-                DropdownButtonFormField<String>(
+                DropdownButtonFormField<String?>(
                   isExpanded: true,
                   value: safeSubId,
                   decoration: InputDecoration(
                     labelText: l10n.subDistrictLabel,
                     isDense: true,
                   ),
-                  items: subs
-                      .map(
-                        (s) => DropdownMenuItem(
-                          value: s.id,
-                          child: Text(isArabic ? s.nameAr : s.nameEn),
+                  items: [
+                    if (safeSubId == null)
+                      DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text(
+                          isArabic
+                              ? 'اختر ناحية نشطة'
+                              : 'Choose an active subdistrict',
                         ),
-                      )
-                      .toList(),
+                      ),
+                    for (final s in subs)
+                      DropdownMenuItem<String?>(
+                        value: s.id,
+                        child: Text(isArabic ? s.nameAr : s.nameEn),
+                      ),
+                  ],
                   onChanged: _isSaving
                       ? null
                       : (value) {

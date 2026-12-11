@@ -295,20 +295,24 @@ class WalletService {
     });
   }
 
-  Future<void> adjustWallet({
+  Future<Map<String, dynamic>> adjustWallet({
     required String driverId,
     required int amountIqd,
     required String note,
     bool promotional = false,
     String idempotencyKey = '',
   }) async {
-    await _functions.httpsCallable('adjustDriverWallet').call({
+    final key = idempotencyKey.trim().isNotEmpty
+        ? idempotencyKey.trim()
+        : const Uuid().v4();
+    final result = await _functions.httpsCallable('adjustDriverWallet').call({
       'driverId': driverId,
       'amountIqd': amountIqd,
       'note': note.trim(),
+      'idempotencyKey': key,
       if (promotional) 'promotional': true,
-      if (idempotencyKey.trim().isNotEmpty) 'idempotencyKey': idempotencyKey.trim(),
     });
+    return Map<String, dynamic>.from(result.data as Map? ?? const {});
   }
 
   Future<void> saveConfig(WalletConfig config) async {

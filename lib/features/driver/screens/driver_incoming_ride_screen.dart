@@ -303,14 +303,18 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
                                       icon: Icons.trip_origin,
                                       color: AppBrandAssets.brandSuccess,
                                       title: l10n.pickup,
-                                      label: ride.pickupLabel,
+                                      label: ride.localizedPickup(
+                                        isAr: l10n.localeName.startsWith('ar'),
+                                      ),
                                     ),
                                     const SizedBox(height: AppSpacing.sm),
                                     _Line(
                                       icon: Icons.flag_rounded,
                                       color: AppBrandAssets.brandDanger,
                                       title: l10n.destination,
-                                      label: ride.destinationLabel,
+                                      label: ride.localizedDestination(
+                                        isAr: l10n.localeName.startsWith('ar'),
+                                      ),
                                     ),
                                     const SizedBox(height: AppSpacing.lg),
                                     Row(

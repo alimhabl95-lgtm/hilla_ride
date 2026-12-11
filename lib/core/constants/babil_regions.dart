@@ -65,9 +65,13 @@ class BabilRegions {
     return list.first;
   }
 
-  /// Live Firestore catalog when available; otherwise hardcoded seed.
-  static List<BabilDistrict> get districts =>
-      ServiceAreaCatalog.instance.districtsAsBabil;
+  /// Live Firestore catalog after the first snapshot. Until that snapshot
+  /// arrives, the built-in seed keeps search and booking usable. An empty
+  /// catalog after sync stays empty, so a deactivated area turns off.
+  static List<BabilDistrict> get districts {
+    if (!ServiceAreaCatalog.instance.hasSynced) return seedDistricts;
+    return ServiceAreaCatalog.instance.districtsAsBabil;
+  }
 
   /// Admin dropdowns: all configured cities, with seed fallback (never empty).
   static List<BabilDistrict> get districtsForFilters =>

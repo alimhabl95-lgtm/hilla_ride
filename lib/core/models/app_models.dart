@@ -30,11 +30,90 @@ extension DriverApprovalStatusX on DriverApprovalStatus {
   String get value => name;
 
   static DriverApprovalStatus fromString(String? value) {
+    final normalized = value?.trim().toLowerCase();
     return DriverApprovalStatus.values.firstWhere(
-      (status) => status.name == value,
+      (status) => status.name == normalized,
       orElse: () => DriverApprovalStatus.pending,
     );
   }
+}
+
+String _driverText(dynamic value) {
+  if (value == null) return '';
+  return value.toString().trim();
+}
+
+String _personName(Map<String, dynamic> data) {
+  for (final key in ['name', 'fullName', 'displayName', 'driverName']) {
+    final text = _driverText(data[key]);
+    if (text.isNotEmpty) return text;
+  }
+  return '';
+}
+
+String _personPhone(Map<String, dynamic> data) {
+  for (final key in ['phone', 'phoneNumber', 'mobile']) {
+    final text = _driverText(data[key]);
+    if (text.isNotEmpty) return text;
+  }
+  return '';
+}
+
+bool _driverFlag(dynamic value, {bool fallback = false}) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    switch (value.trim().toLowerCase()) {
+      case 'true':
+      case '1':
+      case 'yes':
+        return true;
+      case 'false':
+      case '0':
+      case 'no':
+        return false;
+    }
+  }
+  return fallback;
+}
+
+int _driverInt(dynamic value) {
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim()) ?? 0;
+  return 0;
+}
+
+double _driverDouble(dynamic value, {double fallback = 0}) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim()) ?? fallback;
+  return fallback;
+}
+
+double? _driverDoubleOrNull(dynamic value) {
+  if (value == null || value == '') return null;
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value.trim());
+  return null;
+}
+
+DateTime? _driverDate(dynamic value) {
+  if (value == null) return null;
+  if (value is DateTime) return value;
+  try {
+    final converted = (value as dynamic).toDate();
+    if (converted is DateTime) return converted;
+  } catch (_) {}
+  if (value is num) {
+    final raw = value.toInt();
+    if (raw > 1000000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(raw);
+    }
+    if (raw > 1000000000) {
+      return DateTime.fromMillisecondsSinceEpoch(raw * 1000);
+    }
+  }
+  if (value is String) return DateTime.tryParse(value.trim());
+  return null;
 }
 
 enum RideStatus {
@@ -273,6 +352,8 @@ class DriverProfile {
     this.walletStatus = 'active',
     this.assignedDistrictId = '',
     this.assignedSubDistrictId = '',
+    this.registeredDistrictId = '',
+    this.registeredSubDistrictId = '',
     this.statsOffersReceived = 0,
     this.statsOffersAccepted = 0,
     this.statsOffersRejected = 0,
@@ -284,6 +365,7 @@ class DriverProfile {
     this.walletWithdrawalReservedIqd = 0,
     this.homeRewardTitle = '',
     this.homeRewardBody = '',
+    this.hasDriverRecord = true,
   });
 
   final String uid;
@@ -330,6 +412,8 @@ class DriverProfile {
   final String geohash;
   final String assignedDistrictId;
   final String assignedSubDistrictId;
+  final String registeredDistrictId;
+  final String registeredSubDistrictId;
   final int statsOffersReceived;
   final int statsOffersAccepted;
   final int statsOffersRejected;
@@ -342,7 +426,40 @@ class DriverProfile {
   final String homeRewardTitle;
   final String homeRewardBody;
 
+  /// False when the account role is driver but `drivers/{uid}` was never saved.
+  final bool hasDriverRecord;
+
   bool get isApproved => approvalStatus == DriverApprovalStatus.approved;
+
+  /// Fields the admin lists display. Location ticks are left out so a moving
+  /// driver does not rebuild the dashboard.
+  String adminListSignature() {
+    return [
+      uid,
+      name,
+      phone,
+      approvalStatus.name,
+      isOnline,
+      isBlocked,
+      isRemoved,
+      hasDriverRecord,
+      assignedDistrictId,
+      assignedSubDistrictId,
+      completedRidesCount,
+      cancelledRidesCount,
+      walletBalanceIqd,
+      walletStatus,
+      vehiclePlate,
+      vehicleColor,
+      profilePhotoUrl,
+      isFakeDriver,
+      hasActiveRide,
+      operationalStatus,
+      monthlyRideCount,
+      rating.toStringAsFixed(1),
+      ratingCount,
+    ].join('|');
+  }
   bool get canDrive => isApproved && !isBlocked && !isRemoved;
   bool get hasAssignedWorkArea =>
       assignedDistrictId.trim().isNotEmpty &&
@@ -366,90 +483,99 @@ class DriverProfile {
   int get owedPlatformCommissionIqd => outstandingPlatformCommissionIqd;
 
   factory DriverProfile.fromMap(String uid, Map<String, dynamic> data) {
+    final online = _driverFlag(data['isOnline']);
+    final busy = _driverFlag(data['hasActiveRide']);
+    final balance = _driverInt(data['walletBalanceIqd']);
     return DriverProfile(
       uid: uid,
-      phone: data['phone'] as String? ?? '',
-      name: data['name'] as String? ?? '',
-      vehicleType: data['vehicleType'] as String? ?? '',
-      vehiclePlate: data['vehiclePlate'] as String? ?? '',
-      vehicleColor: data['vehicleColor'] as String? ?? '',
-      vehicleColorNote: data['vehicleColorNote'] as String? ?? '',
-      vehiclePhotoUrl: data['vehiclePhotoUrl'] as String? ?? '',
-      licenseNumber: data['licenseNumber'] as String? ?? '',
+      phone: _personPhone(data),
+      name: _personName(data),
+      vehicleType: _driverText(data['vehicleType']),
+      vehiclePlate: _driverText(data['vehiclePlate']),
+      vehicleColor: _driverText(data['vehicleColor']),
+      vehicleColorNote: _driverText(data['vehicleColorNote']),
+      vehiclePhotoUrl: _driverText(data['vehiclePhotoUrl']),
+      licenseNumber: _driverText(data['licenseNumber']),
       approvalStatus: DriverApprovalStatusX.fromString(
-        data['approvalStatus'] as String?,
+        _driverText(data['approvalStatus']),
       ),
-      isOnline: data['isOnline'] as bool? ?? false,
-      rating: (data['rating'] as num?)?.toDouble() ?? 5.0,
-      ratingCount: (data['ratingCount'] as num?)?.toInt() ?? 0,
-      latitude: (data['latitude'] as num?)?.toDouble(),
-      longitude: (data['longitude'] as num?)?.toDouble(),
-      locationUpdatedAt:
-          (data['locationUpdatedAt'] as dynamic)?.toDate() as DateTime?,
-      completedRidesCount: (data['completedRidesCount'] as num?)?.toInt() ?? 0,
-      totalFareCollectedIqd:
-          (data['totalFareCollectedIqd'] as num?)?.toInt() ?? 0,
-      totalPlatformCommissionIqd:
-          (data['totalPlatformCommissionIqd'] as num?)?.toInt() ?? 0,
-      outstandingPlatformCommissionIqd: data
-              .containsKey('outstandingPlatformCommissionIqd')
-          ? (data['outstandingPlatformCommissionIqd'] as num?)?.toInt() ?? 0
-          : (data['totalPlatformCommissionIqd'] as num?)?.toInt() ?? 0,
-      totalDriverEarningsIqd:
-          (data['totalDriverEarningsIqd'] as num?)?.toInt() ?? 0,
+      isOnline: online,
+      rating: _driverDouble(data['rating'], fallback: 5),
+      ratingCount: _driverInt(data['ratingCount']),
+      latitude: _driverDoubleOrNull(data['latitude']),
+      longitude: _driverDoubleOrNull(data['longitude']),
+      locationUpdatedAt: _driverDate(data['locationUpdatedAt']),
+      completedRidesCount: _driverInt(data['completedRidesCount']),
+      totalFareCollectedIqd: _driverInt(data['totalFareCollectedIqd']),
+      totalPlatformCommissionIqd: _driverInt(data['totalPlatformCommissionIqd']),
+      outstandingPlatformCommissionIqd:
+          data.containsKey('outstandingPlatformCommissionIqd')
+              ? _driverInt(data['outstandingPlatformCommissionIqd'])
+              : _driverInt(data['totalPlatformCommissionIqd']),
+      totalDriverEarningsIqd: _driverInt(data['totalDriverEarningsIqd']),
       outstandingDriverEarningsIqd:
           data.containsKey('outstandingDriverEarningsIqd')
-              ? (data['outstandingDriverEarningsIqd'] as num?)?.toInt() ?? 0
-              : (data['totalDriverEarningsIqd'] as num?)?.toInt() ?? 0,
-      pendingBonusIqd: (data['pendingBonusIqd'] as num?)?.toInt() ?? 0,
-      totalBonusGrantedIqd:
-          (data['totalBonusGrantedIqd'] as num?)?.toInt() ?? 0,
-      lastProfitReceivedAt:
-          (data['lastProfitReceivedAt'] as dynamic)?.toDate() as DateTime?,
-      idPhotoUrl: data['idPhotoUrl'] as String? ?? '',
-      profilePhotoUrl: data['profilePhotoUrl'] as String? ?? '',
-      termsAcceptedAt:
-          (data['termsAcceptedAt'] as dynamic)?.toDate() as DateTime?,
-      createdAt: (data['createdAt'] as dynamic)?.toDate() as DateTime?,
-      isBlocked: data['isBlocked'] as bool? ?? false,
-      cancelledRidesCount: (data['cancelledRidesCount'] as num?)?.toInt() ?? 0,
-      isRemoved: data['isRemoved'] as bool? ?? false,
-      monthlyRideCount: (data['monthlyRideCount'] as num?)?.toInt() ?? 0,
-      monthlyMonthKey: data['monthlyMonthKey'] as String? ?? '',
-      isFakeDriver: data['isFakeDriver'] as bool? ?? false,
-      autoAcceptRides: data['autoAcceptRides'] as bool? ?? false,
-      hasActiveRide: data['hasActiveRide'] as bool? ?? false,
-      geohash: data['geohash'] as String? ?? '',
-      heading: (data['heading'] as num?)?.toDouble() ?? 0,
-      operationalStatus: data['operationalStatus'] as String? ??
-          ((data['isOnline'] as bool? ?? false)
-              ? ((data['hasActiveRide'] as bool? ?? false)
-                  ? 'rideAccepted'
-                  : 'available')
-              : 'offline'),
-      walletBalanceIqd: (data['walletBalanceIqd'] as num?)?.toInt() ?? 0,
-      walletStatus: data['walletStatus'] as String? ??
-          (((data['walletBalanceIqd'] as num?)?.toInt() ?? 0) > 0
-              ? 'active'
-              : 'blocked'),
-      assignedDistrictId: data['assignedDistrictId'] as String? ?? '',
-      assignedSubDistrictId: data['assignedSubDistrictId'] as String? ?? '',
-      statsOffersReceived:
-          (data['statsOffersReceived'] as num?)?.toInt() ?? 0,
-      statsOffersAccepted: (data['statsOffersAccepted'] as num?)?.toInt() ?? 0,
-      statsOffersRejected: (data['statsOffersRejected'] as num?)?.toInt() ?? 0,
-      onlineSecondsTotal: (data['onlineSecondsTotal'] as num?)?.toInt() ?? 0,
-      totalRewardsEarnedIqd:
-          (data['totalRewardsEarnedIqd'] as num?)?.toInt() ?? 0,
-      warningCount: (data['warningCount'] as num?)?.toInt() ?? 0,
-      lastWarningAt:
-          (data['lastWarningAt'] as dynamic)?.toDate() as DateTime?,
-      walletWelcomeLockedIqd:
-          (data['walletWelcomeLockedIqd'] as num?)?.toInt() ?? 0,
+              ? _driverInt(data['outstandingDriverEarningsIqd'])
+              : _driverInt(data['totalDriverEarningsIqd']),
+      pendingBonusIqd: _driverInt(data['pendingBonusIqd']),
+      totalBonusGrantedIqd: _driverInt(data['totalBonusGrantedIqd']),
+      lastProfitReceivedAt: _driverDate(data['lastProfitReceivedAt']),
+      idPhotoUrl: _driverText(data['idPhotoUrl']),
+      profilePhotoUrl: _driverText(data['profilePhotoUrl']),
+      termsAcceptedAt: _driverDate(data['termsAcceptedAt']),
+      createdAt: _driverDate(data['createdAt']),
+      isBlocked: _driverFlag(data['isBlocked']),
+      cancelledRidesCount: _driverInt(data['cancelledRidesCount']),
+      isRemoved: _driverFlag(data['isRemoved']),
+      monthlyRideCount: _driverInt(data['monthlyRideCount']),
+      monthlyMonthKey: _driverText(data['monthlyMonthKey']),
+      isFakeDriver: _driverFlag(data['isFakeDriver']),
+      autoAcceptRides: _driverFlag(data['autoAcceptRides']),
+      hasActiveRide: busy,
+      geohash: _driverText(data['geohash']),
+      heading: _driverDouble(data['heading']),
+      operationalStatus: _driverText(data['operationalStatus']).isNotEmpty
+          ? _driverText(data['operationalStatus'])
+          : (online ? (busy ? 'rideAccepted' : 'available') : 'offline'),
+      walletBalanceIqd: balance,
+      walletStatus: _driverText(data['walletStatus']).isNotEmpty
+          ? _driverText(data['walletStatus'])
+          : (balance > 0 ? 'active' : 'blocked'),
+      assignedDistrictId: _driverText(data['assignedDistrictId']),
+      assignedSubDistrictId: _driverText(data['assignedSubDistrictId']),
+      registeredDistrictId: _driverText(data['registeredDistrictId']),
+      registeredSubDistrictId: _driverText(data['registeredSubDistrictId']),
+      statsOffersReceived: _driverInt(data['statsOffersReceived']),
+      statsOffersAccepted: _driverInt(data['statsOffersAccepted']),
+      statsOffersRejected: _driverInt(data['statsOffersRejected']),
+      onlineSecondsTotal: _driverInt(data['onlineSecondsTotal']),
+      totalRewardsEarnedIqd: _driverInt(data['totalRewardsEarnedIqd']),
+      warningCount: _driverInt(data['warningCount']),
+      lastWarningAt: _driverDate(data['lastWarningAt']),
+      walletWelcomeLockedIqd: _driverInt(data['walletWelcomeLockedIqd']),
       walletWithdrawalReservedIqd:
-          (data['walletWithdrawalReservedIqd'] as num?)?.toInt() ?? 0,
+          _driverInt(data['walletWithdrawalReservedIqd']),
       homeRewardTitle: AppUser._homeRewardField(data, 'title'),
       homeRewardBody: AppUser._homeRewardField(data, 'body'),
+      hasDriverRecord: true,
+    );
+  }
+
+  /// Account that chose the driver role before a `drivers/{uid}` file existed.
+  factory DriverProfile.fromUserAccount(String uid, Map<String, dynamic> data) {
+    return DriverProfile(
+      uid: uid,
+      phone: _personPhone(data),
+      name: _personName(data),
+      vehicleType: '',
+      vehiclePlate: '',
+      licenseNumber: '',
+      approvalStatus: DriverApprovalStatus.pending,
+      isOnline: false,
+      profilePhotoUrl: _driverText(data['profilePhotoUrl']),
+      createdAt: _driverDate(data['createdAt']),
+      isRemoved: _driverFlag(data['isRemoved']),
+      hasDriverRecord: false,
     );
   }
 
@@ -476,6 +602,10 @@ class DriverProfile {
       if (assignedDistrictId.isNotEmpty) 'assignedDistrictId': assignedDistrictId,
       if (assignedSubDistrictId.isNotEmpty)
         'assignedSubDistrictId': assignedSubDistrictId,
+      if (registeredDistrictId.isNotEmpty)
+        'registeredDistrictId': registeredDistrictId,
+      if (registeredSubDistrictId.isNotEmpty)
+        'registeredSubDistrictId': registeredSubDistrictId,
       if (locationUpdatedAt != null) 'locationUpdatedAt': locationUpdatedAt,
       'completedRidesCount': completedRidesCount,
       'totalFareCollectedIqd': totalFareCollectedIqd,
@@ -579,6 +709,10 @@ class Ride {
     this.loyaltyCompensationIqd = 0,
     this.offeredDriverIds = const [],
     this.rideNumber = '',
+    this.cancelledBy = '',
+    this.cancelledAt,
+    this.pickupLabelAr = '',
+    this.destinationLabelAr = '',
   });
 
   final String id;
@@ -587,6 +721,8 @@ class Ride {
   final List<String> offeredDriverIds;
   final String pickupLabel;
   final String destinationLabel;
+  final String pickupLabelAr;
+  final String destinationLabelAr;
   final double pickupLat;
   final double pickupLng;
   final double destinationLat;
@@ -612,8 +748,40 @@ class Ride {
   final bool loyaltyFreeRide;
   final int loyaltyCompensationIqd;
   final String rideNumber;
+  final String cancelledBy;
+  final DateTime? cancelledAt;
 
   bool get isCashPaymentComplete => cashCollectedByDriver;
+
+  String localizedPickup({required bool isAr}) =>
+      isAr && pickupLabelAr.trim().isNotEmpty ? pickupLabelAr : pickupLabel;
+
+  String localizedDestination({required bool isAr}) =>
+      isAr && destinationLabelAr.trim().isNotEmpty
+          ? destinationLabelAr
+          : destinationLabel;
+
+  bool get cancelledByDriver =>
+      cancelledBy.trim().toLowerCase() == 'driver';
+
+  bool get cancelledByCustomer =>
+      cancelledBy.trim().toLowerCase() == 'customer';
+
+  String cancellationLabel({required bool isAr}) {
+    if (cancelledByDriver) {
+      return isAr ? 'ألغاها السائق' : 'Cancelled by driver';
+    }
+    if (cancelledByCustomer) {
+      return isAr ? 'ألغاها الزبون' : 'Cancelled by customer';
+    }
+    if (cancelledBy.trim().toLowerCase() == 'system') {
+      return isAr ? 'ألغاها النظام' : 'Cancelled by system';
+    }
+    if (cancelledBy.trim().isNotEmpty) {
+      return isAr ? 'ألغاها: $cancelledBy' : 'Cancelled by $cancelledBy';
+    }
+    return isAr ? 'ملغاة' : 'Cancelled';
+  }
 
   bool get isLoyaltyFreeRide =>
       loyaltyFreeRide || promoCode.toUpperCase() == 'LOYALTY';
@@ -643,6 +811,8 @@ class Ride {
       driverId: asNullableText(data['driverId']),
       pickupLabel: asText(data['pickupLabel']),
       destinationLabel: asText(data['destinationLabel']),
+      pickupLabelAr: asText(data['pickupLabelAr']),
+      destinationLabelAr: asText(data['destinationLabelAr']),
       pickupLat: (data['pickupLat'] as num?)?.toDouble() ?? 0,
       pickupLng: (data['pickupLng'] as num?)?.toDouble() ?? 0,
       destinationLat: (data['destinationLat'] as num?)?.toDouble() ?? 0,
@@ -678,6 +848,8 @@ class Ride {
           const [],
       // Server stores rideNumber as int; older docs may use String.
       rideNumber: asText(data['rideNumber']),
+      cancelledBy: asText(data['cancelledBy']),
+      cancelledAt: (data['cancelledAt'] as dynamic)?.toDate() as DateTime?,
     );
   }
 
@@ -714,6 +886,8 @@ class Ride {
       if (loyaltyCompensationIqd > 0)
         'loyaltyCompensationIqd': loyaltyCompensationIqd,
       if (rideNumber.isNotEmpty) 'rideNumber': rideNumber,
+      if (cancelledBy.isNotEmpty) 'cancelledBy': cancelledBy,
+      if (cancelledAt != null) 'cancelledAt': cancelledAt,
     };
   }
 }
@@ -732,11 +906,22 @@ class PlaceResult {
     required this.label,
     required this.latitude,
     required this.longitude,
+    this.placeId,
+    this.sessionToken,
+    this.coordinatesPending = false,
   });
 
   final String label;
   final double latitude;
   final double longitude;
+
+  /// Present for an Autocomplete suggestion. Stored only until the customer
+  /// selects it. Place IDs may be kept; other Places content is not cached.
+  final String? placeId;
+  final String? sessionToken;
+
+  /// True until Place Details has returned a coordinate for [placeId].
+  final bool coordinatesPending;
 }
 
 class SavedPlace {

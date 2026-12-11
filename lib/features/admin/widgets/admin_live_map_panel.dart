@@ -70,7 +70,7 @@ class _AdminLiveMapPanelState extends State<AdminLiveMapPanel> {
       stream: businessService.watchBusinesses(limit: 300),
       builder: (context, businessesSnap) {
         return StreamBuilder<List<DriverProfile>>(
-          stream: adminService.watchAllDrivers(),
+          stream: adminService.watchAllDrivers(liveLocation: true),
           builder: (context, driversSnap) {
             return StreamBuilder<List<Ride>>(
               stream: adminService.watchActiveRides(),
@@ -88,11 +88,16 @@ class _AdminLiveMapPanelState extends State<AdminLiveMapPanel> {
                       subDistrictId: r.subDistrictId,
                     );
 
-                bool driverMatchesGeo(DriverProfile d) => _filters.matchesGeo(
-                      provinceId:
+                bool driverMatchesGeo(DriverProfile d) =>
+                    _filters.matchesDriverWorkArea(
+                      assignedDistrictId: d.assignedDistrictId,
+                      assignedSubDistrictId: d.assignedSubDistrictId,
+                      registeredDistrictId: d.registeredDistrictId,
+                      registeredSubDistrictId: d.registeredSubDistrictId,
+                      activeProvinceId:
                           catalog.provinceIdForDistrict(d.assignedDistrictId),
-                      districtId: d.assignedDistrictId,
-                      subDistrictId: d.assignedSubDistrictId,
+                      registeredProvinceId: catalog
+                          .provinceIdForDistrict(d.registeredDistrictId),
                     );
 
                 bool businessMatchesGeo(BusinessPartner b) =>
@@ -310,6 +315,7 @@ class _AdminLiveMapPanelState extends State<AdminLiveMapPanel> {
                         AdminFilterField.province,
                         AdminFilterField.district,
                         AdminFilterField.subDistrict,
+                        AdminFilterField.driverAreaScope,
                       ],
                     ),
                     Expanded(child: content),
@@ -388,7 +394,7 @@ class _AdminLiveMapPanelState extends State<AdminLiveMapPanel> {
     required LatLng center,
   }) {
     final fitKey =
-        '${markers.length}|${center.latitude.toStringAsFixed(4)}|${center.longitude.toStringAsFixed(4)}|$_showAvailable|$_showBusy';
+        '${markers.length}|$_showAvailable|$_showBusy|$_showRestaurants|$_showSupermarkets|$_showPharmacies';
     if (_lastFitKey == fitKey) return;
     _lastFitKey = fitKey;
     WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -5,6 +5,7 @@ import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -49,6 +50,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
   int _searchGeneration = 0;
   String _activeFilter = '';
   bool _placesBlocked = false;
+  bool _resolvingSelection = false;
   List<SavedPlace> _savedPlaces = const [];
   StreamSubscription<List<SavedPlace>>? _savedSub;
   String? _uid;
@@ -76,6 +78,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
     _focusNode = FocusNode();
     _controller.addListener(_onTextChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      context.read<AppState>().geocodingService.beginPlacesSession();
       _subscribeSavedPlaces();
       _loadPlaces();
       if (mounted) {
@@ -95,12 +98,30 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
     });
   }
 
+  Future<PlaceResult?> _resolved(PlaceResult place) {
+    return context.read<AppState>().geocodingService.resolvePlaceSelection(place);
+  }
+
+  Future<void> _selectPlace(PlaceResult place) async {
+    if (_resolvingSelection) return;
+    setState(() => _resolvingSelection = true);
+    try {
+      final resolved = await _resolved(place);
+      if (!mounted || resolved == null) return;
+      Navigator.of(context).pop(resolved);
+    } finally {
+      if (mounted) setState(() => _resolvingSelection = false);
+    }
+  }
+
   Future<void> _toggleSave(PlaceResult place) async {
     final uid = _uid;
     if (uid == null) return;
     final l10n = AppLocalizations.of(context)!;
+    final resolved = await _resolved(place);
+    if (!mounted || resolved == null) return;
     final savedPlaces = context.read<AppState>().savedPlacesService;
-    final existing = _matchSaved(place);
+    final existing = _matchSaved(resolved);
 
     try {
       if (existing != null) {
@@ -112,9 +133,9 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
       } else {
         await savedPlaces.addSavedPlace(
           uid: uid,
-          label: place.label,
-          latitude: place.latitude,
-          longitude: place.longitude,
+          label: resolved.label,
+          latitude: resolved.latitude,
+          longitude: resolved.longitude,
         );
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
@@ -185,13 +206,16 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
 
   void _scheduleFilter(String value) {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 250), () {
+    _debounce = Timer(PlaceSearchPolicy.debounce, () {
       if (!mounted) return;
       _applyFilter(value);
     });
   }
 
-  Future<void> _applyFilter(String value) async {
+  Future<void> _applyFilter(
+    String value, {
+    bool allowTextFallback = false,
+  }) async {
     final generation = ++_searchGeneration;
     setState(() {
       _isSearching = true;
@@ -214,6 +238,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
           trimmed,
           region: widget.region,
           acceptLanguage: l10n.localeName,
+          allowTextFallback: allowTextFallback,
         );
       }
 
@@ -314,7 +339,8 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
                     vertical: 14,
                   ),
                 ),
-                onSubmitted: _applyFilter,
+                onSubmitted: (value) =>
+                    _applyFilter(value, allowTextFallback: true),
               ),
             ),
           ),
@@ -494,7 +520,7 @@ class _PlaceSearchScreenState extends State<PlaceSearchScreen> {
                                       : AppBrandAssets.brandTealDark,
                                 ),
                               ),
-                        onTap: () => Navigator.of(context).pop(place),
+                        onTap: () => _selectPlace(place),
                       );
                     },
                   ),

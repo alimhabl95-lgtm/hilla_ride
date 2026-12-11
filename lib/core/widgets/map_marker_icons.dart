@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -23,7 +24,14 @@ class MapMarkerIcons {
   static const double driverMarkerLogicalWidth = 42;
 
   static Future<void> ensureLoaded() async {
-    driver ??= await _buildDriverMarker();
+    if (driver != null) return;
+    // Android draws the tuk-tuk with the street-map icon, not this bitmap.
+    // Skipping the 1024 px decode avoids a 4 MiB RGBA spike on the phone.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      driver = BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
+      return;
+    }
+    driver = await _buildDriverMarker();
   }
 
   static Future<BitmapDescriptor> tripMarker({

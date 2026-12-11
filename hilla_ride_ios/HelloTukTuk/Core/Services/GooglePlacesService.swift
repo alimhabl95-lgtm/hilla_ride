@@ -1,14 +1,18 @@
 import CoreLocation
+import FirebaseFunctions
 import Foundation
-import os.log
 
 struct PlacesSearchResult: Identifiable, Equatable {
     let label: String
     let latitude: Double
     let longitude: Double
+    var placeId: String? = nil
+    var sessionToken: String? = nil
+    var coordinatesPending: Bool = false
 
     var id: String {
-        "\(latitude),\(longitude)|\(label)"
+        if let placeId, !placeId.isEmpty { return placeId }
+        return "\(latitude),\(longitude)|\(label)"
     }
 
     var coordinate: CLLocationCoordinate2D {
@@ -40,16 +44,20 @@ enum PlacesSearchError: Equatable {
     }
 }
 
-/// Google Places API (New) text search over HTTP — aligned with Flutter `GooglePlacesService`.
+/// Autocomplete through the signed-in Places proxy. Place Details runs only
+/// after the customer selects a suggestion. Text Search runs once when
+/// Autocomplete returns nothing.
 final class GooglePlacesService {
-    private let session: URLSession
-    private let log = Logger(subsystem: "com.hillaride.hillaRide", category: "GooglePlaces")
+    private let functions = Functions.functions(region: "us-central1")
 
     private(set) var lastError: PlacesSearchError?
     private(set) var apiDenied = false
+    private var sessionToken = UUID().uuidString
+    private var textSearchedQueries = Set<String>()
 
-    init(session: URLSession = .shared) {
-        self.session = session
+    func beginSession() {
+        sessionToken = UUID().uuidString
+        textSearchedQueries.removeAll()
     }
 
     func searchPlaces(
@@ -57,193 +65,236 @@ final class GooglePlacesService {
         center: CLLocationCoordinate2D,
         radiusKm: Double,
         languageCode: String,
-        regionLabel: String? = nil
+        regionLabel: String? = nil,
+        allowTextFallback: Bool = false,
+        south: Double,
+        west: Double,
+        north: Double,
+        east: Double,
+        useCircle: Bool
     ) async -> [PlacesSearchResult] {
         lastError = nil
-        // Do not permanently latch apiDenied — transient 403s / misconfig
-        // must not kill search for the rest of the session.
-        apiDenied = false
-
-        guard MapsConfig.useGooglePlacesHTTP else {
-            lastError = .disabled
+        if apiDenied {
+            lastError = .apiDenied
             return []
         }
-
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedQuery.isEmpty else {
             lastError = .emptyQuery
             return []
         }
-
-        // Prefer a clean query first (closest to Google Maps behavior), then a
-        // lightly region-scoped retry if needed.
-        let label = regionLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let shortLabel = Self.shortRegionLabel(label)
-        let queries = [
-            "\(trimmedQuery) Babil Iraq",
-            shortLabel.isEmpty ? nil : "\(trimmedQuery) \(shortLabel) Iraq",
-            trimmedQuery
-        ].compactMap { $0 }
-
-        var seen = Set<String>()
-        var merged: [PlacesSearchResult] = []
-        for textQuery in queries {
-            let batch = await executeTextSearch(
-                textQuery: textQuery,
-                center: center,
-                radiusKm: radiusKm,
-                languageCode: languageCode
-            )
-            for place in batch {
-                let key = String(format: "%.4f,%.4f", place.latitude, place.longitude)
-                if seen.insert(key).inserted {
-                    merged.append(place)
-                }
-            }
-            if merged.count >= 8 { break }
-        }
-        return Array(merged.prefix(25))
-    }
-
-    private func executeTextSearch(
-        textQuery: String,
-        center: CLLocationCoordinate2D,
-        radiusKm: Double,
-        languageCode: String
-    ) async -> [PlacesSearchResult] {
-        let lang = normalizedLanguageCode(languageCode)
-        // Places API (New) locationBias circle max is 50_000 m.
-        let biasRadiusMeters = max(2_000.0, min(radiusKm * 1_000.0, 50_000.0))
-        let body: [String: Any] = [
-            "textQuery": textQuery,
-            "languageCode": lang,
-            "regionCode": "iq",
-            "maxResultCount": 20,
-            "locationBias": [
-                "circle": [
-                    "center": [
-                        "latitude": center.latitude,
-                        "longitude": center.longitude
-                    ],
-                    "radius": biasRadiusMeters
-                ]
-            ]
-        ]
-
-        guard let url = URL(string: "https://places.googleapis.com/v1/places:searchText"),
-              let payload = try? JSONSerialization.data(withJSONObject: body) else {
-            lastError = .decode
-            return []
-        }
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.httpBody = payload
-        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
-        request.setValue(MapsConfig.placesWebApiKey, forHTTPHeaderField: "X-Goog-Api-Key")
-        request.setValue(
-            "places.displayName,places.formattedAddress,places.location",
-            forHTTPHeaderField: "X-Goog-FieldMask"
+        let language = normalizedLanguageCode(languageCode)
+        let radius = max(1000.0, min(radiusKm * 1000.0, 50_000.0))
+        let predictions = await autocomplete(
+            query: trimmedQuery,
+            center: center,
+            radiusMeters: radius,
+            languageCode: language,
+            south: south,
+            west: west,
+            north: north,
+            east: east,
+            useCircle: useCircle
         )
-        request.timeoutInterval = 8
+        let triedKey = trimmedQuery.lowercased()
+        if !allowTextFallback || !predictions.isEmpty || apiDenied || lastError != nil || textSearchedQueries.contains(triedKey) {
+            return predictions
+        }
+        textSearchedQueries.insert(triedKey)
+        let label = regionLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let textQuery = label.isEmpty ? "\(trimmedQuery) Babil Iraq" : "\(trimmedQuery) \(label) Babil Iraq"
+        return await textSearch(
+            query: textQuery,
+            center: center,
+            radiusMeters: radius,
+            languageCode: language,
+            south: south,
+            west: west,
+            north: north,
+            east: east,
+            useCircle: useCircle
+        )
+    }
 
+    func resolveSelection(_ result: PlacesSearchResult, languageCode: String) async -> PlacesSearchResult? {
+        guard result.coordinatesPending, let placeId = result.placeId else {
+            return result
+        }
+        let token = result.sessionToken ?? sessionToken
+        let detailed = await placeDetails(
+            placeId: placeId,
+            sessionToken: token,
+            languageCode: normalizedLanguageCode(languageCode),
+            fallbackLabel: result.label
+        )
+        if detailed != nil {
+            beginSession()
+        }
+        return detailed
+    }
+
+    private func autocomplete(
+        query: String,
+        center: CLLocationCoordinate2D,
+        radiusMeters: Double,
+        languageCode: String,
+        south: Double,
+        west: Double,
+        north: Double,
+        east: Double,
+        useCircle: Bool
+    ) async -> [PlacesSearchResult] {
+        let payload: [String: Any] = [
+            "query": query,
+            "sessionToken": sessionToken,
+            "languageCode": languageCode,
+            "latitude": center.latitude,
+            "longitude": center.longitude,
+            "radiusMeters": radiusMeters,
+            "restriction": useCircle ? "circle" : "rectangle",
+            "south": south,
+            "west": west,
+            "north": north,
+            "east": east
+        ]
+        if let data = await call("placesAutocomplete", payload) {
+            if apiDenied || lastError != nil { return [] }
+            return parseProxyList(data, pending: true)
+        }
+        if lastError == nil { lastError = .disabled }
+        return []
+    }
+
+    private func textSearch(
+        query: String,
+        center: CLLocationCoordinate2D,
+        radiusMeters: Double,
+        languageCode: String,
+        south: Double,
+        west: Double,
+        north: Double,
+        east: Double,
+        useCircle: Bool
+    ) async -> [PlacesSearchResult] {
+        let payload: [String: Any] = [
+            "query": query,
+            "languageCode": languageCode,
+            "latitude": center.latitude,
+            "longitude": center.longitude,
+            "radiusMeters": radiusMeters,
+            "reason": "autocomplete_empty",
+            "restriction": useCircle ? "circle" : "rectangle",
+            "south": south,
+            "west": west,
+            "north": north,
+            "east": east
+        ]
+        if let data = await call("placesTextSearch", payload) {
+            if apiDenied || lastError != nil { return [] }
+            return parseProxyList(data, pending: false)
+        }
+        if lastError == nil { lastError = .disabled }
+        return []
+    }
+
+    private func placeDetails(
+        placeId: String,
+        sessionToken: String,
+        languageCode: String,
+        fallbackLabel: String
+    ) async -> PlacesSearchResult? {
+        let payload: [String: Any] = [
+            "placeId": placeId,
+            "sessionToken": sessionToken,
+            "languageCode": languageCode,
+            "fallbackLabel": fallbackLabel
+        ]
+        if let data = await call("placesDetails", payload),
+           let place = data["place"] as? [String: Any] {
+            return parseProxyPlace(place, fallbackLabel: fallbackLabel)
+        }
+        if lastError == nil { lastError = .disabled }
+        return nil
+    }
+
+    /// Returns nil when the proxy is not deployed. The app does not call
+    /// Google Places with a client key. A denied response is not retried.
+    private func call(_ name: String, _ payload: [String: Any]) async -> [String: Any]? {
         do {
-            let (data, response) = try await session.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                lastError = .network("No HTTP response")
-                return []
-            }
-            guard (200...299).contains(http.statusCode) else {
-                if http.statusCode == 403 {
-                    apiDenied = true
-                    lastError = .apiDenied
-                } else {
-                    lastError = .httpStatus(http.statusCode)
-                }
-                let snippet = String(data: data, encoding: .utf8)?.prefix(240) ?? ""
-                log.error("Places search failed status=\(http.statusCode) body=\(snippet, privacy: .public)")
-                return []
-            }
-            let places = parsePlaces(data)
-            log.info("Places search q=\(textQuery, privacy: .public) count=\(places.count)")
-            return places
+            let result = try await functions.httpsCallable(name).call(payload)
+            return result.data as? [String: Any]
         } catch {
-            lastError = .network(error.localizedDescription)
-            log.error("Places search network error: \(error.localizedDescription, privacy: .public)")
-            return []
+            let ns = error as NSError
+            let code = FunctionsErrorCode(rawValue: ns.code)
+            let message = ns.localizedDescription
+            if code == .failedPrecondition && message.contains("places_denied") {
+                apiDenied = true
+                lastError = .apiDenied
+                return [:]
+            }
+            if code == .resourceExhausted || code == .unauthenticated || code == .invalidArgument {
+                lastError = .httpStatus(code == .resourceExhausted ? 429 : 400)
+                return [:]
+            }
+            if code == .notFound || code == .unimplemented {
+                lastError = .disabled
+                return nil
+            }
+            lastError = .network(message)
+            return [:]
         }
     }
 
-    /// Strip long admin labels like "ناحية مركز الهاشمية" / "Al-Hashimiya District"
-    /// down to a short place token Google Text Search understands.
-    private static func shortRegionLabel(_ raw: String) -> String {
-        var value = raw
-            .replacingOccurrences(of: "قضاء", with: "")
-            .replacingOccurrences(of: "ناحية", with: "")
-            .replacingOccurrences(of: "مركز", with: "")
-            .replacingOccurrences(of: "District", with: "", options: .caseInsensitive)
-            .replacingOccurrences(of: "Center", with: "", options: .caseInsensitive)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        while value.contains("  ") {
-            value = value.replacingOccurrences(of: "  ", with: " ")
+    private func parseProxyList(_ data: [String: Any], pending: Bool) -> [PlacesSearchResult] {
+        let rows = data["results"] as? [[String: Any]] ?? []
+        return rows.compactMap { parseProxyPlace($0, fallbackLabel: "", forcePending: pending) }
+    }
+
+    private func parseProxyPlace(
+        _ place: [String: Any],
+        fallbackLabel: String,
+        forcePending: Bool? = nil
+    ) -> PlacesSearchResult? {
+        let pending = forcePending ?? (place["coordinatesPending"] as? Bool ?? false)
+        let label = (place["label"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedLabel = (label?.isEmpty == false ? label! : fallbackLabel)
+        guard !resolvedLabel.isEmpty else { return nil }
+        if pending {
+            guard let placeId = place["placeId"] as? String, !placeId.isEmpty else { return nil }
+            return PlacesSearchResult(
+                label: resolvedLabel,
+                latitude: 0,
+                longitude: 0,
+                placeId: placeId,
+                sessionToken: place["sessionToken"] as? String ?? sessionToken,
+                coordinatesPending: true
+            )
         }
-        return value
+        guard let lat = Self.doubleValue(place["latitude"]),
+              let lng = Self.doubleValue(place["longitude"]) else {
+            return nil
+        }
+        return PlacesSearchResult(
+            label: resolvedLabel,
+            latitude: lat,
+            longitude: lng,
+            placeId: place["placeId"] as? String,
+            coordinatesPending: false
+        )
     }
 
     private func normalizedLanguageCode(_ raw: String) -> String {
         let lower = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if lower.hasPrefix("ar") { return "ar" }
         if lower.hasPrefix("en") { return "en" }
         return "ar"
     }
 
-    private func parsePlaces(_ data: Data) -> [PlacesSearchResult] {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            lastError = .decode
-            return []
-        }
-        guard let places = json["places"] as? [[String: Any]] else {
-            return []
-        }
-
-        return places.compactMap { place in
-            guard let location = place["location"] as? [String: Any],
-                  let lat = Self.doubleValue(location["latitude"]),
-                  let lng = Self.doubleValue(location["longitude"]) else {
-                return nil
-            }
-            let displayName = (place["displayName"] as? [String: Any])?["text"] as? String ?? ""
-            let address = place["formattedAddress"] as? String ?? ""
-            let label: String
-            if !displayName.isEmpty && !address.isEmpty {
-                label = "\(displayName), \(address)"
-            } else if !displayName.isEmpty {
-                label = displayName
-            } else if !address.isEmpty {
-                label = address
-            } else {
-                label = String(format: "%.5f, %.5f", lat, lng)
-            }
-            return PlacesSearchResult(label: label, latitude: lat, longitude: lng)
-        }
-    }
-
     static func doubleValue(_ any: Any?) -> Double? {
-        if let number = any as? NSNumber {
-            return number.doubleValue
-        }
-        if let value = any as? Double {
-            return value
-        }
-        if let value = any as? Float {
-            return Double(value)
-        }
-        if let value = any as? Int {
-            return Double(value)
-        }
-        if let value = any as? String {
-            return Double(value)
-        }
+        if let number = any as? NSNumber { return number.doubleValue }
+        if let value = any as? Double { return value }
+        if let value = any as? Float { return Double(value) }
+        if let value = any as? Int { return Double(value) }
+        if let value = any as? String { return Double(value) }
         return nil
     }
 }

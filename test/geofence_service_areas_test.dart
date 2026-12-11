@@ -184,4 +184,90 @@ void main() {
       );
     });
   });
+
+  test('admin dropdowns see only active areas and keep inactive ones for management', () {
+    ServiceAreaCatalog.instance.replaceFromFirestore(
+      countries: const [
+        ServiceCountry(id: 'iq', nameEn: 'Iraq', nameAr: 'العراق'),
+      ],
+      provinces: const [
+        ServiceProvince(id: 'babil', countryId: 'iq', nameEn: 'Babil', nameAr: 'بابل'),
+        ServiceProvince(
+          id: 'closed',
+          countryId: 'iq',
+          nameEn: 'Closed',
+          nameAr: 'مغلقة',
+          status: ServiceAreaStatus.inactive,
+        ),
+      ],
+      districts: const [
+        ServiceDistrict(
+          id: 'hashimiya',
+          provinceId: 'babil',
+          countryId: 'iq',
+          nameEn: 'Hashimiya',
+          nameAr: 'الهاشمية',
+        ),
+        ServiceDistrict(
+          id: 'paused',
+          provinceId: 'babil',
+          countryId: 'iq',
+          nameEn: 'Paused',
+          nameAr: 'متوقفة',
+          status: ServiceAreaStatus.inactive,
+        ),
+        ServiceDistrict(
+          id: 'under-closed',
+          provinceId: 'closed',
+          countryId: 'iq',
+          nameEn: 'Under closed',
+          nameAr: 'ضمن المغلقة',
+        ),
+      ],
+      subs: const [
+        ServiceSubDistrict(
+          id: 'shumali',
+          districtId: 'hashimiya',
+          provinceId: 'babil',
+          countryId: 'iq',
+          nameEn: 'Shomali',
+          nameAr: 'الشوملي',
+          center: LatLng(32.32, 44.91),
+        ),
+        ServiceSubDistrict(
+          id: 'old-sub',
+          districtId: 'hashimiya',
+          provinceId: 'babil',
+          countryId: 'iq',
+          nameEn: 'Old',
+          nameAr: 'قديمة',
+          center: LatLng(32.33, 44.92),
+          status: ServiceAreaStatus.inactive,
+        ),
+        ServiceSubDistrict(
+          id: 'paused-sub',
+          districtId: 'paused',
+          provinceId: 'babil',
+          countryId: 'iq',
+          nameEn: 'Paused sub',
+          nameAr: 'ناحية متوقفة',
+          center: LatLng(32.34, 44.93),
+        ),
+      ],
+    );
+
+    final catalog = ServiceAreaCatalog.instance;
+    expect(catalog.activeProvinces.map((p) => p.id), ['babil']);
+    expect(catalog.provincesForAdminFilters.map((p) => p.id), contains('closed'));
+    expect(
+      catalog.activeDistrictsForProvince('babil').map((d) => d.id),
+      ['hashimiya'],
+    );
+    expect(catalog.districtsForProvince('babil').map((d) => d.id), contains('paused'));
+    expect(catalog.activeDistrictsForProvince('closed'), isEmpty);
+    expect(catalog.activeSubsForDistrict('hashimiya').map((s) => s.id), ['shumali']);
+    expect(catalog.subsForDistrict('hashimiya').map((s) => s.id), contains('old-sub'));
+    expect(catalog.activeSubsForDistrict('paused'), isEmpty);
+    expect(catalog.localizedDistrictName('paused', isAr: false), 'Paused');
+  });
 }

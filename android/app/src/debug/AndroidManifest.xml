@@ -4,4 +4,10 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <application>
+        <!-- Debug builds only. Release and Play builds do not include this. -->
+        <meta-data
+            android:name="com.google.firebase.appcheck.debug.DEBUG_SECRET"
+            android:value="7c3a1e4b-9d26-4f58-a1b0-6e8d4c2f91aa" />
+    </application>
 </manifest>

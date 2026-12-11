@@ -24,6 +24,8 @@ class AdminFilterBar extends StatelessWidget {
     ],
     this.hintText,
     this.margin = const EdgeInsets.fromLTRB(12, 12, 12, 0),
+    this.driverStatusLabel,
+    this.driverStatusItems,
   });
 
   final AdminFilterCriteria value;
@@ -31,6 +33,10 @@ class AdminFilterBar extends StatelessWidget {
   final List<AdminFilterField> fields;
   final String? hintText;
   final EdgeInsetsGeometry margin;
+
+  /// Replaces the shared driver-status choices on a single page.
+  final String? driverStatusLabel;
+  final List<DropdownMenuItem<String?>>? driverStatusItems;
 
   @override
   Widget build(BuildContext context) {
@@ -40,19 +46,12 @@ class AdminFilterBar extends StatelessWidget {
       listenable: ServiceAreaCatalog.instance,
       builder: (context, _) {
         final catalog = ServiceAreaCatalog.instance;
-        final provinces = catalog.provincesForAdminFilters;
-        final districts = catalog.districtsForProvince(value.provinceId);
-        final subs = catalog.subsForDistrict(value.districtId);
-        final serviceAreas = catalog.subsForDistrict(null).where((sub) {
-          if (value.districtId != null && value.districtId!.isNotEmpty) {
-            return sub.districtId == value.districtId;
-          }
-          if (value.provinceId != null && value.provinceId!.isNotEmpty) {
-            return sub.provinceId == value.provinceId;
-          }
-          return true;
-        }).toList()
-          ..sort((a, b) => a.nameEn.toLowerCase().compareTo(b.nameEn.toLowerCase()));
+        final provinces = catalog.activeProvinces;
+        final districts = catalog.activeDistrictsForProvince(value.provinceId);
+        final subs = value.districtId != null && value.districtId!.isNotEmpty
+            ? catalog.activeSubsForDistrict(value.districtId)
+            : catalog.activeSubsForProvince(value.provinceId);
+        final serviceAreas = subs;
 
         return Container(
           margin: margin,
@@ -168,6 +167,22 @@ class AdminFilterBar extends StatelessWidget {
                       ),
                     ),
                   ),
+                if (fields.contains(AdminFilterField.driverAreaScope))
+                  _Dropdown<String>(
+                    label: isAr ? 'نوع المنطقة' : 'Area type',
+                    value: value.areaScope == 'registered' ? 'registered' : 'active',
+                    items: [
+                      DropdownMenuItem(
+                        value: 'active',
+                        child: Text(isAr ? 'منطقة العمل الحالية' : 'Active work area'),
+                      ),
+                      DropdownMenuItem(
+                        value: 'registered',
+                        child: Text(isAr ? 'منطقة التسجيل' : 'Registered area'),
+                      ),
+                    ],
+                    onChanged: (v) => onChanged(value.copyWith(areaScope: v ?? 'active')),
+                  ),
                 if (fields.contains(AdminFilterField.serviceArea))
                   _Dropdown<String?>(
                     label: isAr ? 'منطقة الخدمة' : 'Service area',
@@ -254,9 +269,18 @@ class AdminFilterBar extends StatelessWidget {
               ),
             if (fields.contains(AdminFilterField.driverStatus))
               _Dropdown<String?>(
-                label: isAr ? 'حالة السائق' : 'Driver status',
-                value: value.driverStatus,
-                items: [
+                label: driverStatusLabel ??
+                    (isAr ? 'حالة السائق' : 'Driver status'),
+                value: driverStatusItems == null
+                    ? value.driverStatus
+                    : _safeValue(
+                        value.driverStatus,
+                        driverStatusItems!
+                            .map((item) => item.value)
+                            .whereType<String>(),
+                      ),
+                items: driverStatusItems ??
+                    [
                   DropdownMenuItem(
                     value: null,
                     child: Text(isAr ? 'الكل' : 'All'),

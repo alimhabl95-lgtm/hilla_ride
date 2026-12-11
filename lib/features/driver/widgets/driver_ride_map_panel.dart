@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart' as gmaps;
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/app_services.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/services/nearby_providers_service.dart';
 import 'package:hilla_ride/core/services/turn_by_turn_guide.dart';
@@ -15,6 +17,7 @@ import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as latlng;
+import 'package:provider/provider.dart';
 
 class DriverRideMapPanel extends StatefulWidget {
   const DriverRideMapPanel({
@@ -55,6 +58,7 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
   var _routeRequestId = 0;
   latlng.LatLng? _liveFix;
   StreamSubscription<Position>? _gpsSub;
+  DriverService? _sharedGps;
   final _markerAnimator = MarkerAnimator();
 
   @override
@@ -68,23 +72,44 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
       unawaited(_loadTripMarkers());
     });
     unawaited(_loadRoutes(force: true));
-    _gpsSub = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.best,
-        distanceFilter: 5,
-      ),
-    ).listen((position) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final fix = latlng.LatLng(position.latitude, position.longitude);
-      setState(() => _liveFix = fix);
-      _syncDriverMarker(fix, position.heading);
-      _updateCue(fix);
-    }, onError: (_) {});
+      _bindDriverGps();
+    });
+  }
+
+  void _onDriverFix(Position position) {
+    if (!mounted) return;
+    final fix = latlng.LatLng(position.latitude, position.longitude);
+    setState(() => _liveFix = fix);
+    _syncDriverMarker(fix, position.heading);
+    _updateCue(fix);
+  }
+
+  /// Uses the driver's existing GPS stream at the same 5 m map cadence.
+  /// A private stream remains only when this panel has no driver id.
+  void _bindDriverGps() {
+    final driverId = widget.driver?.uid ?? '';
+    if (driverId.isEmpty) {
+      _gpsSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.best,
+          distanceFilter: 5,
+        ),
+      ).listen(_onDriverFix, onError: (_) {});
+      return;
+    }
+    final service = context.read<AppState>().driverService;
+    service.retainTripMapFixes();
+    _sharedGps = service;
+    _gpsSub = service.localPositionFixes.listen(_onDriverFix, onError: (_) {});
+    unawaited(service.ensureLocationUpdates(driverId));
   }
 
   @override
   void dispose() {
     unawaited(_gpsSub?.cancel());
+    _sharedGps?.releaseTripMapFixes();
     _markerAnimator.dispose();
     super.dispose();
   }

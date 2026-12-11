@@ -32,6 +32,7 @@
 		A10000000000000000000023 /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000002 /* FirebaseFirestore */; };
 		A10000000000000000000024 /* FirebaseMessaging in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000003 /* FirebaseMessaging */; };
 		A10000000000000000000025 /* FirebaseFunctions in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000004 /* FirebaseFunctions */; };
+		A10000000000000000000092 /* FirebaseAppCheck in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000008 /* FirebaseAppCheck */; };
 		A10000000000000000000026 /* FirebaseCore in Frameworks */ = {isa = PBXBuildFile; productRef = A50000000000000000000005 /* FirebaseCore */; };
 		A10000000000000000000027 /* AppShellView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000025 /* AppShellView.swift */; };
 		A10000000000000000000028 /* DriverModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000026 /* DriverModels.swift */; };
@@ -227,6 +228,7 @@
 				A10000000000000000000023 /* FirebaseFirestore in Frameworks */,
 				A10000000000000000000024 /* FirebaseMessaging in Frameworks */,
 				A10000000000000000000025 /* FirebaseFunctions in Frameworks */,
+				A10000000000000000000092 /* FirebaseAppCheck in Frameworks */,
 				A10000000000000000000026 /* FirebaseCore in Frameworks */,
 				A10000000000000000000035 /* FirebaseStorage in Frameworks */,
 				A10000000000000000000049 /* GoogleMaps in Frameworks */,
@@ -516,6 +518,7 @@
 				A50000000000000000000002 /* FirebaseFirestore */,
 				A50000000000000000000003 /* FirebaseMessaging */,
 				A50000000000000000000004 /* FirebaseFunctions */,
+				A50000000000000000000008 /* FirebaseAppCheck */,
 				A50000000000000000000005 /* FirebaseCore */,
 				A50000000000000000000006 /* FirebaseStorage */,
 				A50000000000000000000007 /* GoogleMaps */,
@@ -844,6 +847,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A90000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
 			productName = FirebaseFunctions;
+		};
+		A50000000000000000000008 /* FirebaseAppCheck */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A90000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAppCheck;
 		};
 		A50000000000000000000005 /* FirebaseCore */ = {
 			isa = XCSwiftPackageProductDependency;

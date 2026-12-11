@@ -6,7 +6,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_customers_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_ratings_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_operation_panels.dart';
 
-class AdminPeopleWorkspace extends StatelessWidget {
+class AdminPeopleWorkspace extends StatefulWidget {
   const AdminPeopleWorkspace({
     super.key,
     required this.adminUser,
@@ -19,24 +19,69 @@ class AdminPeopleWorkspace extends StatelessWidget {
   final bool driversOnly;
 
   @override
+  State<AdminPeopleWorkspace> createState() => _AdminPeopleWorkspaceState();
+}
+
+class _AdminPeopleWorkspaceState extends State<AdminPeopleWorkspace>
+    with SingleTickerProviderStateMixin {
+  TabController? _controller;
+  String? _focusDriverId;
+  int _tabLength = 0;
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  void _ensureController(int length) {
+    if (_controller != null && _tabLength == length) return;
+    final previous = _controller?.index ?? widget.initialTab;
+    _controller?.dispose();
+    _tabLength = length;
+    _controller = TabController(
+      length: length,
+      vsync: this,
+      initialIndex: previous.clamp(0, length - 1),
+    );
+  }
+
+  void _onDriverApproved(int allDriversIndex, String driverId) {
+    setState(() => _focusDriverId = driverId);
+    final controller = _controller;
+    if (controller == null || allDriversIndex < 0) return;
+    controller.animateTo(allDriversIndex);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final u = adminUser;
+    final u = widget.adminUser;
     final tabs = <(String, Widget)>[];
+    var allDriversIndex = -1;
 
     if (u.hasAdminPermission(AdminPermissions.pendingDrivers)) {
       tabs.add((
         isAr ? 'بانتظار الموافقة' : 'Pending approval',
-        const AdminPendingDriversPanel(),
+        AdminPendingDriversPanel(
+          onDriverApproved: (driverId) =>
+              _onDriverApproved(allDriversIndex, driverId),
+        ),
       ));
     }
     if (u.hasAdminPermission(AdminPermissions.allDrivers)) {
+      allDriversIndex = tabs.length;
       tabs.add((
         isAr ? 'كل السائقين' : 'All drivers',
-        AdminAllDriversPanel(adminUser: u),
+        AdminAllDriversPanel(
+          adminUser: u,
+          focusDriverId: _focusDriverId,
+          onDriverApproved: (driverId) =>
+              _onDriverApproved(allDriversIndex, driverId),
+        ),
       ));
     }
-    if (!driversOnly && u.hasAdminPermission(AdminPermissions.customers)) {
+    if (!widget.driversOnly && u.hasAdminPermission(AdminPermissions.customers)) {
       tabs.add((
         isAr ? 'الزبائن' : 'Customers',
         const AdminCustomersPanel(),
@@ -53,29 +98,29 @@ class AdminPeopleWorkspace extends StatelessWidget {
       return Center(child: Text(isAr ? 'لا صلاحية' : 'No access'));
     }
 
-    final safeTab = initialTab.clamp(0, tabs.length - 1);
+    _ensureController(tabs.length);
+    final controller = _controller!;
 
-    return DefaultTabController(
-      key: ValueKey('people-$safeTab-${tabs.length}'),
-      length: tabs.length,
-      initialIndex: safeTab,
-      child: ColoredBox(
-        color: AdminChrome.contentBg,
-        child: Column(
-          children: [
-            Material(
-              color: Colors.white,
-              child: TabBar(
-                isScrollable: true,
-                labelColor: AdminChrome.sidebarAccent,
-                tabs: [for (final t in tabs) Tab(text: t.$1)],
-              ),
+    return ColoredBox(
+      color: AdminChrome.contentBg,
+      child: Column(
+        children: [
+          Material(
+            color: Colors.white,
+            child: TabBar(
+              controller: controller,
+              isScrollable: true,
+              labelColor: AdminChrome.sidebarAccent,
+              tabs: [for (final t in tabs) Tab(text: t.$1)],
             ),
-            Expanded(
-              child: TabBarView(children: [for (final t in tabs) t.$2]),
+          ),
+          Expanded(
+            child: TabBarView(
+              controller: controller,
+              children: [for (final t in tabs) t.$2],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

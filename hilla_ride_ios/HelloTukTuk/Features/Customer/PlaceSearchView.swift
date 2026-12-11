@@ -137,6 +137,7 @@ struct PlaceSearchView: View {
         }
         .onAppear {
             searchFocused = true
+            searchService.beginPlacesSession()
         }
     }
 
@@ -145,8 +146,20 @@ struct PlaceSearchView: View {
         didSelect = true
         searchFocused = false
         searchTask?.cancel()
-        onSelect(result.asMapPlace)
-        dismiss()
+        Task {
+            let resolved = await searchService.resolveSelection(
+                result,
+                languageCode: appState.language.rawValue
+            )
+            await MainActor.run {
+                guard let resolved, !resolved.coordinatesPending else {
+                    didSelect = false
+                    return
+                }
+                onSelect(resolved.asMapPlace)
+                dismiss()
+            }
+        }
     }
 
     private func scheduleSearch(query: String) {
@@ -160,9 +173,9 @@ struct PlaceSearchView: View {
         }
 
         searchTask = Task {
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled else { return }
-            await performSearch(trimmed)
+            await performSearch(trimmed, allowTextFallback: false)
         }
     }
 
@@ -177,14 +190,14 @@ struct PlaceSearchView: View {
         }
         searchTask = Task {
             if !immediate {
-                try? await Task.sleep(nanoseconds: 200_000_000)
+                try? await Task.sleep(nanoseconds: 700_000_000)
             }
             guard !Task.isCancelled else { return }
-            await performSearch(trimmed)
+            await performSearch(trimmed, allowTextFallback: immediate)
         }
     }
 
-    private func performSearch(_ trimmed: String) async {
+    private func performSearch(_ trimmed: String, allowTextFallback: Bool) async {
         await MainActor.run { isSearching = true }
 
         let places = await searchService.search(
@@ -198,7 +211,8 @@ struct PlaceSearchView: View {
             districtName: districtName,
             subDistrictId: subDistrictId,
             subDistrictName: subDistrictName,
-            boundary: boundary
+            boundary: boundary,
+            allowTextFallback: allowTextFallback
         )
         guard !Task.isCancelled else { return }
 
@@ -247,12 +261,17 @@ struct PlaceSearchView: View {
 
     private func savePlace(_ result: PlacesSearchResult) async {
         guard let uid = appState.currentUser?.uid else { return }
+        let resolved = await searchService.resolveSelection(
+            result,
+            languageCode: appState.language.rawValue
+        )
+        guard let resolved, !resolved.coordinatesPending else { return }
         do {
             _ = try await SavedPlacesService().addSavedPlace(
                 uid: uid,
-                label: result.label,
-                latitude: result.latitude,
-                longitude: result.longitude
+                label: resolved.label,
+                latitude: resolved.latitude,
+                longitude: resolved.longitude
             )
             savedMessage = L10n.string(.savedPlaceAdded, language: appState.language)
         } catch {

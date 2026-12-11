@@ -4,15 +4,19 @@ import 'package:hilla_ride/core/constants/hilla_constants.dart';
 class PhoneAuthCredentials {
   PhoneAuthCredentials._();
 
-  static String normalizePhone(String raw) {
-    final normalized = raw
+  /// Arabic-Indic and Persian digits become 0-9. Other characters stay.
+  static String westernDigits(String raw) {
+    return raw
         .replaceAllMapped(RegExp(r'[٠-٩]'), (match) {
           return String.fromCharCode(match.group(0)!.codeUnitAt(0) - 1632 + 48);
         })
         .replaceAllMapped(RegExp(r'[۰-۹]'), (match) {
           return String.fromCharCode(match.group(0)!.codeUnitAt(0) - 1776 + 48);
         });
-    var digits = normalized.replaceAll(RegExp(r'\D'), '');
+  }
+
+  static String normalizePhone(String raw) {
+    var digits = westernDigits(raw).replaceAll(RegExp(r'\D'), '');
     if (digits.startsWith('964')) {
       digits = digits.substring(3);
     }

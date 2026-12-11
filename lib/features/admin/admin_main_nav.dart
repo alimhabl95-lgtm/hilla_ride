@@ -11,6 +11,8 @@ enum AdminMainNav {
   trips,
   rewards,
   finance,
+  driverWallets,
+  platformRevenue,
   financialRequests,
   pricing,
   serviceAreas,
@@ -37,6 +39,8 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.competitions:
         return 'rewards';
       case AdminMainNav.finance:
+      case AdminMainNav.driverWallets:
+      case AdminMainNav.platformRevenue:
       case AdminMainNav.financialRequests:
       case AdminMainNav.pricing:
       case AdminMainNav.reports:
@@ -80,10 +84,14 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
       case AdminMainNav.finance:
         return isAr ? 'المالية' : 'Finance';
+      case AdminMainNav.driverWallets:
+        return isAr ? 'محافظ السائقين' : 'Driver wallets';
+      case AdminMainNav.platformRevenue:
+        return isAr ? 'عمولة المنصة والإيرادات' : 'Platform commission';
       case AdminMainNav.financialRequests:
         return isAr ? 'الطلبات المالية' : 'Financial requests';
       case AdminMainNav.pricing:
-        return isAr ? 'الأسعار والعمولة' : 'Prices & commission';
+        return isAr ? 'أسعار المشاوير' : 'Trip pricing';
       case AdminMainNav.serviceAreas:
         return isAr ? 'مناطق الخدمة' : 'Service areas';
       case AdminMainNav.notifications:
@@ -117,6 +125,10 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.card_giftcard_outlined;
       case AdminMainNav.finance:
         return Icons.account_balance_wallet_outlined;
+      case AdminMainNav.driverWallets:
+        return Icons.account_balance_outlined;
+      case AdminMainNav.platformRevenue:
+        return Icons.percent_outlined;
       case AdminMainNav.financialRequests:
         return Icons.payments_outlined;
       case AdminMainNav.pricing:
@@ -170,6 +182,10 @@ extension AdminMainNavX on AdminMainNav {
             can(AdminPermissions.appSettings);
       case AdminMainNav.finance:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
+      case AdminMainNav.driverWallets:
+        return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
+      case AdminMainNav.platformRevenue:
+        return can(AdminPermissions.earnings) || can(AdminPermissions.pricing);
       case AdminMainNav.financialRequests:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
       case AdminMainNav.pricing:

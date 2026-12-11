@@ -324,11 +324,17 @@ class _AdminSimpleRewardsPageState extends State<AdminSimpleRewardsPage> {
   @override
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final catalog = ServiceAreaCatalog.instance;
-    final provinces = catalog.provincesForAdminFilters;
-    final districts = catalog.districtsForProvince(_provinceId.isEmpty ? null : _provinceId);
 
-    return ColoredBox(
+    return ListenableBuilder(
+      listenable: ServiceAreaCatalog.instance,
+      builder: (context, _) {
+        final catalog = ServiceAreaCatalog.instance;
+        final provinces = catalog.activeProvinces;
+        final districts = catalog.activeDistrictsForProvince(
+          _provinceId.isEmpty ? null : _provinceId,
+        );
+
+        return ColoredBox(
       color: const Color(0xFFF2F4F7),
       child: ListView(
         padding: const EdgeInsets.all(20),
@@ -396,7 +402,9 @@ class _AdminSimpleRewardsPageState extends State<AdminSimpleRewardsPage> {
                     ),
                   ),
                   DropdownButtonFormField<String>(
-                    initialValue: _provinceId,
+                    initialValue: provinces.any((p) => p.id == _provinceId)
+                        ? _provinceId
+                        : '',
                     decoration: InputDecoration(labelText: isAr ? 'المحافظة' : 'Governorate'),
                     items: [
                       DropdownMenuItem(value: '', child: Text(isAr ? 'كل المحافظات' : 'All governorates')),
@@ -672,6 +680,8 @@ class _AdminSimpleRewardsPageState extends State<AdminSimpleRewardsPage> {
           ),
         ],
       ),
+    );
+      },
     );
   }
 }

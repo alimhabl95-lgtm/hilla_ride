@@ -19,11 +19,16 @@
 /// Release upload keystore SHA-1:
 /// `40:52:5A:F2:4D:47:91:88:CF:CD:B2:6A:46:35:67:97:03:59:CB:23`
 ///
-/// ## Browser key (Firebase) — Auth + place search HTTP + web map + Android tiles
-/// [placesWebApiKey] → GoogleService-Info / google-services.json / Places / `web/index.html`
-/// Application restrictions: **None** (or HTTP referrers for hosting domains)
-/// APIs required: **Identity Toolkit**, **Places API (New)**, **Maps JavaScript API**,
-/// **Maps SDK for Android** (needed for native Android road tiles)
+/// ## Browser key (Firebase) — Auth + web map tiles
+/// [placesWebApiKey] remains the current unrestricted key. It is not restricted
+/// or deleted here. Place search, in debug and release, calls the signed-in
+/// Cloud Functions `placesAutocomplete`, `placesDetails`, and
+/// `placesTextSearch`. Those functions read `GOOGLE_PLACES_SERVER_KEY`.
+/// The app does not send that key, or this browser key, to Places.
+/// Web Maps JavaScript and the Android map WebView still use this browser key
+/// until a separate referrer-restricted key is created.
+/// APIs still required on this key for published builds: Identity Toolkit,
+/// Maps JavaScript API, and Places API (New) until those builds are replaced.
 class MapsConfig {
   MapsConfig._();
 

@@ -114,11 +114,15 @@ class _AdminEarningsPanelState extends State<AdminEarningsPanel> {
             final catalog = ServiceAreaCatalog.instance;
             final isAr = l10n.localeName.startsWith('ar');
             final drivers = allDrivers.where((driver) {
-              if (!_filters.matchesGeo(
-                provinceId:
+              if (!_filters.matchesDriverWorkArea(
+                assignedDistrictId: driver.assignedDistrictId,
+                assignedSubDistrictId: driver.assignedSubDistrictId,
+                registeredDistrictId: driver.registeredDistrictId,
+                registeredSubDistrictId: driver.registeredSubDistrictId,
+                activeProvinceId:
                     catalog.provinceIdForDistrict(driver.assignedDistrictId),
-                districtId: driver.assignedDistrictId,
-                subDistrictId: driver.assignedSubDistrictId,
+                registeredProvinceId: catalog
+                    .provinceIdForDistrict(driver.registeredDistrictId),
               )) {
                 return false;
               }
@@ -197,6 +201,7 @@ class _AdminEarningsPanelState extends State<AdminEarningsPanel> {
                     AdminFilterField.province,
                     AdminFilterField.district,
                     AdminFilterField.subDistrict,
+                    AdminFilterField.driverAreaScope,
                     AdminFilterField.dateRange,
                   ],
                 ),

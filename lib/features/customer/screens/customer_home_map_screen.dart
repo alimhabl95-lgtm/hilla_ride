@@ -24,6 +24,7 @@ import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
+import 'package:hilla_ride/features/customer/widgets/customer_daily_popup.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/features/customer/widgets/ride_search_panel.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -704,6 +705,11 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
           Expanded(
             child: Stack(
         children: [
+          CustomerDailyPopup(
+            userId: widget.user.uid,
+            districtId: widget.user.lastBookedDistrictId,
+            blocked: widget.activeRideId != null,
+          ),
           GoogleMapView(
             initialPosition: mapCenter,
             zoom: 14,
