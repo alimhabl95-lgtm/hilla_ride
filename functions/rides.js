@@ -1,4 +1,4 @@
-const { isWithinBoundary } = require("./geo");
+const { isWithinBoundary, distanceKm } = require("./geo");
 const { assertCustomerCanBook } = require("./service_area_gate");
 const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
@@ -67,6 +67,8 @@ function createRidesModule({
     districtId,
     subDistrictId,
     pickup,
+    destination,
+    legacyClient = false,
   }) {
     if (!subDistrictId) return;
     const subSnap = await db().collection("serviceSubDistricts").doc(subDistrictId).get();
@@ -105,8 +107,19 @@ function createRidesModule({
       boundary: Array.isArray(sub.boundary) ? sub.boundary : undefined,
     };
 
-    if (pickup && selected.boundary && selected.boundary.length >= 3) {
-      if (!isWithinBoundary(pickup, selected.center, selected.radiusKm, selected.boundary)) {
+    function pointAllowed(point) {
+      if (selected.boundary && selected.boundary.length >= 3) {
+        return isWithinBoundary(point, selected.center, selected.radiusKm, selected.boundary);
+      }
+      const radius = Number(selected.radiusKm) || 18;
+      return distanceKm(selected.center, point) <= radius + 2;
+    }
+
+    const points = legacyClient ? [pickup, destination] : [pickup];
+    for (const point of points) {
+      if (!point) continue;
+      if (!legacyClient && !(selected.boundary && selected.boundary.length >= 3)) continue;
+      if (!pointAllowed(point)) {
         throw new functions.https.HttpsError("failed-precondition", "outside_area");
       }
     }
@@ -664,7 +677,7 @@ function createRidesModule({
       );
     }
 
-    await assertCustomerCanBook({
+    const areaGate = await assertCustomerCanBook({
       db: db(),
       customerId,
       data,
@@ -677,6 +690,8 @@ function createRidesModule({
       districtId,
       subDistrictId,
       pickup: { lat: pickupLat, lng: pickupLng },
+      destination: { lat: destinationLat, lng: destinationLng },
+      legacyClient: areaGate.legacyClient === true,
     });
 
     await assertFareMatchesQuote({

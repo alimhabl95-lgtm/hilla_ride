@@ -237,6 +237,18 @@ class _BookRideScreenState extends State<BookRideScreen> {
                   ? 'المنطقة خارج ساعات العمل الآن'
                   : 'This area is outside operating hours',
               'outside_area' => l10n.searchOutsideRegion,
+              'location_required' || 'location_stale' => isAr
+                  ? 'يلزم تحديد موقعك الحالي قبل إكمال الحجز'
+                  : 'Your current location is required before booking',
+              'location_inaccurate' => isAr
+                  ? 'الموقع غير دقيق بما يكفي. انتقل إلى مكان مفتوح ثم أعد المحاولة'
+                  : 'Your location is not accurate enough. Move to an open area and try again',
+              'area_mismatch' => isAr
+                  ? 'موقعك الحالي خارج المنطقة التي اخترتها'
+                  : 'Your current location is outside the selected area',
+              'duplicate_request' => isAr
+                  ? 'يرجى الانتظار قليلاً ثم المحاولة مرة أخرى'
+                  : 'Please wait a moment, then try again',
               _ => l10n.bookRideFailed,
             }
           : l10n.bookRideFailed;

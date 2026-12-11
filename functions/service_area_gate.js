@@ -119,6 +119,7 @@ async function loadActiveAreas(db) {
 }
 
 function reject(code) {
+  functions.logger.warn("booking rejected", { code });
   throw new functions.https.HttpsError("failed-precondition", code);
 }
 
@@ -134,7 +135,11 @@ async function assertCustomerCanBook({
   const lng = Number(data.customerLng);
   const accuracy = Number(data.customerAccuracyM);
   const at = Number(data.customerLocationAt);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) reject("location_required");
+  // Apps already installed do not send a customer GPS fix. Pickup and
+  // destination are still checked against the selected service area.
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    return { legacyClient: true };
+  }
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) {
     reject("location_inaccurate");
   }
@@ -162,6 +167,7 @@ async function assertCustomerCanBook({
       lastRideRequestAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
   });
+  return { legacyClient: false };
 }
 
 async function assertFareRouteAllowed({ db, data, origin, destination }) {

@@ -27,3 +27,16 @@ test("the hashimiya centre polygon is not swallowed by a neighbour", () => {
   const point = resolveArea(32.365, 44.655, areas);
   assert.equal(point && point.id, "hashimiya_center");
 });
+
+test("a published app that omits the GPS fix is not rejected", async () => {
+  const { assertCustomerCanBook } = require("../service_area_gate");
+  const result = await assertCustomerCanBook({
+    db: { collection() { throw new Error("legacy clients must not be blocked here"); } },
+    customerId: "customer",
+    data: {},
+    subDistrictId: "qasim",
+    pickup: { lat: 32.3, lng: 44.68 },
+    destination: { lat: 32.31, lng: 44.69 },
+  });
+  assert.equal(result.legacyClient, true);
+});
