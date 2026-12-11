@@ -859,6 +859,22 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /config/commercialAdsCatalog {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /commercial_ads/{adId} {
+      allow read: if isAdminUser()
+        || (signedIn() && resource.data.status == 'active');
+      allow create, update, delete: if false;
+    }
+
+    match /commercial_ad_daily/{docId} {
+      allow read: if signedIn() && docId.matches(request.auth.uid + '_.*');
+      allow create, update, delete: if false;
+    }
+
     match /placeImports/{batchId} {
       allow read: if isAdminUser();
       allow write: if false;

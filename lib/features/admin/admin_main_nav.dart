@@ -20,6 +20,7 @@ enum AdminMainNav {
   places,
   notifications,
   announcements,
+  commercialAds,
   competitions,
   reports,
   costs,
@@ -41,6 +42,7 @@ extension AdminMainNavX on AdminMainNav {
         return 'people';
       case AdminMainNav.rewards:
       case AdminMainNav.announcements:
+      case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
         return 'rewards';
       case AdminMainNav.finance:
@@ -110,6 +112,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'إشعارات الدفع' : 'Push notifications';
       case AdminMainNav.announcements:
         return isAr ? 'إدارة الإعلانات' : 'Announcements';
+      case AdminMainNav.commercialAds:
+        return isAr ? 'إدارة الإعلانات التجارية' : 'Commercial ads';
       case AdminMainNav.competitions:
         return isAr ? 'المسابقات' : 'Competitions';
       case AdminMainNav.reports:
@@ -159,6 +163,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.notifications_active_outlined;
       case AdminMainNav.announcements:
         return Icons.campaign_outlined;
+      case AdminMainNav.commercialAds:
+        return Icons.storefront_outlined;
       case AdminMainNav.competitions:
         return Icons.emoji_events_outlined;
       case AdminMainNav.reports:
@@ -200,6 +206,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.notifications:
         return can(AdminPermissions.notifications);
       case AdminMainNav.announcements:
+      case AdminMainNav.commercialAds:
         return can(AdminPermissions.notifications) ||
             can(AdminPermissions.rewards) ||
             can(AdminPermissions.appSettings);

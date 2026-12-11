@@ -6537,6 +6537,16 @@ exports.adminSavePlace = placesAdmin.adminSavePlace;
 exports.adminBulkPublishPlaces = placesAdmin.adminBulkPublishPlaces;
 exports.adminDeletePlace = placesAdmin.adminDeletePlace;
 exports.adminPublishAreaBoundaries = placesAdmin.adminPublishAreaBoundaries;
+const { createCommercialAds } = require("./commercial_ads");
+const commercialAds = createCommercialAds({
+  functions,
+  admin,
+  assertAdminPermissionAny,
+});
+exports.adminSaveCommercialAd = commercialAds.adminSaveCommercialAd;
+exports.adminSetCommercialAdStatus = commercialAds.adminSetCommercialAdStatus;
+exports.adminDeleteCommercialAd = commercialAds.adminDeleteCommercialAd;
+exports.recordCommercialAdEvent = commercialAds.recordCommercialAdEvent;
 exports.acceptRide = ridesRuntime.acceptRide;
 exports.rejectRide = ridesRuntime.rejectRide;
 exports.startRide = ridesRuntime.startRide;

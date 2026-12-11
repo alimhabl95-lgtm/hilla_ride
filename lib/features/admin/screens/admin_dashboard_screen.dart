@@ -18,6 +18,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
 import 'package:hilla_ride/features/admin/screens/admin_cost_monitoring_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_failed_bookings_screen.dart';
+import 'package:hilla_ride/features/admin/screens/admin_commercial_ads_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_app_updates_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
@@ -106,6 +107,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminNotificationsCenterPanel();
       case AdminMainNav.announcements:
         return const AdminAnnouncementsPage();
+      case AdminMainNav.commercialAds:
+        return const AdminCommercialAdsScreen();
       case AdminMainNav.competitions:
         return const AdminCompetitionsPage();
       case AdminMainNav.reports:

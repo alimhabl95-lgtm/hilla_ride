@@ -88,6 +88,14 @@ service firebase.storage {
         && request.resource.contentType.matches('image/.*');
     }
 
+    match /commercial_ads/{fileName} {
+      allow read: if true;
+      allow write: if signedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['manager', 'assistant']
+        && request.resource.size < 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+    }
+
     match /customer_popups/{fileName} {
       allow read: if true;
       allow write: if signedIn()
