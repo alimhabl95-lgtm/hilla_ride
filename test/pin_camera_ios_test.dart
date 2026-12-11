@@ -6,54 +6,70 @@ void main() {
   const saidaLat = 32.323333080134;
   const saidaLng = 44.91332687348492;
 
-  test('zooming keeps the selected coordinate when the iOS camera drifts', () {
-    final decision = decideIosPinCamera(
-      ignoringProgrammatic: false,
-      restoreIdle: false,
-      selectedLat: saidaLat,
-      selectedLng: saidaLng,
+  test('a pinch keeps the selected coordinate and moves only the pin offset', () {
+    final frame = iosPinFrame(
+      keepCoordinate: true,
+      anchorLat: saidaLat,
+      anchorLng: saidaLng,
+      anchorOffsetX: 0,
+      anchorOffsetY: 0,
       cameraLat: 32.330000,
       cameraLng: 44.920000,
-      committedZoom: 12,
-      zoomAfter: 17,
+      zoom: 17,
     );
-    expect(decision.keepSelected, isTrue);
-    expect(decision.adoptZoom, isFalse);
-    expect(decision.latitude, saidaLat);
-    expect(decision.longitude, saidaLng);
+    expect(frame.latitude, saidaLat);
+    expect(frame.longitude, saidaLng);
+    expect(frame.offsetX, isNot(0));
+    expect(frame.offsetY, isNot(0));
   });
 
-  test('the restore idle does not adopt the drifted camera target', () {
-    final decision = decideIosPinCamera(
-      ignoringProgrammatic: false,
-      restoreIdle: true,
-      selectedLat: saidaLat,
-      selectedLng: saidaLng,
-      cameraLat: 32.330000,
-      cameraLng: 44.920000,
-      committedZoom: 12,
-      zoomAfter: 17,
+  test('a pan keeps the pin offset and selects the place under the tip', () {
+    final before = iosPinFrame(
+      keepCoordinate: false,
+      anchorLat: saidaLat,
+      anchorLng: saidaLng,
+      anchorOffsetX: 0,
+      anchorOffsetY: 0,
+      cameraLat: saidaLat,
+      cameraLng: saidaLng,
+      zoom: 16,
     );
-    expect(decision.keepSelected, isTrue);
-    expect(decision.adoptZoom, isTrue);
-    expect(decision.latitude, saidaLat);
-    expect(decision.longitude, saidaLng);
+    final after = iosPinFrame(
+      keepCoordinate: false,
+      anchorLat: saidaLat,
+      anchorLng: saidaLng,
+      anchorOffsetX: before.offsetX,
+      anchorOffsetY: before.offsetY,
+      cameraLat: saidaLat + 0.002,
+      cameraLng: saidaLng + 0.002,
+      zoom: 16,
+    );
+    expect(before.offsetX, closeTo(0, 0.01));
+    expect(before.offsetY, closeTo(0, 0.01));
+    expect(after.offsetX, closeTo(0, 0.01));
+    expect(after.offsetY, closeTo(0, 0.01));
+    expect(after.latitude, closeTo(saidaLat + 0.002, 0.00001));
+    expect(after.longitude, closeTo(saidaLng + 0.002, 0.00001));
   });
 
-  test('a pan at the same zoom uses the new camera center', () {
-    final decision = decideIosPinCamera(
-      ignoringProgrammatic: false,
-      restoreIdle: false,
-      selectedLat: saidaLat,
-      selectedLng: saidaLng,
-      cameraLat: 32.324100,
-      cameraLng: 44.914100,
-      committedZoom: 16,
-      zoomAfter: 16,
+  test('projecting a point and reading it back returns the same place', () {
+    const zoom = 16.0;
+    final offset = pinOffsetFromCamera(
+      cameraLat: saidaLat,
+      cameraLng: saidaLng,
+      zoom: zoom,
+      pointLat: saidaLat + 0.001,
+      pointLng: saidaLng - 0.001,
     );
-    expect(decision.keepSelected, isFalse);
-    expect(decision.latitude, 32.324100);
-    expect(decision.longitude, 44.914100);
+    final point = pointUnderPin(
+      cameraLat: saidaLat,
+      cameraLng: saidaLng,
+      zoom: zoom,
+      offsetX: offset.dx,
+      offsetY: offset.dy,
+    );
+    expect(point.latitude, closeTo(saidaLat + 0.001, 0.0000001));
+    expect(point.longitude, closeTo(saidaLng - 0.001, 0.0000001));
   });
 
   test('iOS downloads the full published catalog until that version is stored', () {
@@ -81,5 +97,40 @@ void main() {
       ),
       isFalse,
     );
+  });
+
+  test('a short local catalog is downloaded again even when the version matches', () {
+    final plan = planIosPlaceSync(
+      localVersion: 11,
+      remoteVersion: 11,
+      completedFullVersion: 11,
+      localCount: 12,
+      expectedCount: 268,
+    );
+    expect(plan.fullReplace, isTrue);
+    expect(plan.mergeChanges, isTrue);
+  });
+
+  test('a complete catalog does not download again', () {
+    final plan = planIosPlaceSync(
+      localVersion: 11,
+      remoteVersion: 11,
+      completedFullVersion: 11,
+      localCount: 268,
+      expectedCount: 268,
+    );
+    expect(plan.fullReplace, isFalse);
+    expect(plan.mergeChanges, isFalse);
+  });
+
+  test('a new catalog version replaces the local copy', () {
+    final plan = planIosPlaceSync(
+      localVersion: 10,
+      remoteVersion: 11,
+      completedFullVersion: 10,
+      localCount: 268,
+      expectedCount: 268,
+    );
+    expect(plan.fullReplace, isTrue);
   });
 }

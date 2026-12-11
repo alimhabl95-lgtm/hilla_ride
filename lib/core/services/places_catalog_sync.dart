@@ -106,17 +106,13 @@ class PlacesCatalogSync {
       final expected = (data['publishedCount'] as num?)?.toInt();
       final local = await PlacesLocalStore.version();
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
-        final full = await PlacesLocalStore.fullSyncVersion();
-        if (iosNeedsFullPlaceSync(
-          localVersion: local,
-          remoteVersion: version,
-          completedFullVersion: full,
-        )) {
-          if (await _replaceAll(version)) {
-            await PlacesLocalStore.markFullSync(version);
-          }
-          return;
-        }
+        await _refreshIos(
+          version: version,
+          expected: expected,
+          local: local,
+          data: data,
+        );
+        return;
       }
       if (local == version) {
         await _repairCount(version, expected);
@@ -172,6 +168,108 @@ class PlacesCatalogSync {
     await _replaceAll(version);
   }
 
+  /// iOS must not stop after one failed ordered query. That failure used to
+  /// leave the bundled catalog in place, and شارع سعيدة is not in that file.
+  static Future<void> _refreshIos({
+    required int version,
+    required int? expected,
+    required int? local,
+    required Map<String, dynamic> data,
+  }) async {
+    final full = await PlacesLocalStore.fullSyncVersion();
+    final localCount = (await PlacesLocalStore.readRows())?.length ?? 0;
+    final plan = planIosPlaceSync(
+      localVersion: local,
+      remoteVersion: version,
+      completedFullVersion: full,
+      localCount: localCount,
+      expectedCount: expected,
+    );
+    if (!plan.fullReplace && !plan.mergeChanges) return;
+
+    if (plan.fullReplace) {
+      final replaced = await _replaceFromServer(version);
+      if (replaced && await _iosCatalogComplete(expected)) {
+        await PlacesLocalStore.markFullSync(version);
+        return;
+      }
+    }
+
+    final removed = [
+      for (final id in (data['removedIds'] as List?) ?? const []) '$id',
+    ];
+    final changedIds = [
+      for (final id in (data['changedIds'] as List?) ?? const []) '$id',
+    ];
+    final extra = await _rowsForChangedIds(changedIds, const {});
+    if (extra.rows.isNotEmpty ||
+        removed.isNotEmpty ||
+        extra.missing.isNotEmpty) {
+      await PlacesLocalStore.merge(
+        version,
+        extra.rows,
+        [...removed, ...extra.missing],
+      );
+      LocalPlacesService.invalidate();
+    }
+    if (local != version) {
+      final syncedAt =
+          DateTime.tryParse(await PlacesLocalStore.lastSyncIso() ?? '');
+      if (syncedAt != null) {
+        final changed = await _placesChangedSince(_cursor(syncedAt));
+        if (changed != null && changed.isNotEmpty) {
+          await PlacesLocalStore.merge(version, changed, const []);
+          LocalPlacesService.invalidate();
+        }
+      }
+    }
+    if (await _iosCatalogComplete(expected)) {
+      await PlacesLocalStore.markFullSync(version);
+    }
+  }
+
+  static Future<bool> _iosCatalogComplete(int? expected) async {
+    if (expected == null || expected <= 0) return true;
+    final count = (await PlacesLocalStore.readRows())?.length ?? 0;
+    return count == expected;
+  }
+
+  /// Server read, without the ordered page cursor. A cursor failure used to
+  /// abort the whole iOS sync.
+  static Future<bool> _replaceFromServer(int version) async {
+    final rows = await _iosPublishedRows();
+    if (rows.isEmpty) return false;
+    try {
+      await PlacesLocalStore.replace(version, rows);
+      LocalPlacesService.invalidate();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<List<Map<String, Object>>> _iosPublishedRows() async {
+    try {
+      final rows = await _allPublishedFromServer();
+      if (rows.isNotEmpty) return rows;
+    } catch (_) {}
+    try {
+      return await _publishedPlaces(fromServer: true);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<List<Map<String, Object>>> _allPublishedFromServer() async {
+    final snap = await FirebaseFirestore.instance
+        .collection('places')
+        .where('published', isEqualTo: true)
+        .get(const GetOptions(source: Source.server));
+    return [
+      for (final doc in snap.docs) _row(doc.data(), doc.id),
+    ];
+  }
+
   static Future<bool> _replaceAll(int version) async {
     final rows = await _publishedPlaces();
     if (rows.isEmpty) return false;
@@ -180,7 +278,9 @@ class PlacesCatalogSync {
     return true;
   }
 
-  static Future<List<Map<String, Object>>> _publishedPlaces() async {
+  static Future<List<Map<String, Object>>> _publishedPlaces({
+    bool fromServer = false,
+  }) async {
     final rows = <Map<String, Object>>[];
     QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
     while (rows.length < 8000) {
@@ -190,7 +290,9 @@ class PlacesCatalogSync {
           .orderBy('updatedAt')
           .limit(500);
       if (cursor != null) query = query.startAfterDocument(cursor);
-      final snap = await query.get();
+      final snap = fromServer
+          ? await query.get(const GetOptions(source: Source.server))
+          : await query.get();
       for (final doc in snap.docs) {
         rows.add(_row(doc.data(), doc.id));
       }
