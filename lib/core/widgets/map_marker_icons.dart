@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
@@ -13,8 +12,8 @@ class MapMarkerIcons {
   static BitmapDescriptor? driver;
   static final _tripMarkerCache = <String, BitmapDescriptor>{};
 
-  static const Color pickupColor = Color(0xFFFF9500);
-  static const Color destinationColor = Color(0xFF007AFF);
+  static const Color pickupColor = Color(0xFFFF7A00);
+  static const Color destinationColor = Color(0xFF1A73E8);
 
   /// Official Hello Tuk-Tuk driver marker asset (no status labels).
   static const String driverAssetPath = 'assets/images/tuk_tuk_map_marker.png';
@@ -25,13 +24,17 @@ class MapMarkerIcons {
 
   static Future<void> ensureLoaded() async {
     if (driver != null) return;
-    // Android draws the tuk-tuk with the street-map icon, not this bitmap.
-    // Skipping the 1024 px decode avoids a 4 MiB RGBA spike on the phone.
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      driver = BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange);
-      return;
-    }
     driver = await _buildDriverMarker();
+  }
+
+  /// Pickup or destination pin with the stem included. Anchor at the bottom.
+  static Future<BitmapDescriptor> selectionPin({required bool isPickup}) async {
+    final cacheKey = isPickup ? 'selection-pickup' : 'selection-destination';
+    final cached = _tripMarkerCache[cacheKey];
+    if (cached != null) return cached;
+    final marker = await _buildSelectionPin(isPickup: isPickup);
+    _tripMarkerCache[cacheKey] = marker;
+    return marker;
   }
 
   static Future<BitmapDescriptor> tripMarker({
@@ -64,7 +67,8 @@ class MapMarkerIcons {
     const labelHeight = 34.0;
     const labelPaddingH = 10.0;
     const labelPaddingV = 6.0;
-    const pinSize = 28.0;
+    const head = 28.0;
+    const stem = 26.0;
     const gap = 6.0;
 
     final textPainter = TextPainter(
@@ -81,8 +85,8 @@ class MapMarkerIcons {
     )..layout(maxWidth: 180);
 
     final labelWidth = textPainter.width + labelPaddingH * 2;
-    final width = labelWidth > pinSize ? labelWidth : pinSize + 8;
-    final height = labelHeight + gap + pinSize + 6;
+    final width = labelWidth > head ? labelWidth : head + 8;
+    final height = labelHeight + gap + head + stem + 4;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
 
@@ -107,36 +111,42 @@ class MapMarkerIcons {
     );
 
     final pinCenterX = width / 2;
-    final pinCenterY = labelHeight + gap + pinSize / 2;
+    final headCenterY = labelHeight + gap + head / 2;
+    final stemTop = labelHeight + gap + head;
+    final stemBottom = height - 2;
+    canvas.drawLine(
+      Offset(pinCenterX, stemTop),
+      Offset(pinCenterX, stemBottom),
+      Paint()
+        ..color = const Color(0xFF111111)
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      Offset(pinCenterX, stemBottom),
+      5,
+      Paint()..color = const Color(0x33000000),
+    );
 
     if (isPickup) {
       canvas.drawCircle(
-        Offset(pinCenterX, pinCenterY),
-        pinSize / 2 + 2,
-        Paint()..color = Colors.black12,
-      );
-      canvas.drawCircle(
-        Offset(pinCenterX, pinCenterY),
-        pinSize / 2,
+        Offset(pinCenterX, headCenterY),
+        head / 2,
         Paint()..color = pickupColor,
       );
       canvas.drawCircle(
-        Offset(pinCenterX, pinCenterY),
-        pinSize / 5,
+        Offset(pinCenterX, headCenterY),
+        head / 5.5,
         Paint()..color = Colors.white,
       );
     } else {
       final squareRect = RRect.fromRectAndRadius(
         Rect.fromCenter(
-          center: Offset(pinCenterX, pinCenterY),
-          width: pinSize,
-          height: pinSize,
+          center: Offset(pinCenterX, headCenterY),
+          width: head,
+          height: head,
         ),
-        const Radius.circular(6),
-      );
-      canvas.drawRRect(
-        squareRect,
-        Paint()..color = Colors.black12,
+        const Radius.circular(7),
       );
       canvas.drawRRect(
         squareRect,
@@ -145,9 +155,9 @@ class MapMarkerIcons {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           Rect.fromCenter(
-            center: Offset(pinCenterX, pinCenterY),
-            width: pinSize / 3.2,
-            height: pinSize / 3.2,
+            center: Offset(pinCenterX, headCenterY),
+            width: 9,
+            height: 9,
           ),
           const Radius.circular(2),
         ),
@@ -161,11 +171,62 @@ class MapMarkerIcons {
     return BitmapDescriptor.bytes(bytes!.buffer.asUint8List());
   }
 
+  static Future<BitmapDescriptor> _buildSelectionPin({
+    required bool isPickup,
+  }) async {
+    const width = 48.0;
+    const height = 88.0;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    final color = isPickup ? pickupColor : destinationColor;
+    const head = 28.0;
+    final headCenter = Offset(width / 2, head / 2 + 2);
+
+    canvas.drawCircle(
+      Offset(width / 2, height - 4),
+      6,
+      Paint()..color = const Color(0x33000000),
+    );
+    canvas.drawLine(
+      Offset(width / 2, head + 2),
+      Offset(width / 2, height - 2),
+      Paint()
+        ..color = const Color(0xFF111111)
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round,
+    );
+    if (isPickup) {
+      canvas.drawCircle(headCenter, head / 2, Paint()..color = color);
+      canvas.drawCircle(headCenter, 5, Paint()..color = Colors.white);
+    } else {
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: headCenter, width: head, height: head),
+        const Radius.circular(7),
+      );
+      canvas.drawRRect(rect, Paint()..color = color);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromCenter(center: headCenter, width: 9, height: 9),
+          const Radius.circular(2),
+        ),
+        Paint()..color = Colors.white,
+      );
+    }
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(width.ceil(), height.ceil());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    return BitmapDescriptor.bytes(bytes!.buffer.asUint8List(), width: 28);
+  }
+
   /// Small transparent tuk-tuk. The source file is an opaque RGB PNG, so the
   /// white canvas is removed and the vehicle is cropped before it is drawn.
   static Future<BitmapDescriptor> _buildDriverMarker() async {
     final data = await rootBundle.load(driverAssetPath);
-    final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+    final codec = await ui.instantiateImageCodec(
+      data.buffer.asUint8List(),
+      targetWidth: 180,
+    );
     final frame = await codec.getNextFrame();
     final src = frame.image;
     final raw = await src.toByteData(format: ui.ImageByteFormat.rawRgba);

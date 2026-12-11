@@ -17,14 +17,6 @@ class StreetAddressFormatter {
   }) {
     if (results == null || results.isEmpty) return null;
 
-    final landmark = _landmarkLabel(
-      results,
-      isArabic: isArabic,
-      pinLatitude: pinLatitude,
-      pinLongitude: pinLongitude,
-    );
-    if (landmark != null) return landmark;
-
     String? routeResultLabel;
     String? componentRouteLabel;
     String? formattedSegmentLabel;
@@ -48,7 +40,7 @@ class StreetAddressFormatter {
       if (label != null &&
           label.isNotEmpty &&
           (hasRouteComponent || isRouteResult) &&
-          looksLikeStreetName(label) &&
+          !isCoarseAdminLabel(label) &&
           isDisplayableAddress(label, isArabic: isArabic)) {
         return label;
       }
@@ -74,23 +66,66 @@ class StreetAddressFormatter {
     ]) {
       if (candidate != null &&
           candidate.isNotEmpty &&
+          !isCoarseAdminLabel(candidate) &&
           looksLikeStreetName(candidate) &&
           isDisplayableAddress(candidate, isArabic: isArabic)) {
         return candidate;
       }
     }
 
-    for (final candidate in [
-      routeResultLabel,
-      componentRouteLabel,
-      formattedSegmentLabel,
-    ]) {
-      if (candidate != null &&
-          isDisplayableAddress(candidate, isArabic: isArabic)) {
-        return candidate;
-      }
-    }
+    final landmark = _landmarkLabel(
+      results,
+      isArabic: isArabic,
+      pinLatitude: pinLatitude,
+      pinLongitude: pinLongitude,
+    );
+    if (landmark != null && !isCoarseAdminLabel(landmark)) return landmark;
     return null;
+  }
+
+  /// True when the text is only a governorate, district, or town name.
+  static bool isCoarseAdminLabel(String value) {
+    final parts = _splitAddressParts(value);
+    if (parts.isEmpty) return true;
+    if (_streetHintPattern.hasMatch(value)) return false;
+    return parts.every(_isAdminToken);
+  }
+
+  static bool _isAdminToken(String value) {
+    final key = value
+        .toLowerCase()
+        .replaceAll(RegExp(r'[\s\-\.]+'), ' ')
+        .trim();
+    const tokens = {
+      'babylon',
+      'babil',
+      'بابل',
+      'محافظة بابل',
+      'al shomali',
+      'al shawmali',
+      'al shumali',
+      'shomali',
+      'shawmali',
+      'shumali',
+      'الشوملي',
+      'ناحية الشوملي',
+      'al shawmali subdistrict',
+      'al shomali subdistrict',
+      'hashimiya',
+      'al hashimiya',
+      'al hashimiyah',
+      'الهاشمية',
+      'قضاء الهاشمية',
+      'iraq',
+      'العراق',
+      'governorate',
+      'district',
+      'subdistrict',
+      'محافظة',
+      'قضاء',
+      'ناحية',
+    };
+    return tokens.contains(key);
   }
 
   /// A label the customer can read. Arabic mode keeps Arabic names only.
@@ -105,6 +140,9 @@ class StreetAddressFormatter {
     if (RegExp(r'^(طريق|route|road)\s*\d+$', caseSensitive: false)
         .hasMatch(trimmed)) {
       return false;
+    }
+    if (RegExp(r'^[23456789CFGHJMPQRVWX]{4,8}\+').hasMatch(trimmed)) {
+      return true;
     }
     if (isArabic && !RegExp(r'[\u0600-\u06FF]').hasMatch(trimmed)) return false;
     return true;
@@ -291,14 +329,14 @@ class StreetAddressFormatter {
   static bool looksLikeStreetName(String value) {
     final trimmed = value.trim();
     if (trimmed.isEmpty) return false;
+    if (isCoarseAdminLabel(trimmed)) return false;
     if (_streetHintPattern.hasMatch(trimmed)) return true;
 
     final parts = _splitAddressParts(trimmed);
     if (parts.length >= 2) {
       return looksLikeStreetName(parts.first);
     }
-
-    return trimmed.length > 8;
+    return false;
   }
 
   static String? firstStreetLikeSegment(
@@ -315,11 +353,7 @@ class StreetAddressFormatter {
       }
     }
 
-    if (parts.length >= 2) {
-      return _joinStreetAndArea(parts[0], parts[1], isArabic: isArabic);
-    }
-
-    return parts.first;
+    return null;
   }
 
   static bool _componentsHaveRoute(List<dynamic>? components) {

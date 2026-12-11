@@ -8,8 +8,10 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/place_search_policy.dart';
+import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
-import 'package:hilla_ride/features/customer/widgets/ride_search_panel.dart';
+import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
+import 'package:hilla_ride/core/widgets/selection_map_pin.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
@@ -51,12 +53,18 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   Offset _pinScreenOffset = Offset.zero;
   var _pinOffsetReady = false;
   var _labelRequest = 0;
+  BitmapDescriptor? _keptPin;
 
   @override
   void initState() {
     super.initState();
     _selectedPoint =
         widget.initialPoint ?? widget.region.searchCenter;
+    if (widget.keptMarker != null) {
+      unawaited(MapMarkerIcons.selectionPin(isPickup: true).then((icon) {
+        if (mounted) setState(() => _keptPin = icon);
+      }));
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _updatePinScreenOffset();
       _loadLabel();
@@ -100,7 +108,11 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
       setState(() {
         _label = trimmed.isEmpty
-            ? widget.region.label(isArabic: isArabic)
+            ? PlusCode.label(
+                latitude: point.latitude,
+                longitude: point.longitude,
+                area: widget.region.label(isArabic: isArabic),
+              )
             : trimmed;
       });
     } finally {
@@ -215,7 +227,9 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       Marker(
         markerId: const MarkerId('confirmed-pickup'),
         position: LatLng(kept.latitude, kept.longitude),
-        icon: BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueGreen),
+        icon: _keptPin ??
+            BitmapDescriptor.defaultMarkerWithHue(BitmapDescriptor.hueOrange),
+        anchor: const Offset(0.5, 1),
         zIndexInt: 1,
       ),
     };
@@ -227,9 +241,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     final media = MediaQuery.of(context);
     final topInset = media.padding.top + kToolbarHeight;
     final mapHeight = media.size.height - topInset - _bottomPanelHeight;
-    final pinColor = widget.isPickup
-        ? MapMarkerColors.pickup
-        : MapMarkerColors.destination;
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -256,87 +267,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
             height: mapHeight,
             child: IgnorePointer(
               child: Center(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black26,
-                            blurRadius: 4,
-                            offset: Offset(0, 2),
-                          ),
-                        ],
-                      ),
-                      child: Text(
-                        widget.isPickup ? l10n.pickup : l10n.destination,
-                        style: const TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    widget.isPickup
-                        ? Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: pinColor,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                            child: Center(
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: const BoxDecoration(
-                                  color: Colors.white,
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                            ),
-                          )
-                        : Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: pinColor,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: Colors.white, width: 3),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Colors.black26,
-                                  blurRadius: 4,
-                                ),
-                              ],
-                            ),
-                            child: Center(
-                              child: Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(2),
-                                ),
-                              ),
-                            ),
-                          ),
-                  ],
-                ),
+                child: SelectionMapPin(isPickup: widget.isPickup),
               ),
             ),
           ),

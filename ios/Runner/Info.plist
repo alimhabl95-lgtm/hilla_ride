@@ -47,7 +47,7 @@
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Hello Tuk-Tuk uses your location while you use the app to set your pickup point, show nearby drivers, and share your position with your driver or customer during a ride. Drivers' location is also used to receive ride requests in their service area.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Hello Tuk-Tuk uses your location while you use the app to set your pickup point, show nearby drivers, and share your position with your driver or customer during a ride. The app does not track your location in the background.</string>
+	<string>Hello Tuk-Tuk shares a driver's location during an active trip so the customer can see the tuk-tuk, including while the driver is using navigation.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Hello Tuk-Tuk uses the microphone only when you record a voice message to your driver or customer during a ride.</string>
 	<key>NSCameraUsageDescription</key>
@@ -66,6 +66,7 @@
 	<array>
 		<string>fetch</string>
 		<string>remote-notification</string>
+		<string>location</string>
 	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

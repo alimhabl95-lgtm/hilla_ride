@@ -180,8 +180,21 @@ async function forgetPushToken(token) {
 }
 
 const RIDE_OFFER_TTL_MS = 120 * 1000;
+const { pointInsideSub } = require("./driver_work_area");
+const assignedAreaCache = new Map();
 
-function driverEligibleForRideOffer(driverData, ride) {
+async function assignedAreaDoc(subId) {
+  const id = String(subId || "").trim();
+  if (!id) return null;
+  const cached = assignedAreaCache.get(id);
+  if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.sub;
+  const snap = await admin.firestore().collection("serviceSubDistricts").doc(id).get();
+  const sub = snap.exists ? snap.data() : null;
+  assignedAreaCache.set(id, { sub, at: Date.now() });
+  return sub;
+}
+
+async function driverEligibleForRideOffer(driverData, ride) {
   if (!driverData || driverData.isOnline !== true) return false;
   if (driverData.hasActiveRide === true) return false;
   if (driverData.isBlocked === true || driverData.isRemoved === true) return false;
@@ -191,7 +204,9 @@ function driverEligibleForRideOffer(driverData, ride) {
   }
   const rideSub = String(ride.subDistrictId || "").trim();
   const driverSub = String(driverData.assignedSubDistrictId || "").trim();
-  return Boolean(rideSub) && driverSub === rideSub;
+  if (!rideSub || driverSub !== rideSub) return false;
+  const area = await assignedAreaDoc(driverSub);
+  return pointInsideSub(area, Number(driverData.latitude), Number(driverData.longitude));
 }
 
 async function resolveDriverPushToken(driverId, driverData) {
@@ -261,7 +276,7 @@ async function claimCustomerAcceptPush(rideId) {
 }
 
 async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
-  if (!driverEligibleForRideOffer(driverData, ride)) return false;
+  if (!(await driverEligibleForRideOffer(driverData, ride))) return false;
   const token = await resolveDriverPushToken(driverId, driverData);
   if (!token) {
     functions.logger.warn("ride offer skipped, missing FCM token", { driverId, rideId });
@@ -393,6 +408,9 @@ async function syncMapPresenceFromDriver(driverId, driverData, rideStatus) {
 
   // Empty/blocked wallet: hide from customer available map. Ongoing trips use
   // ride docs, not available presence, so accepted rides stay intact.
+  const assignedSub = String(driverData.assignedSubDistrictId || "").trim();
+  const assignedArea = assignedSub ? await assignedAreaDoc(assignedSub) : null;
+  const insideAssignedArea = pointInsideSub(assignedArea, lat, lng);
   const shouldPublish =
     isOnline &&
     approved &&
@@ -400,6 +418,7 @@ async function syncMapPresenceFromDriver(driverId, driverData, rideStatus) {
     !walletSuspended &&
     Number.isFinite(lat) &&
     Number.isFinite(lng) &&
+    insideAssignedArea &&
     status === "available";
 
   if (!shouldPublish) {
@@ -622,7 +641,7 @@ exports.onRideUpdated = functions.firestore
         if (driverData.isFakeDriver && driverData.autoAcceptRides) {
           continue;
         }
-        if (!driverEligibleForRideOffer(driverData, after)) {
+        if (!(await driverEligibleForRideOffer(driverData, after))) {
           continue;
         }
         await driverRef.set(
@@ -696,7 +715,7 @@ exports.onRideUpdated = functions.firestore
           acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
           notifyCustomer: true,
         });
-      } else if (driverEligibleForRideOffer(driverData, after)) {
+      } else if (await driverEligibleForRideOffer(driverData, after)) {
         await sendDriverRideOffer(after.driverId, driverData, rideId, after);
       }
     }

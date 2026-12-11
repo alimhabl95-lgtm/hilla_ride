@@ -8,6 +8,9 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/geo_polygon.dart';
+import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -63,6 +66,8 @@ class NotificationService {
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _driverProfileSubscription;
   static String _driverSubDistrictId = '';
+  static double? _driverLat;
+  static double? _driverLng;
   static String _driverAlertUid = '';
   static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
       _pendingOfferRideSubscription;
@@ -689,6 +694,7 @@ class NotificationService {
             rideSub != _driverSubDistrictId) {
           continue;
         }
+        if (!_driverInsideAssignedArea()) continue;
         final rejected = (data['rejectedDriverIds'] as List<dynamic>?)
                 ?.map((e) => e.toString())
                 .toList() ??
@@ -720,6 +726,8 @@ class NotificationService {
             (data?['assignedSubDistrictId'] as String?)?.trim() ?? '';
         final previous = _driverSubDistrictId;
         _driverSubDistrictId = next;
+        _driverLat = (data?['latitude'] as num?)?.toDouble();
+        _driverLng = (data?['longitude'] as num?)?.toDouble();
         final pending = pendingDriverOfferRide;
         if (previous != next &&
             next.isNotEmpty &&
@@ -818,6 +826,8 @@ class NotificationService {
     _driverDistrictOfferSubscription = null;
     _driverProfileSubscription = null;
     _driverSubDistrictId = '';
+    _driverLat = null;
+    _driverLng = null;
     _driverAlertUid = '';
     _customerRideSubscription = null;
     _lastCustomerRideStatus = null;
@@ -864,6 +874,24 @@ class NotificationService {
     });
   }
 
+  /// GPS must sit inside the selected work area before a new offer is shown.
+  /// A missing fix does not block the offer; the server still checks it.
+  static bool _driverInsideAssignedArea() {
+    final lat = _driverLat;
+    final lng = _driverLng;
+    final subId = _driverSubDistrictId;
+    if (lat == null || lng == null || subId.isEmpty) return true;
+    final sub = ServiceAreaCatalog.instance.subDistrictConfig(subId);
+    if (sub == null) return true;
+    final hasPolygon = sub.boundary != null && sub.boundary!.length >= 3;
+    return GeoPolygon.isWithinBoundary(
+      point: LatLng(lat, lng),
+      center: sub.center,
+      radiusKm: hasPolygon ? sub.searchRadiusKm : sub.searchRadiusKm + 2,
+      storedBoundary: sub.boundary,
+    );
+  }
+
   /// Offer popup only when this driver's approved ناحية matches the pickup.
   static Future<Ride?> _rideIfInDriverArea(String rideId) async {
     if (rideId.isEmpty) return null;
@@ -892,6 +920,10 @@ class NotificationService {
       if (rideSub.isEmpty || driverSub.isEmpty || rideSub != driverSub) {
         return null;
       }
+      _driverLat = (driver['latitude'] as num?)?.toDouble();
+      _driverLng = (driver['longitude'] as num?)?.toDouble();
+      _driverSubDistrictId = driverSub;
+      if (!_driverInsideAssignedArea()) return null;
       final offered = (data['offeredDriverIds'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??

@@ -1,4 +1,5 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
+const { pointInsideSub } = require("./driver_work_area");
 const { planDriverCancel } = require("./ride_redistribute");
 const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
@@ -495,6 +496,7 @@ function createRidesModule({
       const lat = Number(d.latitude);
       const lng = Number(d.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      if (!pointInsideSub(subSnap.data() || {}, lat, lng)) continue;
       const km = haversineKm(pickupLat, pickupLng, lat, lng);
       if (km > searchRadiusKm) continue;
       candidates.push({ id: doc.id, km });

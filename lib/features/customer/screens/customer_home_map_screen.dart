@@ -447,7 +447,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
           markerId: const MarkerId('pickup'),
           position: LatLng(_pickup!.latitude, _pickup!.longitude),
           icon: _pickupMarkerIcon!,
-          anchor: const Offset(0.5, 0.72),
+          anchor: const Offset(0.5, 1),
           zIndexInt: 2,
         ),
       );
@@ -461,7 +461,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
               BitmapDescriptor.defaultMarkerWithHue(
                 BitmapDescriptor.hueAzure,
               ),
-          anchor: const Offset(0.5, 0.72),
+          anchor: const Offset(0.5, 1),
           zIndexInt: 2,
         ),
       );

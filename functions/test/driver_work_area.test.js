@@ -40,7 +40,7 @@ test("keeps the original registered area and allows a GPS match", () => {
   assert.equal(plan.registeredSubDistrictId, "shumali");
 });
 
-test("rejects a GPS point outside the selected area", () => {
+test("saves the selected area before the driver arrives there", () => {
   const plan = planWorkAreaChange({
     driver: { assignedSubDistrictId: "shumali" },
     sub,
@@ -48,5 +48,11 @@ test("rejects a GPS point outside the selected area", () => {
     lng: 45.5,
     hasActiveRide: false,
   });
-  assert.equal(plan.code, "outside_area");
+  assert.equal(plan.ok, true);
+});
+
+test("a far GPS point is outside the area used for ride offers", () => {
+  const { pointInsideSub } = require("../driver_work_area");
+  assert.equal(pointInsideSub(sub, 33.5, 45.5), false);
+  assert.equal(pointInsideSub(sub, 32.37, 44.65), true);
 });

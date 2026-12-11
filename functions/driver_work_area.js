@@ -23,7 +23,8 @@ function planWorkAreaChange({ driver, sub, lat, lng, hasActiveRide }) {
   if (!Array.isArray(sub.services) || !sub.services.includes("ride")) {
     return { ok: false, code: "area_inactive" };
   }
-  if (!pointInsideSub(sub, lat, lng)) return { ok: false, code: "outside_area" };
+  // The selected area is saved immediately. Ride offers still require the
+  // driver's live GPS to be inside that area.
   const currentSub = String((driver && driver.assignedSubDistrictId) || "");
   const registeredSub = String((driver && driver.registeredSubDistrictId) || "");
   return {

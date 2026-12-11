@@ -10,7 +10,8 @@ void main() {
       isAr: true,
     );
     expect(label, contains('Al Hashimiyah'));
-    expect(label, contains('32.37000, 44.65000'));
+    expect(label, contains('+'));
+    expect(label, isNot(contains('32.37000')));
   });
 
   test('an Arabic name is not rewritten', () {

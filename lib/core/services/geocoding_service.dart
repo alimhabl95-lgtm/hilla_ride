@@ -12,6 +12,7 @@ import 'package:hilla_ride/core/services/places_gateway.dart';
 import 'package:uuid/uuid.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:hilla_ride/core/utils/street_address_formatter.dart';
 import 'package:hilla_ride/core/services/web_geocoding_stub.dart'
     if (dart.library.js_interop) 'package:hilla_ride/core/services/web_geocoding_web.dart';
@@ -952,7 +953,13 @@ out center 40;
     }
 
     if (preferStreet) {
-      return '';
+      final area = region?.label(isArabic: isArabic) ?? '';
+      final label = PlusCode.label(
+        latitude: point.latitude,
+        longitude: point.longitude,
+        area: area,
+      );
+      return publish(label) ?? label;
     }
 
     if (region != null) {

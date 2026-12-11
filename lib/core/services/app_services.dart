@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:geolocator/geolocator.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:hilla_ride/core/auth/auth_error_messages.dart';
 import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
@@ -983,11 +984,9 @@ class DriverService {
     final filter = MapPresenceConfig.gpsDistanceFilterMeters(
       tripMapAttached: _tripMapListeners > 0,
     );
+    unawaited(_ensureTripLocationPermission());
     final next = Geolocator.getPositionStream(
-      locationSettings: LocationSettings(
-        distanceFilter: filter,
-        accuracy: LocationAccuracy.best,
-      ),
+      locationSettings: _tripLocationSettings(filter),
     ).listen((position) async {
       if (!_localFixes.isClosed) _localFixes.add(position);
       await _writeDriverLocation(driverId, position);
@@ -1001,6 +1000,45 @@ class DriverService {
     if (previous != null && !identical(previous, next)) {
       await previous.cancel();
     }
+  }
+
+  Future<void> _ensureTripLocationPermission() async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      final always = await Permission.locationAlways.status;
+      if (!always.isGranted) {
+        await Permission.locationAlways.request();
+      }
+    }
+  }
+
+  LocationSettings _tripLocationSettings(int distanceFilter) {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.best,
+        distanceFilter: distanceFilter,
+        foregroundNotificationConfig: const ForegroundNotificationConfig(
+          notificationTitle: 'Hello Tuk-Tuk',
+          notificationText: 'مشاركة موقع التوك توك أثناء الرحلة',
+          enableWakeLock: true,
+          setOngoing: true,
+        ),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.best,
+        activityType: ActivityType.automotiveNavigation,
+        distanceFilter: distanceFilter,
+        pauseLocationUpdatesAutomatically: false,
+        showBackgroundLocationIndicator: true,
+        allowBackgroundLocationUpdates: true,
+      );
+    }
+    return LocationSettings(
+      accuracy: LocationAccuracy.best,
+      distanceFilter: distanceFilter,
+    );
   }
 
   Future<void> _writeDriverLocation(

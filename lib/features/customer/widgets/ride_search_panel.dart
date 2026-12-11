@@ -485,8 +485,8 @@ class _BottomSheetSearch extends StatelessWidget {
 class MapMarkerColors {
   MapMarkerColors._();
 
-  static const Color pickup = AppBrandAssets.brandGold;
-  static const Color destination = AppBrandAssets.brandTeal;
+  static const Color pickup = Color(0xFFFF7A00);
+  static const Color destination = Color(0xFF1A73E8);
 }
 
 class _TripSearchField extends StatelessWidget {

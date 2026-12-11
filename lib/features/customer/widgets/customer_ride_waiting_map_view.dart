@@ -143,13 +143,13 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
         markerId: const MarkerId('pickup'),
         position: _pickup,
         icon: _pickupIcon!,
-        anchor: const Offset(0.5, 0.72),
+        anchor: const Offset(0.5, 1),
       ),
       Marker(
         markerId: const MarkerId('destination'),
         position: _destination,
         icon: _destinationIcon!,
-        anchor: const Offset(0.5, 0.72),
+        anchor: const Offset(0.5, 1),
       ),
     };
   }

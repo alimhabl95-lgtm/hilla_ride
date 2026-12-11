@@ -16,7 +16,6 @@ import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
-import 'package:hilla_ride/core/utils/android_waze_navigation.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
@@ -273,14 +272,14 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
         markerId: const MarkerId('pickup'),
         position: pickup,
         icon: _pickupMarkerIcon!,
-        anchor: const Offset(0.5, 0.72),
+        anchor: const Offset(0.5, 1),
         zIndexInt: 2,
       ),
       Marker(
         markerId: const MarkerId('destination'),
         position: destination,
         icon: _destinationMarkerIcon!,
-        anchor: const Offset(0.5, 0.72),
+        anchor: const Offset(0.5, 1),
         zIndexInt: 2,
       ),
     };
@@ -302,19 +301,6 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
     }
 
     return markers;
-  }
-
-  Future<void> _openWaze(double latitude, double longitude) async {
-    if (!AndroidWazeNavigation.isSupported) return;
-    final opened = await AndroidWazeNavigation.openPreview(
-      latitude: latitude,
-      longitude: longitude,
-    );
-    if (opened || !mounted) return;
-    final l10n = AppLocalizations.of(context)!;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(l10n.navigationAppUnavailable)),
-    );
   }
 
   @override
@@ -485,7 +471,11 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                       ],
                     ),
                   ),
-                  Container(
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxHeight: MediaQuery.sizeOf(context).height * 0.42,
+                    ),
+                    child: Container(
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: const BorderRadius.vertical(
@@ -495,6 +485,7 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                     ),
                     child: SafeArea(
                       top: false,
+                      child: SingleChildScrollView(
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.lg,
@@ -619,35 +610,6 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                               tone: AppBannerTone.info,
                             ),
                             const SizedBox(height: AppSpacing.md),
-                            if (AndroidWazeNavigation.isSupported) ...[
-                              if (driverPos != null)
-                                AppPrimaryButton(
-                                  label: l10n.driverOnWaze,
-                                  icon: Icons.navigation_outlined,
-                                  onPressed: () {
-                                    final livePos = driverPos;
-                                    if (livePos == null) return;
-                                    unawaited(
-                                      _openWaze(
-                                        livePos.latitude,
-                                        livePos.longitude,
-                                      ),
-                                    );
-                                  },
-                                ),
-                              const SizedBox(height: AppSpacing.sm),
-                              AppSecondaryButton(
-                                label: l10n.destinationOnWaze,
-                                icon: Icons.flag_outlined,
-                                onPressed: () => unawaited(
-                                  _openWaze(
-                                    ride.destinationLat,
-                                    ride.destinationLng,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                            ],
                             AppSecondaryButton(
                               label: l10n.openChat,
                               icon: Icons.chat_bubble_outline,
@@ -691,6 +653,8 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                           ],
                         ),
                       ),
+                      ),
+                    ),
                     ),
                   ),
                 ],
