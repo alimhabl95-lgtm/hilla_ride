@@ -1377,6 +1377,9 @@ class RideService {
 
   Never _rethrowRideCallable(Object error) {
     if (error is FirebaseFunctionsException) {
+      if (error.code == 'deadline-exceeded') {
+        throw StateError('request_timeout');
+      }
       final code = error.message ?? error.code;
       throw StateError(code);
     }
@@ -1480,7 +1483,12 @@ class RideService {
     } catch (_) {}
 
     try {
-      final result = await _functions.httpsCallable('createRide').call({
+      final result = await _functions
+          .httpsCallable(
+            'createRide',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
+          )
+          .call({
         'pickupLabel': pickupLabel,
         'destinationLabel': destinationLabel,
         if (pickupLabelAr.isNotEmpty && pickupLabelAr != pickupLabel.trim())
@@ -1930,7 +1938,12 @@ class RideService {
     required String driverId,
   }) async {
     try {
-      await _functions.httpsCallable('acceptRide').call({'rideId': rideId});
+      await _functions
+          .httpsCallable(
+            'acceptRide',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
+          )
+          .call({'rideId': rideId});
       NotificationService.clearDriverRideOffer(rideId);
     } catch (error) {
       _rethrowRideCallable(error);
@@ -2035,7 +2048,12 @@ class RideService {
     UserRole cancelledBy = UserRole.customer,
   }) async {
     try {
-      await _functions.httpsCallable('cancelRide').call({
+      await _functions
+          .httpsCallable(
+            'cancelRide',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
+          )
+          .call({
         'rideId': rideId,
         'cancelledBy': cancelledBy.value,
       });

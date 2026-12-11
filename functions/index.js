@@ -82,6 +82,7 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     const isBroadcast = data.type === "admin_broadcast";
     const dataOnly = options.dataOnly === true;
     const isDriverAlert =
+      soundName === "driver_alert" ||
       soundName === "driver_ride_request" ||
       soundName === "ride_alert_chord" ||
       soundName === "ride_alert_loud";
@@ -90,14 +91,14 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     const channelId = isBroadcast
       ? "admin_announcements_v3"
       : isDriverAlert
-        ? "driver_ride_requests_v17_alert"
+        ? "driver_ride_requests_v18_default"
         : isChat
           ? "ride_chat_messages_v7_alert"
           : isCustomerAlert
             ? "customer_ride_updates_v9_default"
             : "general_updates_v3";
     const rawSound = isDriverAlert
-      ? "driver_ride_request"
+      ? ""
       : isChat
         ? "chat_message"
         : isCustomerAlert
@@ -152,7 +153,10 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
     if (!dataOnly) {
       message.notification = { title, body };
       message.android.notification = {
-        channelId,
+        // Driver alerts omit the channel so each installed app uses its own
+        // default. Published apps keep their existing channel. This build's
+        // default channel plays the phone sound.
+        ...(isDriverAlert ? {} : { channelId }),
         ...(rawSound ? { sound: rawSound } : { defaultSound: true }),
         defaultVibrateTimings: true,
         priority: "max",
@@ -314,7 +318,7 @@ async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
       title: copy.title,
       body: copy.body,
     },
-    "driver_ride_request",
+    "driver_alert",
     {
       ttlMs: RIDE_OFFER_TTL_MS,
       collapseKey: `ride_${rideId}_${driverId}`,
@@ -6534,6 +6538,8 @@ exports.adminSeedPlaces = placesAdmin.adminSeedPlaces;
 exports.adminImportPlaces = placesAdmin.adminImportPlaces;
 exports.adminRollbackPlaceImport = placesAdmin.adminRollbackPlaceImport;
 exports.adminSavePlace = placesAdmin.adminSavePlace;
+exports.adminBulkPublishPlaces = placesAdmin.adminBulkPublishPlaces;
+exports.adminDeletePlace = placesAdmin.adminDeletePlace;
 exports.adminPublishAreaBoundaries = placesAdmin.adminPublishAreaBoundaries;
 exports.acceptRide = ridesRuntime.acceptRide;
 exports.rejectRide = ridesRuntime.rejectRide;

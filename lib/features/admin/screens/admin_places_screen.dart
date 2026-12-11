@@ -2,11 +2,19 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:excel/excel.dart';
+import 'package:excel/excel.dart' hide Border;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/place_text_match.dart';
+import 'package:hilla_ride/core/widgets/app_map.dart';
 import 'package:hilla_ride/features/admin/screens/import_file_bytes.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+/// Production places manager. The list is paged in the browser, and Firestore
+/// is read once into a local cache, then only for later changes.
 class AdminPlacesScreen extends StatefulWidget {
   const AdminPlacesScreen({super.key});
 
@@ -15,170 +23,471 @@ class AdminPlacesScreen extends StatefulWidget {
 }
 
 class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
+  static const _pageSize = 20;
+
   final _search = TextEditingController();
   var _area = 'all';
+  var _category = 'all';
   var _status = 'all';
+  var _page = 0;
+  var _loading = true;
+  var _syncing = false;
   var _busy = false;
-  var _places = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-
-  static const _areas = {
-    'shumali': 'الشوملي',
-    'madhatiyah': 'المدحتية',
-    'qasim': 'القاسم',
-    'hashimiya_center': 'الهاشمية',
-    'siyahi': 'السياحي',
-  };
+  var _error = '';
+  var _places = <_PlaceRow>[];
+  final _selected = <String>{};
 
   @override
   void initState() {
     super.initState();
-    _reload();
+    ServiceAreaCatalog.instance.addListener(_onAreas);
+    _open();
   }
 
   @override
   void dispose() {
+    ServiceAreaCatalog.instance.removeListener(_onAreas);
     _search.dispose();
     super.dispose();
   }
 
-  Future<void> _reload() async {
-    final snap = await FirebaseFirestore.instance.collection('places').limit(1200).get();
-    if (!mounted) return;
-    setState(() => _places = snap.docs);
+  void _onAreas() {
+    if (mounted) setState(() {});
   }
 
-  Future<void> _call(String name, [Map<String, Object?> data = const {}]) async {
+  Future<void> _open() async {
+    final cached = await _PlaceCache.read();
+    if (!mounted) return;
+    if (cached.isNotEmpty) {
+      setState(() {
+        _places = cached;
+        _loading = false;
+      });
+      await _sync(full: false);
+      return;
+    }
+    await _sync(full: true);
+  }
+
+  Future<void> _sync({required bool full}) async {
+    setState(() => _syncing = true);
+    final started = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+    try {
+      final merged = {for (final place in _places) place.id: place};
+      if (full) merged.clear();
+      if (!full) {
+        final catalog = await FirebaseFirestore.instance.doc('config/placesCatalog').get();
+        final removed = catalog.data()?['removedIds'];
+        if (removed is List) {
+          for (final id in removed) {
+            merged.remove('$id');
+          }
+        }
+        final since = await _PlaceCache.syncedAt();
+        if (since != null) {
+          QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
+          while (mounted) {
+            var query = FirebaseFirestore.instance
+                .collection('places')
+                .where('updatedAt', isGreaterThan: Timestamp.fromDate(since))
+                .orderBy('updatedAt')
+                .limit(200);
+            if (cursor != null) query = query.startAfterDocument(cursor);
+            final snap = await query.get();
+            for (final doc in snap.docs) {
+              merged[doc.id] = _PlaceRow.fromDoc(doc);
+            }
+            if (snap.docs.length < 200) break;
+            cursor = snap.docs.last;
+          }
+        }
+      } else {
+        QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
+        while (mounted) {
+          var query = FirebaseFirestore.instance
+              .collection('places')
+              .orderBy(FieldPath.documentId)
+              .limit(200);
+          if (cursor != null) query = query.startAfterDocument(cursor);
+          final snap = await query.get();
+          for (final doc in snap.docs) {
+            merged[doc.id] = _PlaceRow.fromDoc(doc);
+          }
+          if (!mounted) return;
+          setState(() {
+            _places = merged.values.toList();
+            _loading = false;
+            _error = '';
+          });
+          if (snap.docs.length < 200) break;
+          cursor = snap.docs.last;
+        }
+      }
+      if (!mounted) return;
+      final rows = merged.values.toList();
+      setState(() {
+        _places = rows;
+        _loading = false;
+        _error = '';
+      });
+      await _PlaceCache.write(rows, at: started);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _error = '$error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
+  List<_AreaChoice> get _areas {
+    final byId = <String, _AreaChoice>{};
+    for (final sub in ServiceAreaCatalog.instance.activeSubs) {
+      byId[sub.id] = _AreaChoice(sub.id, sub.nameAr, sub.center);
+    }
+    for (final place in _places) {
+      byId.putIfAbsent(
+        place.areaId,
+        () => _AreaChoice(place.areaId, place.areaId, const LatLng(32.37, 44.66)),
+      );
+    }
+    final list = byId.values.where((area) => area.id.isNotEmpty).toList();
+    list.sort((a, b) => a.label.compareTo(b.label));
+    return list;
+  }
+
+  String _areaLabel(String id) {
+    for (final area in _areas) {
+      if (area.id == id) return area.label;
+    }
+    return id;
+  }
+
+  List<String> get _categories {
+    final values = _places.map((place) => place.category).where((item) => item.isNotEmpty).toSet().toList();
+    values.sort();
+    return values;
+  }
+
+  bool _statusMatches(_PlaceRow place) {
+    switch (_status) {
+      case 'published':
+        return place.published;
+      case 'review':
+        return !place.published && place.status == 'review';
+      case 'inactive':
+      case 'rejected':
+      case 'rolled_back':
+        return place.status == _status;
+      default:
+        return true;
+    }
+  }
+
+  List<_PlaceRow> get _filtered {
+    return _places.where((place) {
+      if (_area != 'all' && place.areaId != _area) return false;
+      if (_category != 'all' && place.category != _category) return false;
+      if (!_statusMatches(place)) return false;
+      return placeTextMatches(_search.text, [place.nameAr, place.nameEn, place.category]);
+    }).toList()
+      ..sort((a, b) => a.nameAr.compareTo(b.nameAr));
+  }
+
+  Map<String, _AreaTotals> get _totals {
+    final totals = <String, _AreaTotals>{};
+    for (final place in _places) {
+      final bucket = totals.putIfAbsent(place.areaId, _AreaTotals.new);
+      if (place.published) {
+        bucket.published += 1;
+      } else if (place.status == 'review') {
+        bucket.pending += 1;
+      }
+    }
+    return totals;
+  }
+
+  Future<Map<String, dynamic>> _call(String name, [Map<String, Object?> data = const {}]) async {
     setState(() => _busy = true);
     try {
       final result = await FirebaseFunctions.instance.httpsCallable(name).call(data);
-      if (!mounted) return;
       final payload = Map<String, dynamic>.from(result.data as Map? ?? {});
       final duplicates = payload['duplicates'];
       if (duplicates is List && duplicates.isNotEmpty && data['confirmDuplicate'] != true) {
         final names = duplicates.map((item) => '${(item as Map)['nameAr'] ?? ''}').join('، ');
+        if (!mounted) return payload;
         final confirm = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
-            title: const Text('Possible duplicate'),
+            title: const Text('مكان مشابه موجود'),
             content: Text(names),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save anyway')),
+              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('إلغاء')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('حفظ رغم ذلك')),
             ],
           ),
         );
-        if (confirm == true && mounted) {
-          await _call(name, {...data, 'confirmDuplicate': true});
+        if (confirm == true) {
+          return _call(name, {...data, 'confirmDuplicate': true});
         }
-        return;
+        return payload;
       }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Saved')),
-      );
-      await _reload();
+      return payload;
     } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
+      }
+      rethrow;
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
-  List<QueryDocumentSnapshot<Map<String, dynamic>>> get _visible {
-    final query = _search.text.trim().toLowerCase();
-    return _places.where((doc) {
-      final data = doc.data();
-      if (_area != 'all' && data['areaId'] != _area) return false;
-      if (_status != 'all' && '${data['status']}' != _status) return false;
-      if (query.isEmpty) return true;
-      final blob = '${data['nameAr']} ${data['nameEn']} ${data['category']}'.toLowerCase();
-      return blob.contains(query);
-    }).toList();
+  void _upsert(_PlaceRow row) {
+    final next = [for (final place in _places) if (place.id != row.id) place, row];
+    setState(() => _places = next);
+    _PlaceCache.write(next);
   }
 
-  Map<String, Object?> _placePayload(
-    QueryDocumentSnapshot<Map<String, dynamic>> doc, {
-    required bool published,
-    String? status,
-  }) {
-    final data = doc.data();
-    return {
-      'id': doc.id,
-      'nameAr': data['nameAr'],
-      'nameEn': data['nameEn'],
-      'category': data['category'],
-      'lat': data['lat'],
-      'lng': data['lng'],
-      'areaId': data['areaId'],
-      'aliases': data['aliases'] ?? const [],
-      'source': data['source'] ?? 'admin',
-      'published': published,
-      if (status != null) 'status': status,
-    };
-  }
-
-  Future<void> _edit(QueryDocumentSnapshot<Map<String, dynamic>>? doc) async {
-    final data = doc?.data() ?? const <String, dynamic>{};
-    final nameAr = TextEditingController(text: '${data['nameAr'] ?? ''}');
-    final nameEn = TextEditingController(text: '${data['nameEn'] ?? ''}');
-    final category = TextEditingController(text: '${data['category'] ?? ''}');
-    final lat = TextEditingController(text: '${data['lat'] ?? ''}');
-    final lng = TextEditingController(text: '${data['lng'] ?? ''}');
-    var areaId = '${data['areaId'] ?? 'qasim'}';
-    var published = data['published'] == true;
-    final saved = await showDialog<bool>(
+  Future<void> _edit(_PlaceRow? place) async {
+    final saved = await showDialog<_PlaceDraft>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: Text(doc == null ? 'Add place' : 'Edit place'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(controller: nameAr, decoration: const InputDecoration(labelText: 'Arabic name')),
-                TextField(controller: nameEn, decoration: const InputDecoration(labelText: 'English name')),
-                TextField(controller: category, decoration: const InputDecoration(labelText: 'Category')),
-                TextField(controller: lat, decoration: const InputDecoration(labelText: 'Latitude')),
-                TextField(controller: lng, decoration: const InputDecoration(labelText: 'Longitude')),
-                DropdownButton<String>(
-                  value: areaId,
-                  isExpanded: true,
-                  items: [
-                    for (final entry in _areas.entries)
-                      DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-                  ],
-                  onChanged: (value) => setLocal(() => areaId = value ?? areaId),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Published'),
-                  value: published,
-                  onChanged: (value) => setLocal(() => published = value),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save')),
-          ],
+      builder: (_) => _PlaceEditor(place: place, areas: _areas),
+    );
+    if (saved == null) return;
+    final payload = <String, Object?>{
+      if (place != null) 'id': place.id,
+      'nameAr': saved.nameAr,
+      'nameEn': saved.nameEn,
+      'category': saved.category,
+      'lat': saved.point.latitude,
+      'lng': saved.point.longitude,
+      'areaId': saved.areaId,
+      'published': saved.published,
+      'status': saved.published ? 'published' : 'review',
+      'aliases': place?.aliases ?? const <String>[],
+      'source': place?.source ?? 'admin',
+    };
+    try {
+      final result = await _call('adminSavePlace', payload);
+      if (result['ok'] != true || !mounted) return;
+      final id = '${result['id'] ?? place?.id ?? ''}';
+      if (id.isEmpty) {
+        await _sync(full: false);
+        return;
+      }
+      _upsert(
+        _PlaceRow(
+          id: id,
+          nameAr: saved.nameAr,
+          nameEn: saved.nameEn,
+          category: saved.category,
+          areaId: saved.areaId,
+          status: saved.published ? 'published' : 'review',
+          published: saved.published,
+          lat: saved.point.latitude,
+          lng: saved.point.longitude,
+          aliases: place?.aliases ?? const [],
+          source: place?.source ?? 'admin',
         ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _setPublished(_PlaceRow place, {required bool published}) async {
+    try {
+      final result = await _call('adminSavePlace', {
+        'id': place.id,
+        'nameAr': place.nameAr,
+        'nameEn': place.nameEn,
+        'category': place.category,
+        'lat': place.lat,
+        'lng': place.lng,
+        'areaId': place.areaId,
+        'aliases': place.aliases,
+        'source': place.source,
+        'published': published,
+        'status': published ? 'published' : 'review',
+      });
+      if (result['ok'] == true) {
+        _upsert(place.copyWith(published: published, status: published ? 'published' : 'review'));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _delete(_PlaceRow place) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAr ? 'حذف المكان' : 'Delete place'),
+        content: Text(place.nameAr),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(isAr ? 'حذف' : 'Delete')),
+        ],
       ),
     );
-    if (saved != true) return;
-    final payload = <String, Object?>{
-      if (doc != null) 'id': doc.id,
-      'nameAr': nameAr.text.trim(),
-      'nameEn': nameEn.text.trim(),
-      'category': category.text.trim(),
-      'lat': double.tryParse(lat.text.trim()),
-      'lng': double.tryParse(lng.text.trim()),
-      'areaId': areaId,
-      'published': published,
-      'aliases': data['aliases'] ?? const [],
-    };
-    await _call('adminSavePlace', payload);
+    if (confirmed != true) return;
+    try {
+      await _call('adminDeletePlace', {'id': place.id});
+      final next = [for (final item in _places) if (item.id != place.id) item];
+      setState(() {
+        _places = next;
+        _selected.remove(place.id);
+      });
+      await _PlaceCache.write(next);
+    } catch (_) {}
+  }
+
+  Future<void> _publishSelected() async {
+    final ids = _selected.where((id) {
+      final match = _places.where((place) => place.id == id);
+      return match.isNotEmpty && !match.first.published;
+    }).toList();
+    if (ids.isEmpty) return;
+    try {
+      final result = await _call('adminBulkPublishPlaces', {'ids': ids});
+      if (result['ok'] != true) return;
+      setState(() {
+        _places = [
+          for (final place in _places)
+            ids.contains(place.id)
+                ? place.copyWith(published: true, status: 'published')
+                : place,
+        ];
+        _selected.clear();
+      });
+      await _PlaceCache.write(_places);
+    } catch (_) {}
+  }
+
+  Future<void> _view(_PlaceRow place) async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(place.nameAr),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(place.nameEn),
+            const SizedBox(height: 8),
+            Text('${_areaLabel(place.areaId)} · ${place.category}'),
+            Text(place.published ? (isAr ? 'منشور' : 'Published') : (isAr ? 'بانتظار المراجعة' : 'Pending')),
+            Text('${place.lat.toStringAsFixed(5)}, ${place.lng.toStringAsFixed(5)}'),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(isAr ? 'إغلاق' : 'Close')),
+        ],
+      ),
+    );
+  }
+
+  bool _samePlace(_PlaceRow place, Map<String, Object?> record) {
+    final name = normalizePlaceText('${record['nameAr'] ?? record['name'] ?? ''}');
+    if (name.isEmpty || name != normalizePlaceText(place.nameAr)) return false;
+    final area = '${record['areaId'] ?? ''}'.trim();
+    if (area.isNotEmpty && area != place.areaId) return false;
+    final lat = double.tryParse('${record['lat'] ?? ''}');
+    final lng = double.tryParse('${record['lng'] ?? ''}');
+    if (lat == null || lng == null) return true;
+    return (lat - place.lat).abs() < 0.0008 && (lng - place.lng).abs() < 0.0008;
+  }
+
+  Future<void> _importFile() async {
+    final file = await pickImportFile();
+    final bytes = file?.bytes;
+    if (file == null || bytes == null) return;
+    final name = file.name.toLowerCase();
+    final records = name.endsWith('.json') || name.endsWith('.csv')
+        ? _parseImport(utf8.decode(bytes))
+        : _parseExcel(bytes);
+    await _reviewImport(records);
+  }
+
+  Future<void> _importText() async {
+    final controller = TextEditingController();
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('JSON أو CSV'),
+        content: TextField(
+          controller: controller,
+          maxLines: 8,
+          decoration: const InputDecoration(
+            hintText: 'nameAr,lat,lng,areaId',
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('إلغاء')),
+          FilledButton(onPressed: () => Navigator.pop(context, controller.text), child: const Text('مراجعة')),
+        ],
+      ),
+    );
+    if (text == null || text.trim().isEmpty) return;
+    await _reviewImport(_parseImport(text));
+  }
+
+  Future<void> _reviewImport(List<Map<String, Object?>> records) async {
+    if (records.isEmpty || !mounted) return;
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    var valid = 0;
+    var invalid = 0;
+    var duplicate = 0;
+    final fresh = <Map<String, Object?>>[];
+    final seen = <String>{};
+    for (final record in records) {
+      final placeName = normalizePlaceText('${record['nameAr'] ?? record['name'] ?? ''}');
+      final lat = double.tryParse('${record['lat'] ?? ''}');
+      final lng = double.tryParse('${record['lng'] ?? ''}');
+      if (placeName.isEmpty || lat == null || lng == null) {
+        invalid += 1;
+        continue;
+      }
+      valid += 1;
+      final key = '$placeName|${record['areaId']}|${lat.toStringAsFixed(4)}|${lng.toStringAsFixed(4)}';
+      final exists = seen.contains(key) || _places.any((place) => _samePlace(place, record));
+      seen.add(key);
+      if (exists) {
+        duplicate += 1;
+        continue;
+      }
+      fresh.add(record);
+    }
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAr ? 'مراجعة الاستيراد' : 'Review import'),
+        content: Text(
+          isAr
+              ? 'السجلات ${records.length}\nالصالحة $valid\nالمكررة التي لن تُستورد $duplicate\nإحداثيات غير صالحة $invalid\nالجديد ${fresh.length}\n\nتُحفظ السجلات الجديدة للمراجعة ولا تُنشر تلقائياً.'
+              : 'Records ${records.length}\nValid $valid\nDuplicates skipped $duplicate\nInvalid coordinates $invalid\nNew ${fresh.length}\n\nNew records stay in review and are not published.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+          FilledButton(
+            onPressed: fresh.isEmpty ? null : () => Navigator.pop(context, true),
+            child: Text(isAr ? 'استيراد الجديد فقط' : 'Import new only'),
+          ),
+        ],
+      ),
+    );
+    if (approved != true || fresh.isEmpty) return;
+    final batchId = 'imp_${DateTime.now().millisecondsSinceEpoch}';
+    for (var index = 0; index < fresh.length; index += 200) {
+      final end = index + 200 > fresh.length ? fresh.length : index + 200;
+      await _call('adminImportPlaces', {
+        'records': fresh.sublist(index, end),
+        'batchId': batchId,
+      });
+    }
+    await _sync(full: false);
   }
 
   List<Map<String, Object?>> _parseImport(String text) {
@@ -186,17 +495,11 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     if (trimmed.startsWith('[')) {
       final decoded = jsonDecode(trimmed);
       if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map>()
-          .map((item) => Map<String, Object?>.from(item))
-          .toList();
+      return decoded.whereType<Map>().map((item) => Map<String, Object?>.from(item)).toList();
     }
-    final lines = trimmed
-        .split(RegExp(r'\r?\n'))
-        .where((line) => line.trim().isNotEmpty)
-        .toList();
+    final lines = trimmed.split(RegExp(r'\r?\n')).where((line) => line.trim().isNotEmpty).toList();
     if (lines.length < 2) return const [];
-    final headers = lines.first.split(',').map((item) => item.trim()).toList();
+    final headers = lines.first.split(',').map(_header).toList();
     return [
       for (final line in lines.skip(1))
         {
@@ -204,69 +507,6 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
             headers[i]: line.split(',')[i].trim(),
         },
     ];
-  }
-
-  String _norm(String value) => value.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
-
-  Future<void> _importFile() async {
-    final file = await pickImportFile();
-    final bytes = file?.bytes;
-    if (file == null || bytes == null) return;
-    final name = file.name.toLowerCase();
-    final records = name.endsWith('.json')
-        ? _parseImport(utf8.decode(bytes))
-        : name.endsWith('.csv')
-            ? _parseImport(utf8.decode(bytes))
-            : _parseExcel(bytes);
-    if (records.isEmpty || !mounted) return;
-    final existing = _places
-        .map((doc) => _norm('${doc.data()['nameAr'] ?? ''}'))
-        .where((item) => item.isNotEmpty)
-        .toSet();
-    final seen = <String>{};
-    var valid = 0;
-    var invalid = 0;
-    var duplicate = 0;
-    var outside = 0;
-    for (final record in records) {
-      final placeName = _norm('${record['nameAr'] ?? record['name'] ?? ''}');
-      final lat = double.tryParse('${record['lat'] ?? ''}');
-      final lng = double.tryParse('${record['lng'] ?? ''}');
-      final area = '${record['areaId'] ?? ''}'.trim();
-      if (placeName.isEmpty || lat == null || lng == null) {
-        invalid += 1;
-        continue;
-      }
-      valid += 1;
-      if (area.isNotEmpty && !_areas.containsKey(area)) outside += 1;
-      if (seen.contains(placeName) || existing.contains(placeName)) duplicate += 1;
-      seen.add(placeName);
-    }
-    final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final approved = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(isAr ? 'مراجعة الاستيراد' : 'Review import'),
-        content: Text(
-          isAr
-              ? 'السجلات ${records.length}\nالصالحة $valid\nالمكررة $duplicate\nإحداثيات غير صالحة $invalid\nخارج مناطق الخدمة المعروفة $outside\n\nتُحفظ السجلات للمراجعة ولا تُنشر تلقائياً.'
-              : 'Records ${records.length}\nValid $valid\nDuplicates $duplicate\nInvalid coordinates $invalid\nOutside known areas $outside\n\nRecords stay in review and are not published automatically.',
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(isAr ? 'إلغاء' : 'Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(isAr ? 'اعتماد الاستيراد' : 'Approve import')),
-        ],
-      ),
-    );
-    if (approved != true) return;
-    final batchId = 'imp_${DateTime.now().millisecondsSinceEpoch}';
-    for (var index = 0; index < records.length; index += 500) {
-      final end = index + 500 > records.length ? records.length : index + 500;
-      await _call('adminImportPlaces', {
-        'records': records.sublist(index, end),
-        'batchId': batchId,
-      });
-    }
   }
 
   List<Map<String, Object?>> _parseExcel(List<int> bytes) {
@@ -342,6 +582,7 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
                           onPressed: () async {
                             Navigator.pop(context);
                             await _call('adminRollbackPlaceImport', {'batchId': doc.id});
+                            await _sync(full: false);
                           },
                           child: Text(isAr ? 'تراجع' : 'Roll back'),
                         ),
@@ -356,171 +597,625 @@ class _AdminPlacesScreenState extends State<AdminPlacesScreen> {
     );
   }
 
-  Future<void> _importText() async {
-    final controller = TextEditingController();
-    final text = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Import JSON or CSV'),
-        content: TextField(
-          controller: controller,
-          maxLines: 8,
-          decoration: const InputDecoration(
-            hintText: 'nameAr,lat,lng,areaId\nالهاشمية,32.37,44.65,hashimiya_center',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text),
-            child: const Text('Queue for review'),
-          ),
-        ],
-      ),
-    );
-    if (text == null || text.trim().isEmpty) return;
-    final records = _parseImport(text);
-    if (records.isEmpty) return;
-    await _call('adminImportPlaces', {'records': records});
-  }
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
-    final visible = _visible;
-    final published = _places.where((doc) => doc.data()['published'] == true).length;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(isAr ? 'إدارة الأماكن' : 'Places'),
-      ),
-      body: Column(
+    final filtered = _filtered;
+    final pageCount = filtered.isEmpty ? 1 : ((filtered.length + _pageSize - 1) ~/ _pageSize);
+    final page = _page.clamp(0, pageCount - 1);
+    final start = page * _pageSize;
+    final visible = filtered.skip(start).take(_pageSize).toList();
+    final totals = _totals;
+    final published = _places.where((place) => place.published).length;
+    final pending = _places.where((place) => place.status == 'review').length;
+    final categories = _categories;
+    final areas = _areas;
+
+    return Material(
+      color: const Color(0xFFF7F8F6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-            child: Text(
-              isAr
-                  ? 'المنشورة $published من ${_places.length}. السجلات غير المراجعة تبقى مخفية عن الزبون.'
-                  : '$published published of ${_places.length}. Unreviewed records stay hidden from customers.',
+          SizedBox(
+            height: 76,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              children: [
+                _CountCard(
+                  title: isAr ? 'الكل' : 'All',
+                  published: published,
+                  pending: pending,
+                  isAr: isAr,
+                ),
+                for (final area in areas)
+                  if ((totals[area.id]?.published ?? 0) + (totals[area.id]?.pending ?? 0) > 0)
+                    _CountCard(
+                      title: area.label,
+                      published: totals[area.id]?.published ?? 0,
+                      pending: totals[area.id]?.pending ?? 0,
+                      isAr: isAr,
+                    ),
+              ],
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
             child: Wrap(
               spacing: 8,
               runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                FilledButton(
-                  onPressed: _busy ? null : () => _call('adminSeedPlaces'),
-                  child: Text(isAr ? 'استيراد قاعدة الأماكن' : 'Import place database'),
+                SizedBox(
+                  width: 280,
+                  child: TextField(
+                    controller: _search,
+                    onChanged: (_) => setState(() => _page = 0),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      hintText: isAr ? 'بحث بالعربي أو الإنجليزي' : 'Search Arabic or English',
+                      prefixIcon: const Icon(Icons.search),
+                      filled: true,
+                      fillColor: Colors.white,
+                    ),
+                  ),
                 ),
-                FilledButton.tonal(
-                  onPressed: _busy ? null : () => _call('adminPublishAreaBoundaries'),
-                  child: Text(isAr ? 'نشر حدود المناطق' : 'Publish area boundaries'),
+                _filterMenu(
+                  value: areas.any((area) => area.id == _area) ? _area : 'all',
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل المناطق' : 'All areas')),
+                    for (final area in areas) DropdownMenuItem(value: area.id, child: Text(area.label)),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _area = value ?? 'all';
+                    _page = 0;
+                  }),
                 ),
-                OutlinedButton(
-                  onPressed: _busy ? null : _importFile,
-                  child: Text(isAr ? 'استيراد ملف' : 'Import file'),
+                _filterMenu(
+                  value: categories.contains(_category) ? _category : 'all',
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل التصنيفات' : 'All categories')),
+                    for (final category in categories)
+                      DropdownMenuItem(value: category, child: Text(category)),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _category = value ?? 'all';
+                    _page = 0;
+                  }),
                 ),
-                OutlinedButton(
-                  onPressed: _busy ? null : _importText,
-                  child: Text(isAr ? 'استيراد JSON' : 'Import JSON'),
+                _filterMenu(
+                  value: _status,
+                  items: [
+                    DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل الحالات' : 'All statuses')),
+                    DropdownMenuItem(value: 'published', child: Text(isAr ? 'منشور' : 'Published')),
+                    DropdownMenuItem(value: 'review', child: Text(isAr ? 'بانتظار المراجعة' : 'Pending')),
+                    DropdownMenuItem(value: 'inactive', child: Text(isAr ? 'متوقف' : 'Inactive')),
+                    DropdownMenuItem(value: 'rejected', child: Text(isAr ? 'مرفوض' : 'Rejected')),
+                  ],
+                  onChanged: (value) => setState(() {
+                    _status = value ?? 'all';
+                    _page = 0;
+                  }),
                 ),
-                OutlinedButton(
-                  onPressed: _busy ? null : _importHistory,
-                  child: Text(isAr ? 'سجل الاستيراد' : 'Import history'),
-                ),
-                OutlinedButton(
+                FilledButton.icon(
                   onPressed: _busy ? null : () => _edit(null),
-                  child: Text(isAr ? 'إضافة مكان' : 'Add place'),
+                  icon: const Icon(Icons.add_location_alt_outlined),
+                  label: Text(isAr ? 'إضافة على الخريطة' : 'Add on map'),
                 ),
+                PopupMenuButton<String>(
+                  onSelected: (value) {
+                    if (value == 'file') _importFile();
+                    if (value == 'text') _importText();
+                    if (value == 'history') _importHistory();
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(value: 'file', child: Text(isAr ? 'استيراد Excel أو CSV أو JSON' : 'Import Excel, CSV, or JSON')),
+                    PopupMenuItem(value: 'text', child: Text(isAr ? 'لصق JSON أو CSV' : 'Paste JSON or CSV')),
+                    PopupMenuItem(value: 'history', child: Text(isAr ? 'سجل الاستيراد' : 'Import history')),
+                  ],
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Text(isAr ? 'استيراد' : 'Import'),
+                  ),
+                ),
+                if (_selected.isNotEmpty)
+                  FilledButton(
+                    onPressed: _busy ? null : _publishSelected,
+                    child: Text(isAr ? 'نشر المحدد (${_selected.length})' : 'Publish selected (${_selected.length})'),
+                  ),
+                IconButton(
+                  tooltip: isAr ? 'تحديث من قاعدة البيانات' : 'Reload from the database',
+                  onPressed: _syncing ? null : () => _sync(full: true),
+                  icon: const Icon(Icons.refresh),
+                ),
+                if (_syncing)
+                  const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)),
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: isAr ? 'بحث' : 'Search',
-                prefixIcon: const Icon(Icons.search),
-              ),
+          if (_error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(_error, style: const TextStyle(color: Color(0xFFB45309))),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Row(
-              children: [
-                Expanded(
-                  child: DropdownButton<String>(
-                    value: _area,
-                    isExpanded: true,
-                    items: [
-                      DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل المناطق' : 'All areas')),
-                      for (final entry in _areas.entries)
-                        DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-                    ],
-                    onChanged: (value) => setState(() => _area = value ?? 'all'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: DropdownButton<String>(
-                    value: _status,
-                    isExpanded: true,
-                    items: [
-                      DropdownMenuItem(value: 'all', child: Text(isAr ? 'كل الحالات' : 'All statuses')),
-                      DropdownMenuItem(value: 'published', child: Text(isAr ? 'منشور' : 'Published')),
-                      DropdownMenuItem(value: 'review', child: Text(isAr ? 'مراجعة' : 'Review')),
-                      DropdownMenuItem(value: 'rejected', child: Text(isAr ? 'مرفوض' : 'Rejected')),
-                      DropdownMenuItem(value: 'inactive', child: Text(isAr ? 'متوقف' : 'Inactive')),
-                    ],
-                    onChanged: (value) => setState(() => _status = value ?? 'all'),
-                  ),
-                ),
-              ],
-            ),
-          ),
           Expanded(
-            child: ListView.builder(
-              itemCount: visible.length,
-              itemBuilder: (context, index) {
-                final doc = visible[index];
-                final data = doc.data();
-                return ListTile(
-                  title: Text('${data['nameAr'] ?? ''}'),
-                  subtitle: Text('${_areas[data['areaId']] ?? data['areaId']} · ${data['status']} · ${data['category'] ?? ''}'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (data['published'] != true)
-                        IconButton(
-                          tooltip: isAr ? 'نشر' : 'Publish',
-                          onPressed: _busy
-                              ? null
-                              : () => _call('adminSavePlace', _placePayload(doc, published: true)),
-                          icon: const Icon(Icons.publish),
-                        ),
-                      IconButton(
-                        tooltip: isAr ? 'إيقاف' : 'Deactivate',
-                        onPressed: _busy
-                            ? null
-                            : () => _call('adminSavePlace', _placePayload(doc, published: false, status: 'inactive')),
-                        icon: const Icon(Icons.visibility_off_outlined),
+            child: _loading && _places.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : visible.isEmpty
+                    ? Center(child: Text(isAr ? 'لا توجد أماكن مطابقة' : 'No matching places'))
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+                        itemCount: visible.length,
+                        itemBuilder: (context, index) {
+                          final place = visible[index];
+                          return Card(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 8, 12, 4),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Checkbox(
+                                        value: _selected.contains(place.id),
+                                        onChanged: (checked) => setState(() {
+                                          if (checked == true) {
+                                            _selected.add(place.id);
+                                          } else {
+                                            _selected.remove(place.id);
+                                          }
+                                        }),
+                                      ),
+                                      Expanded(
+                                        child: Text(
+                                          place.nameAr,
+                                          style: const TextStyle(fontWeight: FontWeight.w700),
+                                        ),
+                                      ),
+                                      _StatusLabel(published: place.published, status: place.status, isAr: isAr),
+                                    ],
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsetsDirectional.only(start: 48),
+                                    child: Text(
+                                      '${place.nameEn} · ${_areaLabel(place.areaId)} · ${place.category}',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Wrap(
+                                    children: [
+                                      TextButton(onPressed: () => _view(place), child: Text(isAr ? 'عرض' : 'View')),
+                                      TextButton(onPressed: _busy ? null : () => _edit(place), child: Text(isAr ? 'تعديل' : 'Edit')),
+                                      if (!place.published)
+                                        TextButton(
+                                          onPressed: _busy ? null : () => _setPublished(place, published: true),
+                                          child: Text(isAr ? 'نشر' : 'Publish'),
+                                        )
+                                      else
+                                        TextButton(
+                                          onPressed: _busy ? null : () => _setPublished(place, published: false),
+                                          child: Text(isAr ? 'إلغاء النشر' : 'Unpublish'),
+                                        ),
+                                      TextButton(
+                                        onPressed: _busy ? null : () => _delete(place),
+                                        child: Text(isAr ? 'حذف' : 'Delete'),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                      IconButton(
-                        onPressed: _busy ? null : () => _edit(doc),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                    ],
+          ),
+          Material(
+            color: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Text(isAr
+                      ? '${filtered.isEmpty ? 0 : start + 1}–${start + visible.length} من ${filtered.length}'
+                      : '${filtered.isEmpty ? 0 : start + 1}–${start + visible.length} of ${filtered.length}'),
+                  const Spacer(),
+                  IconButton(
+                    onPressed: page > 0 ? () => setState(() => _page = page - 1) : null,
+                    icon: const Icon(Icons.chevron_left),
                   ),
-                );
-              },
+                  Text('${page + 1} / $pageCount'),
+                  IconButton(
+                    onPressed: page + 1 < pageCount ? () => setState(() => _page = page + 1) : null,
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
       ),
     );
+  }
+
+  Widget _filterMenu({
+    required String value,
+    required List<DropdownMenuItem<String>> items,
+    required ValueChanged<String?> onChanged,
+  }) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: DropdownButton<String>(
+          value: value,
+          items: items,
+          onChanged: onChanged,
+          underline: const SizedBox.shrink(),
+        ),
+      ),
+    );
+  }
+}
+
+class _CountCard extends StatelessWidget {
+  const _CountCard({
+    required this.title,
+    required this.published,
+    required this.pending,
+    required this.isAr,
+  });
+
+  final String title;
+  final int published;
+  final int pending;
+  final bool isAr;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 168,
+      margin: const EdgeInsetsDirectional.only(end: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(isAr ? 'منشور $published · بانتظار $pending' : 'Published $published · Pending $pending'),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusLabel extends StatelessWidget {
+  const _StatusLabel({required this.published, required this.status, required this.isAr});
+
+  final bool published;
+  final String status;
+  final bool isAr;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = published
+        ? (isAr ? 'منشور' : 'Published')
+        : status == 'review'
+            ? (isAr ? 'بانتظار' : 'Pending')
+            : status;
+    return Text(label, style: const TextStyle(fontWeight: FontWeight.w600));
+  }
+}
+
+class _PlaceEditor extends StatefulWidget {
+  const _PlaceEditor({required this.place, required this.areas});
+
+  final _PlaceRow? place;
+  final List<_AreaChoice> areas;
+
+  @override
+  State<_PlaceEditor> createState() => _PlaceEditorState();
+}
+
+class _PlaceEditorState extends State<_PlaceEditor> {
+  final _mapController = MapController();
+  late final TextEditingController _nameAr;
+  late final TextEditingController _nameEn;
+  late final TextEditingController _category;
+  late String _areaId;
+  late bool _published;
+  late LatLng _point;
+  var _moved = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final place = widget.place;
+    _nameAr = TextEditingController(text: place?.nameAr ?? '');
+    _nameEn = TextEditingController(text: place?.nameEn ?? '');
+    _category = TextEditingController(text: place?.category ?? '');
+    _areaId = place?.areaId ?? (widget.areas.isEmpty ? '' : widget.areas.first.id);
+    _published = place?.published ?? false;
+    _point = place == null ? _centerFor(_areaId) : LatLng(place.lat, place.lng);
+    _moved = place != null;
+  }
+
+  @override
+  void dispose() {
+    _nameAr.dispose();
+    _nameEn.dispose();
+    _category.dispose();
+    super.dispose();
+  }
+
+  LatLng _centerFor(String areaId) {
+    for (final area in widget.areas) {
+      if (area.id == areaId) return area.center;
+    }
+    return const LatLng(32.37, 44.66);
+  }
+
+  void _selectArea(String areaId) {
+    setState(() => _areaId = areaId);
+    if (_moved) return;
+    final center = _centerFor(areaId);
+    setState(() => _point = center);
+    _mapController.move(center, 15);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    return AlertDialog(
+      title: Text(widget.place == null ? (isAr ? 'إضافة مكان' : 'Add place') : (isAr ? 'تعديل مكان' : 'Edit place')),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: _nameAr, decoration: InputDecoration(labelText: isAr ? 'الاسم بالعربية' : 'Arabic name')),
+              TextField(controller: _nameEn, decoration: InputDecoration(labelText: isAr ? 'الاسم بالإنجليزية' : 'English name')),
+              TextField(controller: _category, decoration: InputDecoration(labelText: isAr ? 'التصنيف' : 'Category')),
+              const SizedBox(height: 8),
+              DropdownButton<String>(
+                value: widget.areas.any((area) => area.id == _areaId) ? _areaId : null,
+                isExpanded: true,
+                hint: Text(isAr ? 'منطقة الخدمة' : 'Service area'),
+                items: [
+                  for (final area in widget.areas)
+                    DropdownMenuItem(value: area.id, child: Text(area.label)),
+                ],
+                onChanged: (value) {
+                  if (value != null) _selectArea(value);
+                },
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 220,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: AppMap(
+                    mapController: _mapController,
+                    center: _point,
+                    zoom: 15,
+                    onTap: (_, point) => setState(() {
+                      _point = point;
+                      _moved = true;
+                    }),
+                    markers: [
+                      Marker(
+                        point: _point,
+                        width: 36,
+                        height: 36,
+                        alignment: Alignment.bottomCenter,
+                        child: const Icon(Icons.place, color: Color(0xFFB91C1C), size: 36),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text('${_point.latitude.toStringAsFixed(5)}, ${_point.longitude.toStringAsFixed(5)}'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(isAr ? 'منشور للزبائن' : 'Published for customers'),
+                value: _published,
+                onChanged: (value) => setState(() => _published = value),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(isAr ? 'إلغاء' : 'Cancel')),
+        FilledButton(
+          onPressed: () {
+            final nameAr = _nameAr.text.trim();
+            if (nameAr.isEmpty || _areaId.isEmpty) return;
+            Navigator.pop(
+              context,
+              _PlaceDraft(
+                nameAr: nameAr,
+                nameEn: _nameEn.text.trim(),
+                category: _category.text.trim(),
+                areaId: _areaId,
+                point: _point,
+                published: _published,
+              ),
+            );
+          },
+          child: Text(isAr ? 'حفظ' : 'Save'),
+        ),
+      ],
+    );
+  }
+}
+
+class _PlaceDraft {
+  const _PlaceDraft({
+    required this.nameAr,
+    required this.nameEn,
+    required this.category,
+    required this.areaId,
+    required this.point,
+    required this.published,
+  });
+
+  final String nameAr;
+  final String nameEn;
+  final String category;
+  final String areaId;
+  final LatLng point;
+  final bool published;
+}
+
+class _AreaChoice {
+  const _AreaChoice(this.id, this.label, this.center);
+
+  final String id;
+  final String label;
+  final LatLng center;
+}
+
+class _AreaTotals {
+  var published = 0;
+  var pending = 0;
+}
+
+class _PlaceRow {
+  const _PlaceRow({
+    required this.id,
+    required this.nameAr,
+    required this.nameEn,
+    required this.category,
+    required this.areaId,
+    required this.status,
+    required this.published,
+    required this.lat,
+    required this.lng,
+    required this.aliases,
+    required this.source,
+  });
+
+  factory _PlaceRow.fromDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    final aliases = data['aliases'];
+    return _PlaceRow(
+      id: doc.id,
+      nameAr: '${data['nameAr'] ?? ''}',
+      nameEn: '${data['nameEn'] ?? ''}',
+      category: '${data['category'] ?? ''}',
+      areaId: '${data['areaId'] ?? ''}',
+      status: '${data['status'] ?? ''}',
+      published: data['published'] == true,
+      lat: (data['lat'] as num?)?.toDouble() ?? 0,
+      lng: (data['lng'] as num?)?.toDouble() ?? 0,
+      aliases: aliases is List ? [for (final item in aliases) '$item'] : const [],
+      source: '${data['source'] ?? ''}',
+    );
+  }
+
+  factory _PlaceRow.fromJson(Map<String, dynamic> json) {
+    final aliases = json['aliases'];
+    return _PlaceRow(
+      id: '${json['id'] ?? ''}',
+      nameAr: '${json['nameAr'] ?? ''}',
+      nameEn: '${json['nameEn'] ?? ''}',
+      category: '${json['category'] ?? ''}',
+      areaId: '${json['areaId'] ?? ''}',
+      status: '${json['status'] ?? ''}',
+      published: json['published'] == true,
+      lat: (json['lat'] as num?)?.toDouble() ?? 0,
+      lng: (json['lng'] as num?)?.toDouble() ?? 0,
+      aliases: aliases is List ? [for (final item in aliases) '$item'] : const [],
+      source: '${json['source'] ?? ''}',
+    );
+  }
+
+  final String id;
+  final String nameAr;
+  final String nameEn;
+  final String category;
+  final String areaId;
+  final String status;
+  final bool published;
+  final double lat;
+  final double lng;
+  final List<String> aliases;
+  final String source;
+
+  Map<String, Object> toJson() => {
+        'id': id,
+        'nameAr': nameAr,
+        'nameEn': nameEn,
+        'category': category,
+        'areaId': areaId,
+        'status': status,
+        'published': published,
+        'lat': lat,
+        'lng': lng,
+        'aliases': aliases,
+        'source': source,
+      };
+
+  _PlaceRow copyWith({bool? published, String? status}) {
+    return _PlaceRow(
+      id: id,
+      nameAr: nameAr,
+      nameEn: nameEn,
+      category: category,
+      areaId: areaId,
+      status: status ?? this.status,
+      published: published ?? this.published,
+      lat: lat,
+      lng: lng,
+      aliases: aliases,
+      source: source,
+    );
+  }
+}
+
+class _PlaceCache {
+  static const _rowsKey = 'admin_places_rows_v1';
+  static const _atKey = 'admin_places_synced_at_v1';
+
+  static Future<List<_PlaceRow>> read() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_rowsKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return [
+        for (final item in decoded)
+          if (item is Map) _PlaceRow.fromJson(Map<String, dynamic>.from(item)),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<DateTime?> syncedAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_atKey);
+    if (raw == null || raw.isEmpty) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  static Future<void> write(List<_PlaceRow> rows, {DateTime? at}) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_rowsKey, jsonEncode([for (final row in rows) row.toJson()]));
+    await prefs.setString(_atKey, (at ?? DateTime.now().toUtc()).toIso8601String());
   }
 }

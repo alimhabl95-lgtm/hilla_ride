@@ -56,6 +56,9 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   final _localPlaces = LocalPlacesService();
   List<PlaceResult> _searchResults = const [];
   var _holdLabel = false;
+  var _confirming = false;
+  String _lockedLabel = '';
+  ll.LatLng? _lockedPoint;
   Offset _pinScreenOffset = Offset.zero;
   var _pinOffsetReady = false;
   var _labelRequest = 0;
@@ -99,30 +102,55 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     });
   }
 
+  bool _keepsLockedName(ll.LatLng point) {
+    final locked = _lockedPoint;
+    if (locked == null || _lockedLabel.trim().isEmpty) return false;
+    final meters = Geolocator.distanceBetween(
+      locked.latitude,
+      locked.longitude,
+      point.latitude,
+      point.longitude,
+    );
+    return meters < 40;
+  }
+
+  Future<String> _localPinLabel(ll.LatLng point) async {
+    final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
+    final areaId = widget.region.subDistrictId;
+    final places = LocalPlacesService();
+    var nearest = await places.nearest(
+      ll.LatLng(point.latitude, point.longitude),
+      maxMeters: 300,
+      areaId: areaId,
+    );
+    nearest ??= await places.nearest(
+      ll.LatLng(point.latitude, point.longitude),
+      maxMeters: 300,
+    );
+    final landmark = nearest == null
+        ? ''
+        : (isArabic
+            ? nearest.nameAr
+            : (nearest.nameEn.trim().isNotEmpty ? nearest.nameEn : nearest.nameAr));
+    if (landmark.trim().isNotEmpty && !PlusCode.looksLike(landmark)) {
+      return landmark.trim();
+    }
+    return widget.region.label(isArabic: isArabic);
+  }
+
   Future<void> _loadLabel() async {
     final request = ++_labelRequest;
     final point = _selectedPoint;
+    if (_keepsLockedName(point)) {
+      if (!mounted || request != _labelRequest) return;
+      setState(() => _label = _lockedLabel);
+      return;
+    }
     setState(() => _isLoadingLabel = true);
     try {
-      final geocoding = context.read<AppState>().geocodingService;
-      final label = await geocoding.reverseGeocode(
-        point,
-        acceptLanguage: Localizations.localeOf(context).languageCode,
-        region: widget.region,
-        preferStreet: true,
-      );
+      final label = await _localPinLabel(point);
       if (!mounted || request != _labelRequest) return;
-      final trimmed = label.trim();
-      final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
-      setState(() {
-        _label = trimmed.isEmpty
-            ? PlusCode.label(
-                latitude: point.latitude,
-                longitude: point.longitude,
-                area: widget.region.label(isArabic: isArabic),
-              )
-            : trimmed;
-      });
+      setState(() => _label = label);
     } finally {
       if (mounted && request == _labelRequest) {
         setState(() => _isLoadingLabel = false);
@@ -145,6 +173,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   Future<String?> _resolveStreetLabel() async {
+    if (_keepsLockedName(_selectedPoint)) return _lockedLabel.trim();
     if (_isLoadingLabel) {
       while (_isLoadingLabel && mounted) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -152,13 +181,17 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     }
 
     var label = _label.trim();
-    if (label.isNotEmpty && !_looksLikeCoordinateLabel(label)) {
+    if (label.isNotEmpty &&
+        !_looksLikeCoordinateLabel(label) &&
+        !PlusCode.looksLike(label)) {
       return label;
     }
 
     await _loadLabel();
     label = _label.trim();
-    if (label.isNotEmpty && !_looksLikeCoordinateLabel(label)) {
+    if (label.isNotEmpty &&
+        !_looksLikeCoordinateLabel(label) &&
+        !PlusCode.looksLike(label)) {
       return label;
     }
     return null;
@@ -168,11 +201,14 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       RegExp(r'^-?\d+\.\d{4,6},\s*-?\d+\.\d{4,6}$').hasMatch(value.trim());
 
   void _confirm() async {
+    if (_confirming) return;
+    setState(() => _confirming = true);
     final l10n = AppLocalizations.of(context)!;
     final geocoding = context.read<AppState>().geocodingService;
     final near = geocoding.isNearSelectedArea(widget.region, _selectedPoint);
     final inBox = BabilRegions.isInBabilServiceBox(_selectedPoint);
     if (!near && !inBox) {
+      if (mounted) setState(() => _confirming = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.searchOutsideRegion)),
       );
@@ -196,9 +232,18 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
         longitude: _selectedPoint.longitude,
       ),
     );
+    if (mounted) setState(() => _confirming = false);
   }
 
   void _scheduleLabelRefresh() {
+    if (_keepsLockedName(_selectedPoint)) {
+      if (mounted && _label != _lockedLabel) {
+        setState(() => _label = _lockedLabel);
+      }
+      return;
+    }
+    _lockedLabel = '';
+    _lockedPoint = null;
     if (_holdLabel) {
       _holdLabel = false;
       return;
@@ -236,6 +281,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   Future<void> _selectPlace(PlaceResult place) async {
     final target = LatLng(place.latitude, place.longitude);
     _holdLabel = true;
+    _lockedLabel = place.label;
+    _lockedPoint = ll.LatLng(place.latitude, place.longitude);
     _labelDebounce?.cancel();
     setState(() {
       _selectedPoint = ll.LatLng(place.latitude, place.longitude);
@@ -407,10 +454,16 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                         ),
                       const Spacer(),
                       FilledButton(
-                        onPressed: _confirm,
-                        child: Text(
-                          widget.confirmLabel ?? l10n.confirmLocation,
-                        ),
+                        onPressed: _confirming ? null : _confirm,
+                        child: _confirming
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : Text(
+                                widget.confirmLabel ?? l10n.confirmLocation,
+                              ),
                       ),
                     ],
                   ),

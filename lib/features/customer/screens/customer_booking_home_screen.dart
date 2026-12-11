@@ -148,6 +148,8 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
     if (_booking) return;
+    setState(() => _booking = true);
+    try {
     final fix = await CustomerLocationGuard.check(force: true);
     if (!mounted) return;
     if (!fix.canBook || fix.area == null) {
@@ -170,7 +172,6 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     setState(() {
       _fix = fix;
       _subDistrictId = subId;
-      _booking = true;
     });
 
     try {
@@ -229,6 +230,9 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
             districtId: districtId,
             subDistrictId: subId,
           );
+    } finally {
+      if (mounted) setState(() => _booking = false);
+    }
     } finally {
       if (mounted) setState(() => _booking = false);
     }

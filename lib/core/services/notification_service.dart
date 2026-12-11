@@ -87,7 +87,7 @@ class NotificationService {
   static var appInForeground = true;
   static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v17_alert';
+  static const _driverChannelId = 'driver_ride_requests_v18_default';
   static const _customerChannelId = 'customer_ride_updates_v9_default';
   static const _chatChannelId = 'ride_chat_messages_v7_alert';
   static const _generalChannelId = 'general_updates_v3';
@@ -306,6 +306,7 @@ class NotificationService {
     // A channel's sound cannot be changed after Android creates it.
     // Delete every previous id, including ones FCM may have created silently.
     for (final stale in const [
+      'driver_ride_requests_v17_alert',
       'driver_ride_requests_v16_default',
       'driver_ride_requests_v15_default',
       'driver_ride_requests_v14_default',
@@ -329,15 +330,14 @@ class NotificationService {
       AndroidNotificationChannel(
         _driverChannelId,
         'Driver ride requests',
-        description: 'New ride requests with sound and vibration',
+        description: 'New ride requests use the phone notification sound',
         importance: Importance.max,
         playSound: true,
-        sound: const RawResourceAndroidNotificationSound('driver_ride_request'),
         enableVibration: true,
         vibrationPattern: rideVibration,
         showBadge: true,
         enableLights: true,
-        ledColor: Color(0xFF0E948C),
+        ledColor: const Color(0xFF0E948C),
       ),
     );
     await androidPlugin.createNotificationChannel(
@@ -1247,12 +1247,12 @@ class NotificationService {
         ? _driverRideNotificationId
         : DateTime.now().millisecondsSinceEpoch.remainder(100000);
 
-    final androidSound = isDriver
-        ? 'driver_ride_request'
-        : isChat
-            ? 'chat_message'
+    final androidSound = isChat
+        ? 'chat_message'
+        : isDriver
+            ? ''
             : 'customer_ride_accepted';
-    final iosSound = '$androidSound.wav';
+    final iosSound = androidSound.isEmpty ? null : '$androidSound.wav';
     await _localNotifications.show(
       notificationId,
       title,
@@ -1269,7 +1269,9 @@ class NotificationService {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
-          sound: RawResourceAndroidNotificationSound(androidSound),
+          sound: androidSound.isEmpty
+              ? null
+              : RawResourceAndroidNotificationSound(androidSound),
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,

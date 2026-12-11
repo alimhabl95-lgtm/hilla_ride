@@ -33,6 +33,14 @@ class PlusCode {
     return '${raw.substring(0, 8)}+${raw.substring(8)}';
   }
 
+  static final RegExp _codePattern = RegExp(
+    r'[23456789CFGHJMPQRVWX]{4,}\+',
+    caseSensitive: false,
+  );
+
+  /// True when [value] is a raw Plus Code or starts with one.
+  static bool looksLike(String value) => _codePattern.hasMatch(value);
+
   /// Plus Code, with the selected area appended when it is already known.
   static String label({
     required double latitude,

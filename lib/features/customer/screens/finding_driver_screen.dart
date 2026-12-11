@@ -240,12 +240,13 @@ class _FindingDriverScreenState extends State<FindingDriverScreen>
                         label: l10n.cancel,
                         destructive: true,
                         onPressed: () async {
-                          _retryTimer?.cancel();
-                          setState(() => _started = false);
-                          await cancelCustomerRideAndExit(
+                          final cancelled = await cancelCustomerRideAndExit(
                             context,
                             widget.rideId,
                           );
+                          if (!cancelled || !mounted) return;
+                          _retryTimer?.cancel();
+                          setState(() => _started = false);
                         },
                       ),
                     ],

@@ -11,8 +11,8 @@ import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/core/services/places_gateway.dart';
 import 'package:uuid/uuid.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
-import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/plus_code.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/street_address_formatter.dart';
 import 'package:hilla_ride/core/services/web_geocoding_stub.dart'
     if (dart.library.js_interop) 'package:hilla_ride/core/services/web_geocoding_web.dart';
@@ -739,14 +739,16 @@ out center 40;
     final isArabic = languageCode == 'ar';
     final nearest = await _localPlaces.nearest(
       point,
-      maxMeters: 150,
+      maxMeters: 300,
       areaId: region?.subDistrictId,
     );
     if (nearest != null) {
       final landmark = isArabic
           ? nearest.nameAr
           : (nearest.nameEn.trim().isNotEmpty ? nearest.nameEn : nearest.nameAr);
-      if (landmark.trim().isNotEmpty) return landmark.trim();
+      if (landmark.trim().isNotEmpty && !PlusCode.looksLike(landmark)) {
+        return landmark.trim();
+      }
     }
     final cacheKey =
         '${point.latitude.toStringAsFixed(4)},${point.longitude.toStringAsFixed(4)}|$languageCode';
@@ -880,12 +882,7 @@ out center 40;
 
     if (preferStreet) {
       final area = region?.label(isArabic: isArabic) ?? '';
-      final label = PlusCode.label(
-        latitude: point.latitude,
-        longitude: point.longitude,
-        area: area,
-      );
-      return publish(label) ?? label;
+      return publish(area) ?? area;
     }
 
     if (region != null) {

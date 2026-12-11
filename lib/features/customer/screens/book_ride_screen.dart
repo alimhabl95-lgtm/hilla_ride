@@ -249,6 +249,9 @@ class _BookRideScreenState extends State<BookRideScreen> {
               'duplicate_request' => isAr
                   ? 'يرجى الانتظار قليلاً ثم المحاولة مرة أخرى'
                   : 'Please wait a moment, then try again',
+              'request_timeout' => isAr
+                  ? 'انتهت مهلة الاتصال. تحقق من الإنترنت ثم أعد المحاولة'
+                  : 'The connection timed out. Check your internet and try again',
               'update_required' => isAr
                   ? 'يلزم تحديث التطبيق قبل إنشاء مشوار جديد'
                   : 'Update the app before requesting a new ride',

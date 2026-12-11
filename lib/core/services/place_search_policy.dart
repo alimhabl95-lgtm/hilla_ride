@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:hilla_ride/core/models/region_search_context.dart';
+import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:latlong2/latlong.dart';
 
 /// Hard Places search window for one selected service area.
@@ -264,6 +265,7 @@ class PlaceSearchPolicy {
     final trimmed = lookedUp?.trim() ?? '';
     if (trimmed.isNotEmpty &&
         !_looksLikeRawCoordinate(trimmed) &&
+        !PlusCode.looksLike(trimmed) &&
         latitude.isFinite &&
         longitude.isFinite) {
       return trimmed;

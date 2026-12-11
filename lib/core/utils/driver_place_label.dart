@@ -1,7 +1,4 @@
-import 'package:hilla_ride/core/utils/plus_code.dart';
-
-/// Arabic drivers see an Arabic name when one was stored.
-/// An English-only source name is kept and paired with a Plus Code.
+/// The name the customer selected. Coordinates stay on the ride for navigation.
 String driverPlaceLabel({
   required String label,
   required double latitude,
@@ -9,7 +6,7 @@ String driverPlaceLabel({
   required bool isAr,
 }) {
   final text = label.trim();
-  final hasArabic = RegExp(r'[\u0600-\u06FF]').hasMatch(text);
-  if (!isAr || hasArabic || text.isEmpty) return text;
-  return '$text\n${PlusCode.encode(latitude, longitude)}';
+  if (text.isEmpty) return isAr ? '' : '';
+  if (!latitude.isFinite || !longitude.isFinite) return text;
+  return text;
 }

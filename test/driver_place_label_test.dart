@@ -9,8 +9,8 @@ void main() {
       longitude: 44.65,
       isAr: true,
     );
-    expect(label, contains('Al Hashimiyah'));
-    expect(label, contains('+'));
+    expect(label, 'Al Hashimiyah');
+    expect(label, isNot(contains('+')));
     expect(label, isNot(contains('32.37000')));
   });
 

@@ -58,6 +58,15 @@ void main() {
       ),
       'شارع المدرسة',
     );
+    expect(
+      PlaceSearchPolicy.pinBookingLabel(
+        lookedUp: '8FVC2222+22، الهاشمية',
+        areaLabel: 'الهاشمية',
+        latitude: 32.37599,
+        longitude: 44.65152,
+      ),
+      'الهاشمية',
+    );
     final hashimiya = PlacesAreaRestriction.fromRegion(
       const RegionSearchContext(
         districtId: 'hashimiya',

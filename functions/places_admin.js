@@ -50,7 +50,7 @@ function asPlace(place, { published }) {
 function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
   const db = () => admin.firestore();
 
-  async function bumpCatalog(publishedCount, removedIds = []) {
+  async function bumpCatalog(publishedCount, removedIds = [], restoredIds = []) {
     const ref = db().collection("config").doc("placesCatalog");
     const patch = {
       version: Date.now(),
@@ -59,12 +59,14 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     if (typeof publishedCount === "number" && Number.isFinite(publishedCount)) {
       patch.publishedCount = publishedCount;
     }
-    const ids = removedIds.map((id) => String(id || "").trim()).filter(Boolean);
-    if (ids.length > 0) {
+    const removed = removedIds.map((id) => String(id || "").trim()).filter(Boolean);
+    const restored = new Set(restoredIds.map((id) => String(id || "").trim()).filter(Boolean));
+    if (removed.length > 0 || restored.size > 0) {
       const snap = await ref.get();
       const existing = Array.isArray(snap.get("removedIds")) ? snap.get("removedIds") : [];
-      patch.removedIds = [...ids, ...existing]
-        .filter((id, index, all) => all.indexOf(id) === index)
+      patch.removedIds = [...removed, ...existing]
+        .map((id) => String(id))
+        .filter((id, index, all) => id && !restored.has(id) && all.indexOf(id) === index)
         .slice(0, 80);
     }
     await ref.set(patch, { merge: true });
@@ -149,14 +151,52 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
           importBatchId: batchId,
         },
       })).filter((row) => row.data.nameAr && Number.isFinite(row.data.lat) && Number.isFinite(row.data.lng));
-      const result = await writeMany(rows);
+      if (rows.length === 0) {
+        throw new functions.https.HttpsError("invalid-argument", "No places to import.");
+      }
+      const fresh = [];
+      let duplicates = 0;
+      const byArea = new Map();
+      for (const row of rows) {
+        const areaId = row.data.areaId || "";
+        if (!byArea.has(areaId)) byArea.set(areaId, []);
+        byArea.get(areaId).push(row);
+      }
+      for (const [areaId, areaRows] of byArea) {
+        const existing = areaId
+          ? (await db().collection("places").where("areaId", "==", areaId).limit(1000).get()).docs
+          : [];
+        const known = existing.map((doc) => ({
+          id: doc.id,
+          name: normalizeName(doc.get("nameAr")),
+          lat: Number(doc.get("lat")),
+          lng: Number(doc.get("lng")),
+        }));
+        for (const row of areaRows) {
+          const name = normalizeName(row.data.nameAr);
+          const duplicate = known.some((item) => {
+            if (item.id === row.id) return true;
+            const near = Math.abs(item.lat - row.data.lat) < 0.0008
+              && Math.abs(item.lng - row.data.lng) < 0.0008;
+            return near && item.name && item.name === name;
+          });
+          if (duplicate) {
+            duplicates += 1;
+            continue;
+          }
+          fresh.push(row);
+          known.push({ id: row.id, name, lat: row.data.lat, lng: row.data.lng });
+        }
+      }
+      const result = fresh.length > 0 ? await writeMany(fresh) : { written: 0, skipped: 0 };
       await db().collection("placeImports").doc(batchId).set({
-        count: rows.length,
+        count: fresh.length,
+        duplicates,
         status: "imported",
         createdBy: context.auth.uid,
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
-      return { ok: true, ...result, queued: rows.length, batchId };
+      return { ok: true, ...result, queued: fresh.length, duplicates, batchId };
     });
 
   const adminRollbackPlaceImport = functions.https.onCall(async (data, context) => {
@@ -241,7 +281,50 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       adminEdited: true,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
-    await bumpCatalog(null, place.published ? [] : [id]);
+    await bumpCatalog(null, place.published ? [] : [id], place.published ? [id] : []);
+    return { ok: true, id };
+  });
+
+  const adminBulkPublishPlaces = functions.https.onCall(async (data, context) => {
+    await assertAdminPermission(context, "serviceAreas");
+    const ids = [...new Set(
+      (Array.isArray(data.ids) ? data.ids : [])
+        .map((id) => String(id || "").trim())
+        .filter(Boolean),
+    )].slice(0, 200);
+    if (ids.length === 0) {
+      throw new functions.https.HttpsError("invalid-argument", "Choose places to publish.");
+    }
+    const snaps = await db().getAll(...ids.map((id) => db().collection("places").doc(id)));
+    const batch = db().batch();
+    const updated = [];
+    snaps.forEach((snap) => {
+      if (!snap.exists) return;
+      const lat = Number(snap.get("lat"));
+      const lng = Number(snap.get("lng"));
+      if (!snap.get("nameAr") || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+      if (snap.get("published") === true && snap.get("status") === "published") return;
+      batch.set(snap.ref, {
+        published: true,
+        status: "published",
+        adminEdited: true,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      updated.push(snap.id);
+    });
+    if (updated.length > 0) await batch.commit();
+    await bumpCatalog(null, [], updated);
+    return { ok: true, updated: updated.length };
+  });
+
+  const adminDeletePlace = functions.https.onCall(async (data, context) => {
+    await assertAdminPermission(context, "serviceAreas");
+    const id = String(data.id || "").trim();
+    if (!id) {
+      throw new functions.https.HttpsError("invalid-argument", "Place is required.");
+    }
+    await db().collection("places").doc(id).delete();
+    await bumpCatalog(null, [id]);
     return { ok: true, id };
   });
 
@@ -258,6 +341,8 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     adminImportPlaces,
     adminRollbackPlaceImport,
     adminSavePlace,
+    adminBulkPublishPlaces,
+    adminDeletePlace,
     adminPublishAreaBoundaries,
   };
 }
