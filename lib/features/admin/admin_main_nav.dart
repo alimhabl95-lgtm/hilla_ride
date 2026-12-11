@@ -9,6 +9,7 @@ enum AdminMainNav {
   drivers,
   liveMap,
   trips,
+  failedBookings,
   rewards,
   finance,
   driverWallets,
@@ -16,6 +17,7 @@ enum AdminMainNav {
   financialRequests,
   pricing,
   serviceAreas,
+  places,
   notifications,
   announcements,
   competitions,
@@ -30,6 +32,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.overview:
       case AdminMainNav.liveMap:
       case AdminMainNav.trips:
+      case AdminMainNav.failedBookings:
         return 'ops';
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
@@ -46,6 +49,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.reports:
         return 'money';
       case AdminMainNav.serviceAreas:
+      case AdminMainNav.places:
       case AdminMainNav.notifications:
       case AdminMainNav.support:
       case AdminMainNav.settings:
@@ -80,6 +84,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الخريطة المباشرة' : 'Live map';
       case AdminMainNav.trips:
         return isAr ? 'المشاوير' : 'Trips';
+      case AdminMainNav.failedBookings:
+        return isAr ? 'الحجوزات الفاشلة' : 'Failed bookings';
       case AdminMainNav.rewards:
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
       case AdminMainNav.finance:
@@ -94,6 +100,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'أسعار المشاوير' : 'Trip pricing';
       case AdminMainNav.serviceAreas:
         return isAr ? 'مناطق الخدمة' : 'Service areas';
+      case AdminMainNav.places:
+        return isAr ? 'إدارة الأماكن' : 'Places';
       case AdminMainNav.notifications:
         return isAr ? 'إشعارات الدفع' : 'Push notifications';
       case AdminMainNav.announcements:
@@ -121,6 +129,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.map_outlined;
       case AdminMainNav.trips:
         return Icons.route_outlined;
+      case AdminMainNav.failedBookings:
+        return Icons.error_outline;
       case AdminMainNav.rewards:
         return Icons.card_giftcard_outlined;
       case AdminMainNav.finance:
@@ -135,6 +145,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.sell_outlined;
       case AdminMainNav.serviceAreas:
         return Icons.pin_drop_outlined;
+      case AdminMainNav.places:
+        return Icons.place_outlined;
       case AdminMainNav.notifications:
         return Icons.notifications_active_outlined;
       case AdminMainNav.announcements:
@@ -165,6 +177,9 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.trips:
         return can(AdminPermissions.activeRides) ||
             can(AdminPermissions.rideHistory);
+      case AdminMainNav.failedBookings:
+        return can(AdminPermissions.overview) ||
+            can(AdminPermissions.supportInbox);
       case AdminMainNav.rewards:
         return can(AdminPermissions.rewards) ||
             can(AdminPermissions.promoCodes) ||
@@ -191,6 +206,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.pricing:
         return can(AdminPermissions.pricing);
       case AdminMainNav.serviceAreas:
+      case AdminMainNav.places:
         return can(AdminPermissions.serviceAreas);
       case AdminMainNav.reports:
         return can(AdminPermissions.reports);

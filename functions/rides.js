@@ -583,6 +583,16 @@ function createRidesModule({
     };
   }
 
+  function bookingFailureCategory(code) {
+    const value = String(code || "");
+    if (value.includes("location_")) return "gps";
+    if (value.includes("outside_area") || value.includes("area_")) return "service_area";
+    if (value.includes("unauthenticated") || value.includes("permission")) return "authentication";
+    if (value.includes("duplicate_request")) return "duplicate";
+    if (value.includes("invalid_distance") || value.includes("fare")) return "routing";
+    return "server";
+  }
+
   const createRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
       throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
@@ -677,38 +687,62 @@ function createRidesModule({
       );
     }
 
-    const areaGate = await assertCustomerCanBook({
-      db: db(),
-      customerId,
-      data,
-      subDistrictId,
-      pickup: { lat: pickupLat, lng: pickupLng },
-      destination: { lat: destinationLat, lng: destinationLng },
-    });
+    let areaGate;
+    try {
+      areaGate = await assertCustomerCanBook({
+        db: db(),
+        customerId,
+        data,
+        subDistrictId,
+        pickup: { lat: pickupLat, lng: pickupLng },
+        destination: { lat: destinationLat, lng: destinationLng },
+      });
 
-    await assertWithinServiceArea({
-      districtId,
-      subDistrictId,
-      pickup: { lat: pickupLat, lng: pickupLng },
-      destination: { lat: destinationLat, lng: destinationLng },
-      legacyClient: areaGate.legacyClient === true,
-    });
+      await assertWithinServiceArea({
+        districtId,
+        subDistrictId,
+        pickup: { lat: pickupLat, lng: pickupLng },
+        destination: { lat: destinationLat, lng: destinationLng },
+        legacyClient: areaGate.legacyClient === true,
+      });
 
-    await assertFareMatchesQuote({
-      districtId,
-      subDistrictId,
-      pickupLat,
-      pickupLng,
-      destinationLat,
-      destinationLng,
-      distanceKm,
-      fareAmountIqd,
-      originalFareIqd,
-      promoDiscountIqd,
-      loyaltyFreeRide,
-      customerId,
-      promoCode,
-    });
+      await assertFareMatchesQuote({
+        districtId,
+        subDistrictId,
+        pickupLat,
+        pickupLng,
+        destinationLat,
+        destinationLng,
+        distanceKm,
+        fareAmountIqd,
+        originalFareIqd,
+        promoDiscountIqd,
+        loyaltyFreeRide,
+        customerId,
+        promoCode,
+      });
+    } catch (error) {
+      const code = String(error && error.message ? error.message : "server_error");
+      try {
+        await db().collection("bookingFailures").add({
+          userId: customerId,
+          reason: code,
+          errorCode: code,
+          functionName: "createRide",
+          category: bookingFailureCategory(code),
+          districtId,
+          subDistrictId,
+          distanceKm,
+          source: "server",
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      } catch (logError) {
+        functions.logger.warn("booking failure log failed", {
+          message: String(logError && logError.message ? logError.message : logError),
+        });
+      }
+      throw error;
+    }
 
     const matchedSubDistrictId = await resolvePickupSubDistrictId(
       pickupLat,

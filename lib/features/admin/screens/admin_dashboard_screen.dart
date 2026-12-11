@@ -16,6 +16,8 @@ import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
+import 'package:hilla_ride/features/admin/screens/admin_failed_bookings_screen.dart';
+import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_wallets_page.dart';
@@ -80,6 +82,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminLiveMapPanel();
       case AdminMainNav.trips:
         return AdminRidesWorkspace(adminUser: user, tripsOnly: true);
+      case AdminMainNav.failedBookings:
+        return const AdminFailedBookingsScreen();
       case AdminMainNav.rewards:
         return const AdminSimpleRewardsPage();
       case AdminMainNav.finance:
@@ -94,6 +98,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminPricingPanel();
       case AdminMainNav.serviceAreas:
         return const AdminServiceAreaTree();
+      case AdminMainNav.places:
+        return const AdminPlacesScreen();
       case AdminMainNav.notifications:
         return const AdminNotificationsCenterPanel();
       case AdminMainNav.announcements:
