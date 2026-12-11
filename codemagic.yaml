@@ -126,10 +126,9 @@ workflows:
     publishing:
       app_store_connect:
         auth: integration
-        # TestFlight internal testers only. Do not submit this build to App Store review.
-        submit_to_testflight: true
-        beta_groups:
-          - Internal Testers
+        # Upload only. The internal TestFlight group receives every processed
+        # build without beta review. Do not submit this build to App Store review.
+        submit_to_testflight: false
 
   hello-tuk-tuk-native-ios:
     name: Hello Tuk-Tuk Native iOS
