@@ -20,6 +20,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		A1RIDE0012EC3CC0700C636F2 /* driver_ride_request.wav in Resources */ = {isa = PBXBuildFile; fileRef = A1RIDE0112EC3CC0700C636F2 /* driver_ride_request.wav */; };
 		A1RIDE0022EC3CC0700C636F2 /* customer_ride_accepted.wav in Resources */ = {isa = PBXBuildFile; fileRef = A1RIDE0212EC3CC0700C636F2 /* customer_ride_accepted.wav */; };
+		A1CHAT0012EC3CC0700C636F2 /* chat_message.wav in Resources */ = {isa = PBXBuildFile; fileRef = A1CHAT0112EC3CC0700C636F2 /* chat_message.wav */; };
 		B2GSI0012EC3CC0700C636F2 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = B2GSI0112EC3CC0700C636F2 /* GoogleService-Info.plist */; };
 		E5PRIV0012EC3CC0700C636F2 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = E5PRIV0112EC3CC0700C636F2 /* PrivacyInfo.xcprivacy */; };
 /* End PBXBuildFile section */
@@ -71,6 +72,7 @@
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		A1RIDE0112EC3CC0700C636F2 /* driver_ride_request.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = driver_ride_request.wav; sourceTree = "<group>"; };
 		A1RIDE0212EC3CC0700C636F2 /* customer_ride_accepted.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = customer_ride_accepted.wav; sourceTree = "<group>"; };
+		A1CHAT0112EC3CC0700C636F2 /* chat_message.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = chat_message.wav; sourceTree = "<group>"; };
 		B2GSI0112EC3CC0700C636F2 /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		E5ENTL0112EC3CC0700C636F2 /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
 		E5PRIV0112EC3CC0700C636F2 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -139,6 +141,7 @@
 				B2GSI0112EC3CC0700C636F2 /* GoogleService-Info.plist */,
 				A1RIDE0112EC3CC0700C636F2 /* driver_ride_request.wav */,
 				A1RIDE0212EC3CC0700C636F2 /* customer_ride_accepted.wav */,
+				A1CHAT0112EC3CC0700C636F2 /* chat_message.wav */,
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				B1SAFE032EC3CC0700C636F2 /* SafePluginRegistrant.h */,
@@ -255,6 +258,7 @@
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 				A1RIDE0012EC3CC0700C636F2 /* driver_ride_request.wav in Resources */,
 				A1RIDE0022EC3CC0700C636F2 /* customer_ride_accepted.wav in Resources */,
+				A1CHAT0012EC3CC0700C636F2 /* chat_message.wav in Resources */,
 				B2GSI0012EC3CC0700C636F2 /* GoogleService-Info.plist in Resources */,
 				E5PRIV0012EC3CC0700C636F2 /* PrivacyInfo.xcprivacy in Resources */,
 			);

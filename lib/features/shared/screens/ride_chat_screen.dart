@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/chat_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:hilla_ride/core/services/chat_service.dart';
 import 'package:hilla_ride/core/utils/voice_recording_format.dart';
 import 'package:hilla_ride/features/shared/widgets/voice_message_bubble.dart';
@@ -14,6 +15,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
@@ -58,6 +60,8 @@ class _RideChatScreenState extends State<RideChatScreen> {
   void initState() {
     super.initState();
     RideChatScreen.foregroundRideId = widget.rideId;
+    ChatNavigation.foregroundRideId = widget.rideId;
+    unawaited(_rememberOpenChat(widget.rideId));
   }
 
   @override
@@ -65,12 +69,27 @@ class _RideChatScreenState extends State<RideChatScreen> {
     if (RideChatScreen.foregroundRideId == widget.rideId) {
       RideChatScreen.foregroundRideId = null;
     }
+    if (ChatNavigation.foregroundRideId == widget.rideId) {
+      ChatNavigation.foregroundRideId = null;
+    }
+    unawaited(_rememberOpenChat(null));
     _recordingUiTimer?.cancel();
     _recordingStopwatch.stop();
     unawaited(_recorder.dispose());
     _controller.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _rememberOpenChat(String? rideId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (rideId == null || rideId.isEmpty) {
+        await prefs.remove('foreground_chat_ride');
+      } else {
+        await prefs.setString('foreground_chat_ride', rideId);
+      }
+    } catch (_) {}
   }
 
   void _scrollToBottom() {

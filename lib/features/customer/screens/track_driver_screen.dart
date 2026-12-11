@@ -6,6 +6,7 @@ import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/constants/map_presence_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
@@ -21,7 +22,6 @@ import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
-import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
@@ -413,251 +413,134 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                     }
                   : <Polyline>{};
 
-              return Column(
-                children: [
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        GoogleMapView(
-                          initialPosition: animatedPos ?? pickup,
-                          zoom: 14,
-                          markers: markers,
-                          polylines: polylines,
-                          commands: _mapCommands,
-                          onCameraMove: (_) =>
-                              _cameraFollow.onUserCameraInteraction(),
-                          onMapCreated: (c) {
-                            _mapController = c;
-                            if (!_didInitialCameraFit) {
-                              _didInitialCameraFit = true;
-                              unawaited(_recenterCamera(cameraPoints));
-                            }
-                          },
-                        ),
-                        Positioned(
-                          right: AppSpacing.lg,
-                          bottom: AppSpacing.lg,
-                          child: Material(
-                            color: Colors.white,
-                            elevation: 4,
-                            shape: const CircleBorder(),
-                            child: InkWell(
-                              customBorder: const CircleBorder(),
-                              onTap: () => unawaited(
-                                _recenterCamera(_lastCameraPoints),
-                              ),
-                              child: const SizedBox(
-                                width: 48,
-                                height: 48,
-                                child: Icon(
-                                  Icons.my_location,
-                                  color: AppBrandAssets.brandTealDark,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (driverPos == null)
-                          Positioned(
-                            top: AppSpacing.md,
-                            left: AppSpacing.md,
-                            right: AppSpacing.md,
-                            child: AppBanner(
-                              message: l10n.noLocationYet,
-                              icon: Icons.location_searching,
-                              tone: AppBannerTone.info,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxHeight: MediaQuery.sizeOf(context).height * 0.42,
-                    ),
-                    child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(AppRadii.xl),
+              final colorLabel = TukTukColors.label(
+                stored: driver?.vehicleColor ?? '',
+                note: driver?.vehicleColorNote ?? '',
+                isAr: isArabic,
+              );
+              final plate = driver?.vehiclePlate.trim() ?? '';
+              final fareLabel = ride.isLoyaltyFreeRide
+                  ? (isArabic ? 'مجاني' : 'Free')
+                  : _fareService.formatIqd(
+                      ride.fareAmountIqd,
+                      locale: l10n.localeName,
+                    );
+              final canCancel = customerCanCancelRide(ride.status);
+
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  final collapsedTop = constraints.maxHeight * 0.76;
+                  return Stack(
+                    children: [
+                      GoogleMapView(
+                        initialPosition: animatedPos ?? pickup,
+                        zoom: 14,
+                        markers: markers,
+                        polylines: polylines,
+                        commands: _mapCommands,
+                        onCameraMove: (_) =>
+                            _cameraFollow.onUserCameraInteraction(),
+                        onMapCreated: (c) {
+                          _mapController = c;
+                          if (!_didInitialCameraFit) {
+                            _didInitialCameraFit = true;
+                            unawaited(_recenterCamera(cameraPoints));
+                          }
+                        },
                       ),
-                      boxShadow: AppShadows.card,
-                    ),
-                    child: SafeArea(
-                      top: false,
-                      child: SingleChildScrollView(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          AppSpacing.lg,
-                          AppSpacing.sm,
-                          AppSpacing.lg,
-                          AppSpacing.lg,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const AppSheetHandle(),
-                            const SizedBox(height: AppSpacing.md),
-                            Row(
-                              children: [
-                                ProfileAvatarCircle.driver(
-                                  driverId: driverId,
-                                  name: driver?.name ?? '',
-                                  profilePhotoUrl:
-                                      driver?.profilePhotoUrl ?? '',
-                                  radius: 28,
-                                ),
-                                const SizedBox(width: AppSpacing.md),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        _statusText(l10n, ride.status),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                              color: AppBrandAssets.brandNavy,
-                                            ),
-                                      ),
-                                      Text(
-                                        driver?.name ?? '',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyLarge
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                      Text(
-                                        '${isArabic ? 'توك توك' : 'Tuk-Tuk'}'
-                                        '${(driver?.vehiclePlate ?? '').isNotEmpty ? ' • ${driver!.vehiclePlate}' : ''}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: AppBrandAssets.brandMuted,
-                                            ),
-                                      ),
-                                      Row(
-                                        children: [
-                                          const Icon(
-                                            Icons.star,
-                                            size: 16,
-                                            color: AppBrandAssets.brandGold,
-                                          ),
-                                          const SizedBox(width: 4),
-                                          Text(
-                                            (driver?.rating ?? 5)
-                                                .toStringAsFixed(1),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
+                      PositionedDirectional(
+                        end: 12,
+                        top: collapsedTop - 56,
+                        child: Material(
+                          color: Colors.white,
+                          elevation: 3,
+                          shape: const CircleBorder(),
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: () => unawaited(
+                              _recenterCamera(_lastCameraPoints),
                             ),
-                            AssignedTukTukDetails(
+                            child: const SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Icon(
+                                Icons.my_location,
+                                size: 20,
+                                color: AppBrandAssets.brandTealDark,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (driverPos == null)
+                        Positioned(
+                          top: AppSpacing.sm,
+                          left: AppSpacing.sm,
+                          right: AppSpacing.sm,
+                          child: AppBanner(
+                            message: l10n.noLocationYet,
+                            icon: Icons.location_searching,
+                            tone: AppBannerTone.info,
+                          ),
+                        ),
+                      DraggableScrollableSheet(
+                        initialChildSize: 0.24,
+                        minChildSize: 0.22,
+                        maxChildSize: 0.56,
+                        snap: true,
+                        snapSizes: const [0.24, 0.56],
+                        builder: (context, scrollController) {
+                          return _CompactTrackingSheet(
+                            scrollController: scrollController,
+                            driver: driver,
+                            colorLabel: colorLabel,
+                            plate: plate,
+                            rating: driver?.rating ?? 5,
+                            etaMinutes: _etaMinutes,
+                            distanceKm: _distanceKm,
+                            approximate: _routeApproximate,
+                            fareLabel: fareLabel,
+                            isArabic: isArabic,
+                            canCancel: canCancel,
+                            onChat: currentUser == null
+                                ? null
+                                : () {
+                                    HapticFeedback.lightImpact();
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => RideChatScreen(
+                                          rideId: widget.rideId,
+                                          currentUserId: currentUser.uid,
+                                          currentUserRole: UserRole.customer,
+                                          currentUserName: authService
+                                                      .currentUser
+                                                      ?.displayName
+                                                      ?.trim()
+                                                      .isNotEmpty ==
+                                                  true
+                                              ? authService.currentUser!
+                                                  .displayName!
+                                                  .trim()
+                                              : l10n.roleCustomer,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            onCancel: () => cancelCustomerRideAndExit(
+                              context,
+                              widget.rideId,
+                            ),
+                            details: AssignedTukTukDetails(
                               driver: driver,
                               showName: false,
                               showPlate: false,
                             ),
-                            if (_etaMinutes != null || _distanceKm != null) ...[
-                              const SizedBox(height: AppSpacing.md),
-                              Row(
-                                children: [
-                                  if (_etaMinutes != null)
-                                    Expanded(
-                                      child: AppStatCard(
-                                        label: l10n.minutes,
-                                        value: '$_etaMinutes',
-                                        icon: Icons.schedule,
-                                      ),
-                                    ),
-                                  if (_etaMinutes != null &&
-                                      _distanceKm != null)
-                                    const SizedBox(width: AppSpacing.md),
-                                  if (_distanceKm != null)
-                                    Expanded(
-                                      child: AppStatCard(
-                                        label: _routeApproximate
-                                            ? l10n.approximateDistance
-                                            : (isArabic ? 'المسافة' : 'Distance'),
-                                        value: TripDistanceLabel.formatKm(
-                                          _distanceKm!,
-                                          arabic: isArabic,
-                                        ),
-                                        icon: Icons.route,
-                                        accent: AppBrandAssets.brandGold,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ],
-                            const SizedBox(height: AppSpacing.md),
-                            AppBanner(
-                              message: ride.isLoyaltyFreeRide
-                                  ? (isArabic
-                                      ? 'رحلتك الحالية مجانية • ${_fareService.formatIqd(0, locale: l10n.localeName)}'
-                                      : 'Your current ride is free • ${_fareService.formatIqd(0, locale: l10n.localeName)}')
-                                  : '${l10n.cashFare}: ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)} • ${l10n.paymentMethodCash}',
-                              icon: Icons.payments_outlined,
-                              tone: AppBannerTone.info,
-                            ),
-                            const SizedBox(height: AppSpacing.md),
-                            AppSecondaryButton(
-                              label: l10n.openChat,
-                              icon: Icons.chat_bubble_outline,
-                              onPressed: currentUser == null
-                                  ? null
-                                  : () {
-                                      HapticFeedback.lightImpact();
-                                      Navigator.of(context).push(
-                                        MaterialPageRoute(
-                                          builder: (_) => RideChatScreen(
-                                            rideId: widget.rideId,
-                                            currentUserId: currentUser.uid,
-                                            currentUserRole: UserRole.customer,
-                                            currentUserName: authService
-                                                        .currentUser
-                                                        ?.displayName
-                                                        ?.trim()
-                                                        .isNotEmpty ==
-                                                    true
-                                                ? authService
-                                                    .currentUser!
-                                                    .displayName!
-                                                    .trim()
-                                                : l10n.roleCustomer,
-                                          ),
-                                        ),
-                                      );
-                                    },
-                            ),
-                            if (customerCanCancelRide(ride.status)) ...[
-                              const SizedBox(height: AppSpacing.sm),
-                              AppSecondaryButton(
-                                label: l10n.cancel,
-                                destructive: true,
-                                onPressed: () => cancelCustomerRideAndExit(
-                                  context,
-                                  widget.rideId,
-                                ),
-                              ),
-                            ],
-                          ],
-                        ),
+                          );
+                        },
                       ),
-                      ),
-                    ),
-                    ),
-                  ),
-                ],
+                    ],
+                  );
+                },
               );
             },
           );
@@ -666,12 +549,168 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
     );
   }
 
-  String _statusText(AppLocalizations l10n, RideStatus status) {
-    return switch (status) {
-      RideStatus.accepted => l10n.driverFound,
-      RideStatus.inProgress => l10n.tripInProgress,
-      _ => l10n.driverFound,
-    };
+}
+
+class _CompactTrackingSheet extends StatelessWidget {
+  const _CompactTrackingSheet({
+    required this.scrollController,
+    required this.driver,
+    required this.colorLabel,
+    required this.plate,
+    required this.rating,
+    required this.etaMinutes,
+    required this.distanceKm,
+    required this.approximate,
+    required this.fareLabel,
+    required this.isArabic,
+    required this.canCancel,
+    required this.onChat,
+    required this.onCancel,
+    required this.details,
+  });
+
+  final ScrollController scrollController;
+  final DriverProfile? driver;
+  final String colorLabel;
+  final String plate;
+  final double rating;
+  final int? etaMinutes;
+  final double? distanceKm;
+  final bool approximate;
+  final String fareLabel;
+  final bool isArabic;
+  final bool canCancel;
+  final VoidCallback? onChat;
+  final VoidCallback onCancel;
+  final Widget details;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final name = driver?.name.trim() ?? '';
+    final swatch = TukTukColors.swatch(driver?.vehicleColor ?? '');
+    final eta = etaMinutes == null
+        ? null
+        : isArabic
+            ? '$etaMinutes د'
+            : '$etaMinutes ${l10n.minutes}';
+    final distance = distanceKm == null
+        ? null
+        : TripDistanceLabel.formatKm(distanceKm!, arabic: isArabic);
+    final meta = [
+      if (eta != null) eta,
+      if (distance != null) approximate ? '$distance ~' : distance,
+      fareLabel,
+    ].join('  •  ');
+
+    return Material(
+      color: Colors.white,
+      elevation: 8,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        controller: scrollController,
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        children: [
+          const Center(child: AppSheetHandle()),
+          Row(
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(color: swatch, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: AppBrandAssets.brandNavy,
+                  ),
+                ),
+              ),
+              const Icon(Icons.star, size: 14, color: AppBrandAssets.brandGold),
+              const SizedBox(width: 2),
+              Text(
+                rating.toStringAsFixed(1),
+                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              ),
+              if (colorLabel.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    colorLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: AppBrandAssets.brandMuted,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+              ],
+              if (plate.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text(
+                  plate,
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            meta,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+              color: AppBrandAssets.brandNavy,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onChat,
+                  icon: const Icon(Icons.chat_bubble_outline, size: 16),
+                  label: Text(l10n.openChat),
+                  style: OutlinedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+              if (canCancel) ...[
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onCancel,
+                    icon: const Icon(Icons.close, size: 16),
+                    label: Text(l10n.cancel),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: AppBrandAssets.brandDanger,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          details,
+        ],
+      ),
+    );
   }
 }
 

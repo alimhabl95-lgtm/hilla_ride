@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" tools:node="remove"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application
@@ -52,7 +53,7 @@
             android:value="2" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="driver_ride_requests_v16_default"/>
+            android:value="driver_ride_requests_v17_alert"/>
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyATkDQ-s_PdP3rbRnrvkLs4XXrIAdzE7Q0"/>

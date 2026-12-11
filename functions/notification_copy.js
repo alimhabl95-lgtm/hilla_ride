@@ -49,4 +49,21 @@ function ridePushCopy(locale, kind) {
   };
 }
 
-module.exports = { normalizeAppLocale, ridePushCopy };
+function chatPushCopy(locale, senderName, preview, isVoice) {
+  const english = normalizeAppLocale(locale) === "en";
+  const name = String(senderName || "").trim();
+  const title = name || (english ? "New message" : "رسالة جديدة");
+  if (isVoice) {
+    return {
+      title,
+      body: english ? "Voice message" : "رسالة صوتية",
+    };
+  }
+  const text = String(preview || "").trim().slice(0, 140);
+  return {
+    title,
+    body: text || (english ? "New chat message" : "رسالة جديدة في المحادثة"),
+  };
+}
+
+module.exports = { normalizeAppLocale, ridePushCopy, chatPushCopy };

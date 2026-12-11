@@ -75,6 +75,7 @@ class NotificationService {
   static StreamSubscription<Ride?>? _customerRideSubscription;
   static RideStatus? _lastCustomerRideStatus;
   static final Set<String> _notifiedDriverRideIds = {};
+  static final Set<String> _presentedOfferIds = {};
   static final Set<String> _suppressedDriverRideIds = {};
   static final Set<String> _notifiedCustomerAcceptedRideIds = {};
   static StreamSubscription<QuerySnapshot<Map<String, dynamic>>>?
@@ -83,10 +84,12 @@ class NotificationService {
   static var _initialized = false;
   static var _backgroundReady = false;
   static var _alertListenGeneration = 0;
+  static var appInForeground = true;
+  static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v16_default';
+  static const _driverChannelId = 'driver_ride_requests_v17_alert';
   static const _customerChannelId = 'customer_ride_updates_v9_default';
-  static const _chatChannelId = 'ride_chat_messages_v6_default';
+  static const _chatChannelId = 'ride_chat_messages_v7_alert';
   static const _generalChannelId = 'general_updates_v3';
   static const _announcementChannelId = 'admin_announcements_v3';
   static const _driverRideNotificationId = 74001;
@@ -130,12 +133,55 @@ class NotificationService {
   static Stream<RideAlertEvent> get rideAlertStream =>
       _rideAlertController.stream;
 
+  static void noteLifecycle(AppLifecycleState state) {
+    appInForeground = state == AppLifecycleState.resumed;
+  }
+
+  /// One tray alert per chat message, including across the background isolate.
+  static bool claimChatAlertSync(String messageId) {
+    final id = messageId.trim();
+    if (id.isEmpty) return true;
+    if (_shownChatMessageIds.contains(id)) return false;
+    _shownChatMessageIds.add(id);
+    if (_shownChatMessageIds.length > 80) {
+      _shownChatMessageIds.remove(_shownChatMessageIds.first);
+    }
+    unawaited(_persistChatClaim(id));
+    return true;
+  }
+
+  static Future<void> _persistChatClaim(String messageId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      const key = 'shown_chat_pushes';
+      final stored = prefs.getStringList(key)?.toList() ?? <String>[];
+      if (!stored.contains(messageId)) stored.add(messageId);
+      final trimmed =
+          stored.length > 80 ? stored.sublist(stored.length - 80) : stored;
+      await prefs.setStringList(key, trimmed);
+    } catch (error) {
+      debugPrint('persist chat claim failed: $error');
+    }
+  }
+
+  static Future<void> loadChatClaims() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      _shownChatMessageIds.addAll(
+        prefs.getStringList('shown_chat_pushes') ?? const <String>[],
+      );
+    } catch (error) {
+      debugPrint('load chat claims failed: $error');
+    }
+  }
+
   static Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
 
     if (!kIsWeb) {
       await _requestPlatformPermissions();
+      await loadChatClaims();
       await _ensureLocalNotificationsReady(requestPermissions: true);
       await _clearLegacyAndroidSoundPreferences();
       await _createAndroidChannels();
@@ -173,6 +219,11 @@ class NotificationService {
       unawaited(stopAlertSound());
       return;
     }
+    if (payload.startsWith('chat:')) {
+      ChatNavigation.open(payload.substring('chat:'.length));
+      unawaited(stopAlertSound());
+      return;
+    }
     final rideId = payload.startsWith('driver:')
         ? payload.substring('driver:'.length)
         : payload;
@@ -181,6 +232,10 @@ class NotificationService {
   }
 
   /// Re-check notification permission (e.g. when driver goes online).
+  ///
+  /// A force-stopped app receives nothing until the driver opens it again.
+  /// Denying notification permission, or a manufacturer battery restriction,
+  /// also hides the banner. High-priority FCM still needs the channel enabled.
   static Future<void> ensureAndroidAlertPermissions() async {
     if (!isAndroid) return;
     await Permission.notification.request();
@@ -188,6 +243,14 @@ class NotificationService {
         _localNotifications.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.requestNotificationsPermission();
+    try {
+      final battery = await Permission.ignoreBatteryOptimizations.status;
+      if (!battery.isGranted) {
+        await Permission.ignoreBatteryOptimizations.request();
+      }
+    } catch (error) {
+      debugPrint('battery optimization request failed: $error');
+    }
   }
 
   static Future<void> unlockAudioIfNeeded() async {}
@@ -246,16 +309,13 @@ class NotificationService {
       'driver_ride_requests_v16_default',
       'driver_ride_requests_v15_default',
       'driver_ride_requests_v14_default',
-      'customer_ride_updates_v9_default',
       'customer_ride_updates_v8_default',
       'customer_ride_updates_v7_default',
       'ride_chat_messages_v6_default',
       'ride_chat_messages_v5_default',
       'ride_chat_messages_v4_default',
-      'general_updates_v3',
       'general_updates_v2',
       'general_updates_v1',
-      'admin_announcements_v3',
       'admin_announcements_v2',
       'admin_announcements',
     ]) {
@@ -264,14 +324,17 @@ class NotificationService {
       } catch (_) {}
     }
 
+    final rideVibration = Int64List.fromList([0, 500, 200, 500, 200, 500]);
     await androidPlugin.createNotificationChannel(
-      const AndroidNotificationChannel(
+      AndroidNotificationChannel(
         _driverChannelId,
         'Driver ride requests',
-        description: 'New ride requests use the phone notification sound',
+        description: 'New ride requests with sound and vibration',
         importance: Importance.max,
         playSound: true,
+        sound: const RawResourceAndroidNotificationSound('driver_ride_request'),
         enableVibration: true,
+        vibrationPattern: rideVibration,
         showBadge: true,
         enableLights: true,
         ledColor: Color(0xFF0E948C),
@@ -288,12 +351,16 @@ class NotificationService {
       ),
     );
     await androidPlugin.createNotificationChannel(
-      const AndroidNotificationChannel(
+      AndroidNotificationChannel(
         _chatChannelId,
         'Ride chat messages',
-        description: 'Chat alerts use the phone notification sound',
+        description: 'Chat messages with sound and vibration',
         importance: Importance.high,
         playSound: true,
+        sound: const RawResourceAndroidNotificationSound('chat_message'),
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 250, 120, 250]),
+        showBadge: true,
       ),
     );
     await androidPlugin.createNotificationChannel(
@@ -317,9 +384,7 @@ class NotificationService {
     // Recreate the previous generation too, so a server that still names
     // the older channel also uses the phone's default sound.
     for (final previous in const [
-      ('driver_ride_requests_v15_default', 'Driver ride requests', Importance.max),
       ('customer_ride_updates_v8_default', 'Customer ride updates', Importance.max),
-      ('ride_chat_messages_v5_default', 'Ride chat messages', Importance.high),
       ('general_updates_v2', 'Updates', Importance.high),
       ('admin_announcements_v2', 'Announcements', Importance.high),
     ]) {
@@ -546,11 +611,22 @@ class NotificationService {
   static Future<void> notifyChatMessage({
     required String title,
     required String body,
+    String? rideId,
+    String? messageId,
   }) {
+    if (messageId != null && !claimChatAlertSync(messageId)) {
+      return Future.value();
+    }
+    if (rideId != null &&
+        rideId.isNotEmpty &&
+        ChatNavigation.foregroundRideId == rideId) {
+      return Future.value();
+    }
     return _triggerRideAlert(
       type: RideAlertType.chatMessage,
       title: title,
       body: body,
+      rideId: rideId,
     );
   }
 
@@ -627,21 +703,13 @@ class NotificationService {
 
   static void _notifyDriverRideIfNew(Ride ride) {
     if (ride.status != RideStatus.matched) return;
-    if (!_markRideAlerted(ride.id)) return;
+    if (_suppressedDriverRideIds.contains(ride.id)) return;
+    if (!_presentedOfferIds.add(ride.id)) return;
 
     setPendingDriverOffer(ride);
     unawaited(unlockAudioIfNeeded());
-    unawaited(() async {
-      final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
-      await _triggerRideAlert(
-        type: RideAlertType.driverRideRequest,
-        title: copy.title,
-        body: copy.body,
-        playInAppSound: false,
-        showLocalNotification: defaultTargetPlatform != TargetPlatform.iOS,
-        rideId: ride.id,
-      );
-    }());
+    // The tray banner is the server push. This listener only opens the
+    // in-app request so a background FCM notification is not posted twice.
   }
 
   static Future<({String title, String body})> _ridePushCopy(
@@ -1004,12 +1072,14 @@ class NotificationService {
       if (rideId == null || rideId.isEmpty) return;
       final ride = await _rideIfInDriverArea(rideId);
       if (ride == null) return;
+      setPendingDriverOffer(ride);
       if (openedFromTap) {
         _notifiedDriverRideIds.add(rideId);
-      } else if (!_markRideAlerted(rideId)) {
         return;
       }
-      setPendingDriverOffer(ride);
+      // Background and the lock screen use the system notification.
+      if (!appInForeground && message.notification != null) return;
+      if (!_markRideAlerted(rideId)) return;
       final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
       await _triggerRideAlert(
         type: RideAlertType.driverRideRequest,
@@ -1017,10 +1087,38 @@ class NotificationService {
             message.notification?.title ??
             copy.title,
         body: message.data['body'] ?? message.notification?.body ?? copy.body,
-        playInAppSound: playInAppSound && !isAndroid,
-        showLocalNotification: !openedFromTap &&
-            (isAndroid || message.notification == null),
+        playInAppSound: false,
+        showInAppAlert: false,
+        showLocalNotification: true,
         rideId: rideId,
+      );
+      return;
+    }
+
+    if (type == 'chat_message') {
+      final rideId = (message.data['rideId'] as String?)?.trim() ?? '';
+      final messageId = (message.data['messageId'] as String?)?.trim() ?? '';
+      if (openedFromTap) {
+        if (messageId.isNotEmpty) claimChatAlertSync(messageId);
+        if (rideId.isNotEmpty) ChatNavigation.open(rideId);
+        return;
+      }
+      if (rideId.isNotEmpty && ChatNavigation.foregroundRideId == rideId) {
+        return;
+      }
+      if (!claimChatAlertSync(messageId)) return;
+      if (!appInForeground && message.notification != null) return;
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      if (ios && message.notification != null) return;
+      await _triggerRideAlert(
+        type: RideAlertType.chatMessage,
+        title: message.data['title'] ??
+            message.notification?.title ??
+            'رسالة جديدة',
+        body: message.data['body'] ?? message.notification?.body ?? '',
+        playInAppSound: false,
+        showInAppAlert: false,
+        rideId: rideId.isEmpty ? null : rideId,
       );
       return;
     }
@@ -1149,6 +1247,12 @@ class NotificationService {
         ? _driverRideNotificationId
         : DateTime.now().millisecondsSinceEpoch.remainder(100000);
 
+    final androidSound = isDriver
+        ? 'driver_ride_request'
+        : isChat
+            ? 'chat_message'
+            : 'customer_ride_accepted';
+    final iosSound = '$androidSound.wav';
     await _localNotifications.show(
       notificationId,
       title,
@@ -1165,6 +1269,7 @@ class NotificationService {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
+          sound: RawResourceAndroidNotificationSound(androidSound),
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,
@@ -1179,17 +1284,20 @@ class NotificationService {
           onlyAlertOnce: false,
           channelAction: AndroidNotificationChannelAction.createIfNotExists,
         ),
-        iOS: const DarwinNotificationDetails(
+        iOS: DarwinNotificationDetails(
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
+          sound: iosSound,
         ),
       ),
       payload: rideId == null || rideId.isEmpty
           ? null
           : isDriver
               ? rideId
-              : 'customer:$rideId',
+              : isChat
+                  ? 'chat:$rideId'
+                  : 'customer:$rideId',
     );
   }
 
@@ -1225,7 +1333,17 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
   final isRideAlert = type == 'ride_matched' || type == 'ride_accepted';
 
-  if (!isRideAlert && message.notification != null) return;
+  if (type == 'chat_message') {
+    final messageId = (message.data['messageId'] as String?)?.trim() ?? '';
+    if (messageId.isNotEmpty) {
+      NotificationService.claimChatAlertSync(messageId);
+    }
+  }
+
+  if (!isRideAlert && type != 'chat_message' && message.notification != null) {
+    return;
+  }
+  if (type == 'chat_message' && message.notification != null) return;
 
   await NotificationService._ensureLocalNotificationsReady(
     requestPermissions: false,
@@ -1234,13 +1352,30 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   final hasSystemNotification = message.notification != null;
 
+  if (type == 'chat_message') {
+    final messageId = (message.data['messageId'] as String?)?.trim() ?? '';
+    if (messageId.isNotEmpty) {
+      NotificationService.claimChatAlertSync(messageId);
+    }
+    if (message.notification != null) return;
+    final rideId = (message.data['rideId'] as String?)?.trim() ?? '';
+    await NotificationService._triggerRideAlert(
+      type: RideAlertType.chatMessage,
+      title: message.data['title'] ?? 'رسالة جديدة',
+      body: message.data['body'] ?? '',
+      playInAppSound: false,
+      showInAppAlert: false,
+      rideId: rideId.isEmpty ? null : rideId,
+    );
+    return;
+  }
+
   if (type == 'ride_matched') {
     if (NotificationService._rideOfferExpired(message.data['offerExpiresAt'])) {
       return;
     }
-    // iOS already shows the system alert. A second local one would repeat it.
-    // Android ride offers have no system alert, so this isolate must post
-    // the banner itself or nothing appears over WhatsApp or Facebook.
+    // The system notification is already on screen. Posting another one here
+    // duplicates it. A data-only delivery still needs this isolate to show it.
     if (message.notification != null) return;
     final rideId = message.data['rideId'] as String?;
     if (rideId == null || rideId.isEmpty) return;

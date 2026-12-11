@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -32,14 +34,53 @@ class _ChatAlertSyncState extends State<ChatAlertSync> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+    ChatNavigation.openChat = _openFromNotification;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _start();
+      final pending = ChatNavigation.pendingRideId;
+      if (pending != null && pending.isNotEmpty) {
+        _openFromNotification(pending);
+      }
+    });
   }
 
   @override
   void dispose() {
+    if (ChatNavigation.openChat == _openFromNotification) {
+      ChatNavigation.openChat = null;
+    }
     unawaited(_rideSubscription?.cancel());
     unawaited(_messageSubscription?.cancel());
     super.dispose();
+  }
+
+  void _openFromNotification(String rideId) {
+    if (!mounted || rideId.isEmpty) return;
+    if (RideChatScreen.foregroundRideId == rideId ||
+        ChatNavigation.foregroundRideId == rideId) {
+      ChatNavigation.pendingRideId = null;
+      return;
+    }
+    ChatNavigation.pendingRideId = null;
+    final auth = context.read<AppState>().authService;
+    final user = auth.currentUser;
+    if (user == null) return;
+    final l10n = AppLocalizations.of(context)!;
+    final profileName = auth.currentUser?.displayName?.trim() ?? '';
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => RideChatScreen(
+          rideId: rideId,
+          currentUserId: user.uid,
+          currentUserRole: widget.mode,
+          currentUserName: profileName.isNotEmpty
+              ? profileName
+              : widget.mode == UserRole.driver
+                  ? l10n.roleDriver
+                  : l10n.roleCustomer,
+        ),
+      ),
+    );
   }
 
   void _start() {
@@ -84,6 +125,10 @@ class _ChatAlertSyncState extends State<ChatAlertSync> {
 
     if (!mounted) return;
     if (RideChatScreen.foregroundRideId == rideId) return;
+    // iOS shows the APNs banner itself. Android uses this only when the
+    // server push has not already claimed the message.
+    if (defaultTargetPlatform == TargetPlatform.iOS) return;
+    if (!NotificationService.appInForeground) return;
 
     final l10n = AppLocalizations.of(context)!;
 
@@ -109,6 +154,8 @@ class _ChatAlertSyncState extends State<ChatAlertSync> {
               ? l10n.chatWithDriver
               : l10n.chatWithCustomer,
           body: preview.isEmpty ? senderName : '$senderName: $preview',
+          rideId: rideId,
+          messageId: change.doc.id,
         ),
       );
     }

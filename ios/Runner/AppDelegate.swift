@@ -30,6 +30,15 @@ import UserNotifications
     willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
+    let openChat = UserDefaults.standard.string(forKey: "flutter.foreground_chat_ride") ?? ""
+    if !openChat.isEmpty {
+      if #available(iOS 14.0, *) {
+        completionHandler([.list, .sound, .badge])
+      } else {
+        completionHandler([.sound, .badge])
+      }
+      return
+    }
     if #available(iOS 14.0, *) {
       completionHandler([.banner, .list, .sound, .badge])
     } else {

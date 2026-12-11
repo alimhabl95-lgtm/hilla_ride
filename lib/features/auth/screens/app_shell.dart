@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -288,20 +290,24 @@ class _FcmTokenSyncState extends State<FcmTokenSync>
     if (!_initialized) {
       _initialized = true;
       NotificationService.tokenRefresh().listen((_) => _syncToken());
-      if (_isIos) WidgetsBinding.instance.addObserver(this);
+      WidgetsBinding.instance.addObserver(this);
     }
     _syncToken();
   }
 
   @override
   void dispose() {
-    if (_isIos) WidgetsBinding.instance.removeObserver(this);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (_isIos && state == AppLifecycleState.resumed) _syncToken();
+    NotificationService.noteLifecycle(state);
+    if (state == AppLifecycleState.resumed) {
+      unawaited(NotificationService.loadChatClaims());
+      if (_isIos) _syncToken();
+    }
   }
 
   Future<void> _syncToken() async {

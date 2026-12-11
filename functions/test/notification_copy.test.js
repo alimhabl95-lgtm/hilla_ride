@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { normalizeAppLocale, ridePushCopy } = require("../notification_copy");
+const { normalizeAppLocale, ridePushCopy, chatPushCopy } = require("../notification_copy");
 
 test("defaults to Arabic", () => {
   assert.equal(normalizeAppLocale(undefined), "ar");
@@ -38,4 +38,13 @@ test("ride notifications stay in Arabic", () => {
   assert.equal(driver.body, "لديك طلب مشوار جديد، اضغط لعرض التفاصيل.");
   assert.equal(customer.title, "تم قبول مشوارك");
   assert.equal(customer.body, "تم قبول طلبك من قبل السائق، السائق في طريقه إليك.");
+});
+
+test("chat push uses the sender name and the recipient locale", () => {
+  const arabic = chatPushCopy("ar", "علي", "أنا عند الباب", false);
+  assert.equal(arabic.title, "علي");
+  assert.equal(arabic.body, "أنا عند الباب");
+  const voice = chatPushCopy("en", "", "", true);
+  assert.equal(voice.title, "New message");
+  assert.equal(voice.body, "Voice message");
 });

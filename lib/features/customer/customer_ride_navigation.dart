@@ -18,3 +18,18 @@ class CustomerRideNavigation {
     minimizeActiveRideSession?.call();
   }
 }
+
+/// Opens the ride conversation when a chat push is tapped.
+class ChatNavigation {
+  ChatNavigation._();
+
+  static String? pendingRideId;
+  static String? foregroundRideId;
+  static void Function(String rideId)? openChat;
+
+  static void open(String rideId) {
+    if (rideId.isEmpty) return;
+    pendingRideId = rideId;
+    openChat?.call(rideId);
+  }
+}

@@ -39,7 +39,7 @@ function authAdminCallable(handler) {
   }
 })();
 
-const { normalizeAppLocale, ridePushCopy } = require("./notification_copy");
+const { normalizeAppLocale, ridePushCopy, chatPushCopy } = require("./notification_copy");
 const {
   evaluateLowBalanceAlert,
   walletLowBalanceCopy,
@@ -85,14 +85,25 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       soundName === "driver_ride_request" ||
       soundName === "ride_alert_chord" ||
       soundName === "ride_alert_loud";
+    const isChat = soundName === "chat_message";
     const isCustomerAlert = soundName === "customer_ride_accepted";
     const channelId = isBroadcast
       ? "admin_announcements_v3"
       : isDriverAlert
-        ? "driver_ride_requests_v16_default"
+        ? "driver_ride_requests_v17_alert"
+        : isChat
+          ? "ride_chat_messages_v7_alert"
+          : isCustomerAlert
+            ? "customer_ride_updates_v9_default"
+            : "general_updates_v3";
+    const rawSound = isDriverAlert
+      ? "driver_ride_request"
+      : isChat
+        ? "chat_message"
         : isCustomerAlert
-          ? "customer_ride_updates_v9_default"
-          : "general_updates_v3";
+          ? "customer_ride_accepted"
+          : "";
+    const apnsSound = rawSound ? `${rawSound}.wav` : "default";
     const payloadData = Object.fromEntries(
       Object.entries({ ...data, title, body }).map(([key, value]) => [
         key,
@@ -128,23 +139,21 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
             ? { "content-available": 1 }
             : {
                 alert: { title, body },
-                sound: "default",
+                sound: apnsSound,
                 badge: 1,
               },
         },
       },
     };
 
-    // Driver ride offers are data-only on Android. A notification payload is
-    // drawn by the system only on the lock screen; it is not shown as a
-    // banner while another app is open, and the background handler then
-    // skips it to avoid a duplicate. The app posts one local notification
-    // instead. iOS still uses the alert above and is not changed.
-    if (!dataOnly && !isDriverAlert) {
+    // A visible notification is required so Android and iOS show the banner
+    // when the process is backgrounded or not running. The app posts a local
+    // notification only while it is in the foreground.
+    if (!dataOnly) {
       message.notification = { title, body };
       message.android.notification = {
         channelId,
-        defaultSound: true,
+        ...(rawSound ? { sound: rawSound } : { defaultSound: true }),
         defaultVibrateTimings: true,
         priority: "max",
         visibility: "public",
@@ -321,6 +330,80 @@ async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
   }
   return sent;
 }
+
+exports.onRideChatMessage = functions.firestore
+  .document("rides/{rideId}/messages/{messageId}")
+  .onCreate(async (snap, context) => {
+    const data = snap.data() || {};
+    const rideId = String(context.params.rideId || "");
+    const messageId = String(context.params.messageId || "");
+    if (!rideId || !messageId) return null;
+
+    const rideSnap = await admin.firestore().collection("rides").doc(rideId).get();
+    if (!rideSnap.exists) return null;
+    const ride = rideSnap.data() || {};
+    const status = String(ride.status || "");
+    if (["cancelled", "completed", "rejected", "expired"].includes(status)) {
+      return null;
+    }
+
+    const senderId = String(data.senderId || "").trim();
+    const senderRole = String(data.senderRole || "").trim();
+    const customerId = String(ride.customerId || "").trim();
+    const driverId = String(ride.driverId || "").trim();
+    let recipientId = "";
+    let recipientRole = "";
+    if (senderRole === "customer" || (customerId && senderId === customerId)) {
+      recipientId = driverId;
+      recipientRole = "driver";
+    } else if (senderRole === "driver" || (driverId && senderId === driverId)) {
+      recipientId = customerId;
+      recipientRole = "customer";
+    }
+    if (!recipientId || recipientId === senderId) return null;
+
+    const userSnap = await admin.firestore().collection("users").doc(recipientId).get();
+    const userData = userSnap.data() || {};
+    let token = String(userData.fcmToken || "").trim();
+    let locale = userData.appLocale;
+    if (recipientRole === "driver") {
+      const driverSnap = await admin.firestore().collection("drivers").doc(recipientId).get();
+      const driverData = driverSnap.data() || {};
+      token = String(driverData.fcmToken || token).trim();
+      locale = driverData.appLocale || locale;
+      if (driverData.isRemoved === true) return null;
+    }
+    if (!token) {
+      functions.logger.warn("chat push skipped, missing FCM token", {
+        rideId,
+        recipientId,
+      });
+      return null;
+    }
+
+    const isVoice =
+      String(data.type || "") === "voice" || String(data.voiceUrl || "").trim().length > 0;
+    const copy = chatPushCopy(locale, data.senderName, data.text, isVoice);
+    await sendToToken(
+      token,
+      copy.title,
+      copy.body,
+      {
+        type: "chat_message",
+        rideId,
+        messageId,
+        recipientRole,
+        title: copy.title,
+        body: copy.body,
+      },
+      "chat_message",
+      {
+        ttlMs: 60 * 60 * 1000,
+        collapseKey: `chat_${rideId}_${messageId}`,
+      },
+    );
+    return null;
+  });
 
 function encodeGeohash(latitude, longitude, precision = 6) {
   const base32 = "0123456789bcdefghjkmnpqrstuvwxyz";
