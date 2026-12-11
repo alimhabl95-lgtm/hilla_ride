@@ -21,6 +21,8 @@ class _OfferSlide {
     this.earned = false,
     this.imageUrl = '',
     this.ready = false,
+    this.startsAt,
+    this.expiresAt,
   });
 
   final String title;
@@ -32,13 +34,17 @@ class _OfferSlide {
   final bool earned;
   final String imageUrl;
   final bool ready;
+  final DateTime? startsAt;
+  final DateTime? expiresAt;
 
   bool get hasProgress => target > 0;
 }
 
 /// Home-screen offers with remaining rides. Replaces the old alerts banner.
 class CustomerDashboardAdsBar extends StatefulWidget {
-  const CustomerDashboardAdsBar({super.key});
+  const CustomerDashboardAdsBar({super.key, this.navyCompact = false});
+
+  final bool navyCompact;
 
   static bool get isSupported => true;
 
@@ -63,6 +69,9 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
   /// Progress cards need the badge, two title lines, the bar, and the counter,
   /// with room under the counter when several offers share the carousel.
   double _cardHeight(BuildContext context, List<_OfferSlide> slides) {
+    if (widget.navyCompact) {
+      return slides.any((slide) => slide.hasProgress) ? 132 : 104;
+    }
     if (!slides.any((slide) => slide.hasProgress)) return 128;
     final scaler = MediaQuery.textScalerOf(context);
     final badge = scaler.scale(14) + 22;
@@ -163,6 +172,8 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       earned: earned,
       imageUrl: (ad.imageUrl ?? '').trim(),
       ready: earned && isFree,
+      startsAt: ad.startsAt,
+      expiresAt: ad.expiresAt,
     );
   }
 
@@ -306,7 +317,9 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                     }
 
                     return Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                      padding: widget.navyCompact
+                          ? EdgeInsets.zero
+                          : const EdgeInsets.fromLTRB(12, 8, 12, 10),
                       child: Column(
                         children: [
                           SizedBox(
@@ -317,8 +330,12 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                               onPageChanged: (index) =>
                                   setState(() => _page = index),
                               itemBuilder: (context, index) {
+                                final slide = slides[index];
+                                if (widget.navyCompact) {
+                                  return _NavyOfferCard(slide: slide, isAr: isAr);
+                                }
                                 return _OfferCard(
-                                  slide: slides[index],
+                                  slide: slide,
                                   isAr: isAr,
                                   theme: theme,
                                 );
@@ -337,8 +354,12 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                                     margin: const EdgeInsets.symmetric(horizontal: 2),
                                     decoration: BoxDecoration(
                                       color: i == _page
-                                          ? const Color(0xFFE8C872)
-                                          : const Color(0xFF8FB8B4),
+                                          ? (widget.navyCompact
+                                              ? const Color(0xFFF97316)
+                                              : const Color(0xFFE8C872))
+                                          : (widget.navyCompact
+                                              ? const Color(0xFFFDE6D8)
+                                              : const Color(0xFF8FB8B4)),
                                       borderRadius: BorderRadius.circular(99),
                                     ),
                                   ),
@@ -563,6 +584,136 @@ class _GiftArt extends StatelessWidget {
           Icon(Icons.card_giftcard_rounded, size: 62, color: accent),
         ],
       ),
+    );
+  }
+}
+
+class _NavyOfferCard extends StatelessWidget {
+  const _NavyOfferCard({required this.slide, required this.isAr});
+
+  final _OfferSlide slide;
+  final bool isAr;
+
+  String _day(DateTime value) {
+    final local = value.toLocal();
+    return '${local.year}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = slide.title.trim().isNotEmpty ? slide.title.trim() : slide.body.trim();
+    final detail = slide.body.trim().isNotEmpty && slide.body.trim() != title ? slide.body.trim() : '';
+    final reward = slide.reward.trim();
+    final start = slide.startsAt;
+    final end = slide.expiresAt;
+    final dates = [
+      if (start != null) _day(start),
+      if (end != null) _day(end),
+    ].join(' – ');
+    final progress = slide.hasProgress ? (slide.toward / slide.target).clamp(0, 1).toDouble() : 0.0;
+    final percent = slide.hasProgress ? (progress * 100).round() : 0;
+    final card = SizedBox.expand(
+      child: Container(
+      margin: const EdgeInsets.symmetric(horizontal: 2),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F172A),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFF97316)),
+      ),
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.card_giftcard, color: Color(0xFFF97316), size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, height: 1.2),
+                ),
+              ),
+              if (reward.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    reward,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Color(0xFFF97316), fontWeight: FontWeight.w800),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          if (slide.hasProgress) ...[
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(99),
+              child: LinearProgressIndicator(
+                minHeight: 6,
+                value: progress,
+                backgroundColor: const Color(0xFF1E293B),
+                color: const Color(0xFFF97316),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isAr
+                  ? '${slide.toward} / ${slide.target} · $percent%'
+                  : '${slide.toward} / ${slide.target} · $percent%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xFFFDE6D8), fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ],
+          if (dates.isNotEmpty)
+            Text(
+              dates,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Color(0xFFFDE6D8), fontSize: 12),
+            ),
+          if (detail.isNotEmpty)
+            Text(
+              detail,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+            ),
+        ],
+      ),
+      ),
+    ),
+    );
+    if (!slide.ready) return card;
+    return GestureDetector(
+      onTap: () {
+        showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(slide.title),
+            content: Text(
+              isAr
+                  ? 'مشوارك القادم مجاني. عند الحجز تظهر رحلتك الحالية مجانية والسعر صفر دينار. بعد الإكمال تصل أجرة السائق إلى رصيده القابل للسحب، وتتحملها Hello Tuk-Tuk.'
+                  : 'Your next ride is free. The fare is 0 IQD. After the trip, Hello Tuk-Tuk pays the driver into their withdrawable balance.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: Text(isAr ? 'حسناً' : 'OK'),
+              ),
+            ],
+          ),
+        );
+      },
+      child: card,
     );
   }
 }

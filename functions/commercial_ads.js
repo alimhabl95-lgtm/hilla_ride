@@ -8,7 +8,21 @@ function createCommercialAds({ functions, admin, assertAdminPermissionAny }) {
 
   function stringList(value) {
     if (!Array.isArray(value)) return [];
-    return [...new Set(value.map((item) => text(item, 80)).filter(Boolean))].slice(0, 40);
+    return [...new Set(value.map((item) => text(item, 80)).filter(Boolean))].slice(0, 400);
+  }
+
+  function adSize(value) {
+    return ["small", "medium", "large", "custom"].includes(value) ? value : "small";
+  }
+
+  function adFit(value) {
+    return value === "cover" ? "cover" : "contain";
+  }
+
+  function customHeight(value, fallback, max) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return fallback;
+    return Math.max(48, Math.min(max, Math.round(number)));
   }
 
   function minute(value, fallback) {
@@ -52,6 +66,8 @@ function createCommercialAds({ functions, admin, assertAdminPermissionAny }) {
       titleAr: text(data.titleAr, 120),
       titleEn: text(data.titleEn, 120),
       advertiserName: text(data.advertiserName, 120),
+      descriptionAr: text(data.descriptionAr, 500),
+      descriptionEn: text(data.descriptionEn, 500),
       imageUrl: text(data.imageUrl, 2000),
       imagePath: text(data.imagePath, 300),
       allCustomers: data.allCustomers === true,
@@ -64,6 +80,13 @@ function createCommercialAds({ functions, admin, assertAdminPermissionAny }) {
       dailyEndMinute: minute(data.dailyEndMinute, 1440),
       maxImpressionsPerDay: Number.isFinite(max) ? Math.max(1, Math.min(20, Math.round(max))) : 1,
       placement,
+      bannerSize: adSize(data.bannerSize),
+      bannerCustomHeight: customHeight(data.bannerCustomHeight, 75, 180),
+      bannerFit: adFit(data.bannerFit),
+      popupSize: adSize(data.popupSize),
+      popupCustomHeight: customHeight(data.popupCustomHeight, 75, 240),
+      popupFit: adFit(data.popupFit),
+      allActiveAreas: data.allActiveAreas === true,
       linkType,
       linkValue: linkType === "none" ? "" : text(data.linkValue, 300),
       status,
@@ -182,10 +205,45 @@ function createCommercialAds({ functions, admin, assertAdminPermissionAny }) {
     return { ok: true };
   });
 
+  const adminUploadCommercialAdImage = functions.https.onCall(async (data, context) => {
+    await assertAdminPermissionAny(context, permissions);
+    const raw = String((data && data.imageBase64) || "").replace(/\s/g, "");
+    const buffer = Buffer.from(raw, "base64");
+    if (!buffer.length || buffer.length > 2 * 1024 * 1024) {
+      throw new functions.https.HttpsError("invalid-argument", "Upload an advertisement image.");
+    }
+    let contentType = "";
+    let extension = "";
+    if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+      contentType = "image/jpeg";
+      extension = "jpg";
+    } else if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      contentType = "image/png";
+      extension = "png";
+    }
+    if (!contentType) {
+      throw new functions.https.HttpsError("invalid-argument", "Upload a JPEG or PNG image.");
+    }
+    const path = `commercial_ads/${Date.now()}.${extension}`;
+    const token = require("crypto").randomUUID();
+    const file = admin.storage().bucket().file(path);
+    await file.save(buffer, {
+      resumable: false,
+      metadata: {
+        contentType,
+        metadata: { firebaseStorageDownloadTokens: token },
+      },
+    });
+    const bucketName = file.bucket.name;
+    const imageUrl = `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+    return { imageUrl, imagePath: path };
+  });
+
   return {
     adminSaveCommercialAd,
     adminSetCommercialAdStatus,
     adminDeleteCommercialAd,
+    adminUploadCommercialAdImage,
     recordCommercialAdEvent,
   };
 }

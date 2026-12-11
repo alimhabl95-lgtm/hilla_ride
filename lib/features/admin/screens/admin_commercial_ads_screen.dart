@@ -1,9 +1,13 @@
+import 'dart:convert';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
-import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/models/commercial_ad.dart';
-import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/services/commercial_ad_policy.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_ad_area_picker.dart';
 import 'package:image_picker/image_picker.dart';
 
 class AdminCommercialAdsScreen extends StatelessWidget {
@@ -23,37 +27,57 @@ class AdminCommercialAdsScreen extends StatelessWidget {
           for (final doc in snapshot.data?.docs ?? const [])
             CommercialAd.fromMap(doc.id, doc.data()),
         ];
-        return ListView(
-          padding: const EdgeInsets.all(16),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    isAr ? 'إدارة الإعلانات التجارية' : 'Commercial advertisements',
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
-                  ),
-                ),
-                FilledButton.icon(
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: FilledButton.icon(
                   onPressed: () => _CommercialAdEditor.show(context, null),
                   icon: const Icon(Icons.add),
-                  label: Text(isAr ? 'إعلان جديد' : 'New advertisement'),
+                  label: Text(isAr ? 'إنشاء إعلان تجاري' : 'Create commercial advertisement'),
                 ),
-              ],
+              ),
             ),
-            const SizedBox(height: 8),
-            Text(
-              isAr
-                  ? 'الصور والاستهداف والمواعيد تُحدَّث في تطبيق الزبون بدون تحديث من المتجر.'
-                  : 'Images, targeting, and schedules reach the customer app without a store update.',
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                isAr
+                    ? 'الصور والوصف والحجم والاستهداف وعدد مرات الظهور والمواعيد تُحدَّث في تطبيق الزبون بدون تحديث من المتجر.'
+                    : 'Images, descriptions, size, targeting, frequency, and schedules reach the customer app without a store update.',
+              ),
             ),
-            const SizedBox(height: 16),
+            if (snapshot.hasError)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Text(
+                  isAr
+                      ? 'تعذر تحميل الإعلانات. حدّث الصفحة وحاول مرة أخرى.'
+                      : 'Could not load advertisements. Refresh and try again.',
+                  style: const TextStyle(color: Color(0xFFB91C1C)),
+                ),
+              ),
             if (snapshot.connectionState == ConnectionState.waiting && ads.isEmpty)
-              const Center(child: CircularProgressIndicator())
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
             else if (ads.isEmpty)
-              Text(isAr ? 'لا توجد إعلانات بعد.' : 'No advertisements yet.')
-            else
-              for (final ad in ads) _AdCard(ad: ad, isAr: isAr),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: Text(isAr ? 'لا توجد إعلانات بعد.' : 'No advertisements yet.'),
+              ),
+            Expanded(
+              child: ListView(
+                primary: false,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                children: [
+                  for (final ad in ads) _AdCard(ad: ad, isAr: isAr),
+                ],
+              ),
+            ),
           ],
         );
       },
@@ -94,6 +118,8 @@ class _AdCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(ad.title(isAr: isAr), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      if (ad.description(isAr: isAr).isNotEmpty)
+                        Text(ad.description(isAr: isAr), maxLines: 2, overflow: TextOverflow.ellipsis),
                       Text(ad.advertiserName),
                       Text(active ? (isAr ? 'نشط' : 'Active') : (isAr ? 'متوقف' : 'Paused')),
                     ],
@@ -185,6 +211,8 @@ class _CommercialAdEditor extends StatefulWidget {
 class _CommercialAdEditorState extends State<_CommercialAdEditor> {
   late final TextEditingController _titleAr;
   late final TextEditingController _titleEn;
+  late final TextEditingController _descriptionAr;
+  late final TextEditingController _descriptionEn;
   late final TextEditingController _advertiser;
   late final TextEditingController _link;
   late String _imageUrl;
@@ -200,6 +228,15 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
   late int _max;
   late String _placement;
   late String _linkType;
+  late String _bannerSize;
+  late String _popupSize;
+  late String _bannerFit;
+  late String _popupFit;
+  late bool _allActive;
+  late final TextEditingController _bannerHeight;
+  late final TextEditingController _popupHeight;
+  Uint8List? _previewBytes;
+  var _previewPlacement = 'banner';
   var _busy = false;
 
   @override
@@ -208,11 +245,14 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
     final ad = widget.ad;
     _titleAr = TextEditingController(text: ad?.titleAr ?? '');
     _titleEn = TextEditingController(text: ad?.titleEn ?? '');
+    _descriptionAr = TextEditingController(text: ad?.descriptionAr ?? '');
+    _descriptionEn = TextEditingController(text: ad?.descriptionEn ?? '');
     _advertiser = TextEditingController(text: ad?.advertiserName ?? '');
     _link = TextEditingController(text: ad?.linkValue ?? '');
     _imageUrl = ad?.imageUrl ?? '';
     _imagePath = ad?.imagePath ?? '';
-    _all = ad?.allCustomers ?? true;
+    _all = ad?.allCustomers ?? false;
+    _allActive = ad?.allActiveAreas == true || ad?.allCustomers == true;
     _provinces = {...?ad?.governorateIds};
     _districts = {...?ad?.districtIds};
     _areas = {...?ad?.areaIds};
@@ -225,14 +265,25 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
     _max = ad?.maxImpressionsPerDay ?? 1;
     _placement = ad?.placement ?? 'both';
     _linkType = ad?.linkType ?? 'none';
+    _bannerSize = ad?.bannerSize ?? 'small';
+    _popupSize = ad?.popupSize ?? 'small';
+    _bannerFit = ad?.bannerFit ?? 'contain';
+    _popupFit = ad?.popupFit ?? 'contain';
+    _bannerHeight = TextEditingController(text: '${ad?.bannerCustomHeight ?? 75}');
+    _popupHeight = TextEditingController(text: '${ad?.popupCustomHeight ?? 75}');
+    _previewPlacement = _placement == 'popup' ? 'popup' : 'banner';
   }
 
   @override
   void dispose() {
     _titleAr.dispose();
     _titleEn.dispose();
+    _descriptionAr.dispose();
+    _descriptionEn.dispose();
     _advertiser.dispose();
     _link.dispose();
+    _bannerHeight.dispose();
+    _popupHeight.dispose();
     super.dispose();
   }
 
@@ -246,14 +297,15 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
     setState(() => _busy = true);
     try {
       final bytes = await file.readAsBytes();
-      final path = 'commercial_ads/${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final ref = FirebaseStorage.instance.ref(path);
-      await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
-      final url = await ref.getDownloadURL();
+      if (mounted) setState(() => _previewBytes = bytes);
+      final result = await FirebaseFunctions.instance
+          .httpsCallable('adminUploadCommercialAdImage')
+          .call({'imageBase64': base64Encode(bytes)});
+      final data = Map<String, dynamic>.from(result.data as Map);
       if (mounted) {
         setState(() {
-          _imageUrl = url;
-          _imagePath = path;
+          _imageUrl = '${data['imageUrl'] ?? ''}';
+          _imagePath = '${data['imagePath'] ?? ''}';
         });
       }
     } catch (error) {
@@ -277,13 +329,22 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
         if (widget.ad != null) 'id': widget.ad!.id,
         'titleAr': _titleAr.text.trim(),
         'titleEn': _titleEn.text.trim(),
+        'descriptionAr': _descriptionAr.text.trim(),
+        'descriptionEn': _descriptionEn.text.trim(),
         'advertiserName': _advertiser.text.trim(),
         'imageUrl': _imageUrl,
         'imagePath': _imagePath,
         'allCustomers': _all,
-        'governorateIds': _provinces.toList(),
-        'districtIds': _districts.toList(),
-        'areaIds': _areas.toList(),
+        'allActiveAreas': _allActive,
+        'governorateIds': _allActive ? <String>[] : _provinces.toList(),
+        'districtIds': _allActive ? <String>[] : _districts.toList(),
+        'areaIds': _allActive ? <String>[] : _areas.toList(),
+        'bannerSize': _bannerSize,
+        'bannerCustomHeight': int.tryParse(_bannerHeight.text.trim()) ?? 75,
+        'bannerFit': _bannerFit,
+        'popupSize': _popupSize,
+        'popupCustomHeight': int.tryParse(_popupHeight.text.trim()) ?? 75,
+        'popupFit': _popupFit,
         'startsAt': _startDate == null ? null : _iraqStart(_startDate!).toIso8601String(),
         'endsAt': _endDate == null ? null : _iraqEnd(_endDate!).toIso8601String(),
         'dailyStartMinute': _startTime.hour * 60 + _startTime.minute,
@@ -347,57 +408,197 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
     });
   }
 
+  Widget _previewImage(double height, BoxFit fit) {
+    if (_previewBytes != null) {
+      return Image.memory(
+        _previewBytes!,
+        height: height,
+        width: double.infinity,
+        fit: fit,
+      );
+    }
+    if (_imageUrl.isNotEmpty) {
+      return Image.network(
+        _imageUrl,
+        height: height,
+        width: double.infinity,
+        fit: fit,
+        errorBuilder: (_, _, _) => _missingImage(height),
+      );
+    }
+    return _missingImage(height);
+  }
+
+  Widget _missingImage(double height) {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    return SizedBox(
+      height: height,
+      child: ColoredBox(
+        color: CustomerPalette.background,
+        child: Center(child: Text(isAr ? 'لا توجد صورة' : 'No image selected')),
+      ),
+    );
+  }
+
   void _preview() {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final title = isAr
-        ? (_titleAr.text.trim().isNotEmpty ? _titleAr.text.trim() : _titleEn.text.trim())
-        : (_titleEn.text.trim().isNotEmpty ? _titleEn.text.trim() : _titleAr.text.trim());
+    var surface = _previewPlacement;
     showDialog<void>(
       context: context,
-      builder: (context) => Dialog(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Stack(
-              children: [
-                if (_imageUrl.isNotEmpty)
-                  Image.network(_imageUrl, height: 220, width: double.infinity, fit: BoxFit.cover)
-                else
-                  const SizedBox(height: 160),
-                PositionedDirectional(
-                  top: 8,
-                  end: 8,
-                  child: IconButton(
-                    onPressed: () => Navigator.pop(context),
-                    icon: const Icon(Icons.close),
-                    style: IconButton.styleFrom(backgroundColor: Colors.black87, foregroundColor: Colors.white),
-                  ),
+      builder: (context) => StatefulBuilder(
+        builder: (context, setLocal) {
+          final popup = surface == 'popup';
+          final size = popup ? _popupSize : _bannerSize;
+          final fitName = popup ? _popupFit : _bannerFit;
+          final custom = int.tryParse((popup ? _popupHeight : _bannerHeight).text.trim()) ?? 75;
+          final height = commercialAdImageHeight(size, custom, popup: popup).toDouble();
+          final fit = fitName == 'cover' ? BoxFit.cover : BoxFit.contain;
+          final title = isAr
+              ? (_titleAr.text.trim().isNotEmpty ? _titleAr.text.trim() : _titleEn.text.trim())
+              : (_titleEn.text.trim().isNotEmpty ? _titleEn.text.trim() : _titleAr.text.trim());
+          final description = (isAr ? _descriptionAr : _descriptionEn).text.trim();
+          return Dialog(
+            child: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(isAr ? 'معاينة الجوال' : 'Mobile preview', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    SegmentedButton<String>(
+                      segments: [
+                        ButtonSegment(value: 'banner', label: Text(isAr ? 'الشريط' : 'Banner')),
+                        ButtonSegment(value: 'popup', label: Text(isAr ? 'النافذة' : 'Popup')),
+                      ],
+                      selected: {surface},
+                      onSelectionChanged: (value) => setLocal(() => surface = value.first),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      isAr
+                          ? 'الارتفاع $height · ${fitName == 'cover' ? 'ملء المساحة' : 'إظهار الصورة كاملة'}'
+                          : 'Height $height · ${fitName == 'cover' ? 'Fill space' : 'Fit entire image'}',
+                    ),
+                    const SizedBox(height: 8),
+                    Center(
+                      child: Container(
+                        width: 360,
+                        decoration: BoxDecoration(
+                          color: CustomerPalette.background,
+                          borderRadius: BorderRadius.circular(24),
+                          border: Border.all(color: CustomerPalette.navy),
+                        ),
+                        padding: const EdgeInsets.all(12),
+                        child: Material(
+                          color: CustomerPalette.card,
+                          borderRadius: BorderRadius.circular(16),
+                          clipBehavior: Clip.antiAlias,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Stack(
+                                children: [
+                                  ColoredBox(
+                                    color: CustomerPalette.background,
+                                    child: _previewImage(height, fit),
+                                  ),
+                                  const PositionedDirectional(
+                                    top: 4,
+                                    end: 4,
+                                    child: SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(color: CustomerPalette.navy, shape: BoxShape.circle),
+                                        child: Icon(Icons.close, color: Colors.white, size: 22),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(14, 10, 56, 12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, color: CustomerPalette.text)),
+                                    if (description.isNotEmpty)
+                                      Text(description, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(color: CustomerPalette.textSecondary)),
+                                    Text(_advertiser.text.trim(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: CustomerPalette.textSecondary)),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: AlignmentDirectional.centerEnd,
+                      child: TextButton(onPressed: () => Navigator.pop(context), child: Text(isAr ? 'إغلاق' : 'Close')),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-                  Text(_advertiser.text.trim()),
-                ],
               ),
             ),
-          ],
-        ),
+          );
+        },
       ),
+    );
+  }
+
+  Widget _sizeControls({
+    required bool isAr,
+    required String size,
+    required String fit,
+    required TextEditingController height,
+    required ValueChanged<String> onSize,
+    required ValueChanged<String> onFit,
+  }) {
+    return Column(
+      children: [
+        DropdownButtonFormField<String>(
+          // ignore: deprecated_member_use
+          value: size,
+          decoration: InputDecoration(labelText: isAr ? 'الحجم' : 'Size'),
+          items: [
+            DropdownMenuItem(value: 'small', child: Text(isAr ? 'صغير (75)' : 'Small (75)')),
+            DropdownMenuItem(value: 'medium', child: Text(isAr ? 'متوسط (110)' : 'Medium (110)')),
+            DropdownMenuItem(value: 'large', child: Text(isAr ? 'كبير (160)' : 'Large (160)')),
+            DropdownMenuItem(value: 'custom', child: Text(isAr ? 'مخصص' : 'Custom')),
+          ],
+          onChanged: (value) => onSize(value ?? 'small'),
+        ),
+        if (size == 'custom')
+          TextField(
+            controller: height,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            decoration: InputDecoration(
+              labelText: isAr ? 'ارتفاع الصورة' : 'Image height',
+              helperText: isAr ? 'بين 48 و 180 للشريط، وحتى 240 للنافذة' : '48–180 for banners, up to 240 for popups',
+            ),
+          ),
+        DropdownButtonFormField<String>(
+          // ignore: deprecated_member_use
+          value: fit,
+          decoration: InputDecoration(labelText: isAr ? 'عرض الصورة' : 'Image display'),
+          items: [
+            DropdownMenuItem(value: 'contain', child: Text(isAr ? 'إظهار الصورة كاملة' : 'Fit entire image')),
+            DropdownMenuItem(value: 'cover', child: Text(isAr ? 'ملء المساحة مع حفظ الأبعاد' : 'Fill space, keep aspect ratio')),
+          ],
+          onChanged: (value) => onFit(value ?? 'contain'),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    final catalog = ServiceAreaCatalog.instance;
-    final provinces = catalog.provincesForAdminFilters;
-    final districts = catalog.districtsForAdminFilters;
     return Dialog(
       child: SizedBox(
         width: 720,
@@ -407,13 +608,25 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
           children: [
             Text(
               widget.ad == null
-                  ? (isAr ? 'إعلان جديد' : 'New advertisement')
+                  ? (isAr ? 'إنشاء إعلان تجاري' : 'Create commercial advertisement')
                   : (isAr ? 'تعديل الإعلان' : 'Edit advertisement'),
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
             TextField(controller: _titleAr, decoration: InputDecoration(labelText: isAr ? 'العنوان بالعربية' : 'Arabic title')),
             TextField(controller: _titleEn, decoration: InputDecoration(labelText: isAr ? 'العنوان بالإنجليزية' : 'English title')),
+            TextField(
+              controller: _descriptionAr,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(labelText: isAr ? 'وصف الإعلان' : 'Advertisement description'),
+            ),
+            TextField(
+              controller: _descriptionEn,
+              minLines: 2,
+              maxLines: 4,
+              decoration: InputDecoration(labelText: isAr ? 'الوصف بالإنجليزية' : 'English description'),
+            ),
             TextField(controller: _advertiser, decoration: InputDecoration(labelText: isAr ? 'اسم المعلن' : 'Advertiser name')),
             const SizedBox(height: 8),
             OutlinedButton.icon(
@@ -421,74 +634,63 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
               icon: const Icon(Icons.image_outlined),
               label: Text(isAr ? 'رفع صورة الإعلان' : 'Upload advertisement image'),
             ),
-            if (_imageUrl.isNotEmpty)
+            if (_previewBytes != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: Image.network(_imageUrl, height: 120, fit: BoxFit.cover),
+                child: Image.memory(_previewBytes!, height: 120, fit: BoxFit.contain),
+              )
+            else if (_imageUrl.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Image.network(
+                  _imageUrl,
+                  height: 120,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => Text(isAr ? 'تعذر عرض الصورة المحفوظة' : 'The saved image could not be shown'),
+                ),
               ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _all,
-              onChanged: (value) => setState(() => _all = value),
-              title: Text(isAr ? 'كل الزبائن' : 'All customers'),
+            const SizedBox(height: 8),
+            Text(isAr ? 'مناطق الخدمة النشطة' : 'Active service areas', style: const TextStyle(fontWeight: FontWeight.w800)),
+            AdminAdAreaPicker(
+              selection: AdminAdAreaSelection(
+                allActiveAreas: _allActive,
+                provinces: _provinces,
+                districts: _districts,
+                areas: _areas,
+              ),
+              onChanged: (selection) => setState(() {
+                _allActive = selection.allActiveAreas;
+                if (!_allActive) _all = false;
+                _provinces
+                  ..clear()
+                  ..addAll(selection.provinces);
+                _districts
+                  ..clear()
+                  ..addAll(selection.districts);
+                _areas
+                  ..clear()
+                  ..addAll(selection.areas);
+              }),
             ),
-            if (!_all) ...[
-              Text(isAr ? 'المحافظات' : 'Governorates'),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final province in provinces)
-                    FilterChip(
-                      label: Text(isAr ? province.nameAr : province.nameEn),
-                      selected: _provinces.contains(province.id),
-                      onSelected: (selected) => setState(() {
-                        if (selected) {
-                          _provinces.add(province.id);
-                        } else {
-                          _provinces.remove(province.id);
-                        }
-                      }),
-                    ),
-                ],
-              ),
-              Text(isAr ? 'الأقضية' : 'Districts'),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final district in districts)
-                    FilterChip(
-                      label: Text(isAr ? district.nameAr : district.nameEn),
-                      selected: _districts.contains(district.id),
-                      onSelected: (selected) => setState(() {
-                        if (selected) {
-                          _districts.add(district.id);
-                        } else {
-                          _districts.remove(district.id);
-                        }
-                      }),
-                    ),
-                ],
-              ),
-              Text(isAr ? 'مناطق الخدمة' : 'Service areas'),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final district in districts)
-                    for (final area in district.subDistricts)
-                      FilterChip(
-                        label: Text(isAr ? area.nameAr : area.nameEn),
-                        selected: _areas.contains(area.id),
-                        onSelected: (selected) => setState(() {
-                          if (selected) {
-                            _areas.add(area.id);
-                          } else {
-                            _areas.remove(area.id);
-                          }
-                        }),
-                      ),
-                ],
-              ),
-            ],
+            const SizedBox(height: 8),
+            Text(isAr ? 'حجم شريط الصفحة الرئيسية' : 'Home banner size', style: const TextStyle(fontWeight: FontWeight.w800)),
+            _sizeControls(
+              isAr: isAr,
+              size: _bannerSize,
+              fit: _bannerFit,
+              height: _bannerHeight,
+              onSize: (value) => setState(() => _bannerSize = value),
+              onFit: (value) => setState(() => _bannerFit = value),
+            ),
+            Text(isAr ? 'حجم النافذة المنبثقة' : 'Popup size', style: const TextStyle(fontWeight: FontWeight.w800)),
+            _sizeControls(
+              isAr: isAr,
+              size: _popupSize,
+              fit: _popupFit,
+              height: _popupHeight,
+              onSize: (value) => setState(() => _popupSize = value),
+              onFit: (value) => setState(() => _popupFit = value),
+            ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -520,7 +722,7 @@ class _CommercialAdEditorState extends State<_CommercialAdEditor> {
             DropdownButtonFormField<int>(
               // ignore: deprecated_member_use
               value: _max.clamp(1, 10),
-              decoration: InputDecoration(labelText: isAr ? 'الحد اليومي لكل زبون' : 'Daily limit per customer'),
+              decoration: InputDecoration(labelText: isAr ? 'عدد مرات الظهور يومياً لكل زبون' : 'Displays per customer each day'),
               items: [
                 for (var count = 1; count <= 10; count++)
                   DropdownMenuItem(value: count, child: Text('$count')),

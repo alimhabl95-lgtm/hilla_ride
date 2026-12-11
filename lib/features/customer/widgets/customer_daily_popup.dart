@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -23,6 +24,7 @@ bool shouldShowCustomerPopup({
 }
 
 /// One promotional image per customer per Baghdad day.
+/// Shown above the home content and never over the booking button.
 class CustomerDailyPopup extends StatefulWidget {
   const CustomerDailyPopup({
     super.key,
@@ -40,13 +42,17 @@ class CustomerDailyPopup extends StatefulWidget {
 }
 
 class _CustomerDailyPopupState extends State<CustomerDailyPopup> {
-  bool _shown = false;
-  bool _opening = false;
+  String? _imageUrl;
+  String _link = '';
+  String _seenKey = '';
+  var _checking = false;
 
   @override
   void didUpdateWidget(CustomerDailyPopup oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.blocked && oldWidget.blocked) _shown = false;
+    if (widget.blocked && _imageUrl != null) {
+      setState(() => _imageUrl = null);
+    }
   }
 
   String _baghdadDay() {
@@ -55,8 +61,8 @@ class _CustomerDailyPopupState extends State<CustomerDailyPopup> {
   }
 
   Future<void> _maybeShow(Map<String, dynamic> data) async {
-    if (_shown || _opening || widget.blocked || !mounted) return;
-    _opening = true;
+    if (_checking || widget.blocked || !mounted || _imageUrl != null) return;
+    _checking = true;
     final imageUrl = '${data['imageUrl'] ?? ''}'.trim();
     final areas = data['districtIds'];
     final start = data['startAt'];
@@ -76,61 +82,81 @@ class _CustomerDailyPopupState extends State<CustomerDailyPopup> {
       districtIds: areas is List ? areas.map((item) => '$item').toList() : const [],
       districtId: widget.districtId,
     );
-    if (!show) {
-      _opening = false;
-      return;
+    _checking = false;
+    if (!show || !mounted || widget.blocked) return;
+    setState(() {
+      _imageUrl = imageUrl;
+      _link = '${data['linkUrl'] ?? ''}'.trim();
+      _seenKey = key;
+    });
+  }
+
+  Future<void> _close() async {
+    final key = _seenKey;
+    if (key.isNotEmpty) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(key, _baghdadDay());
     }
-    _shown = true;
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (context) => Dialog(
-        child: Stack(
-          children: [
-            InkWell(
-              onTap: () async {
-                final link = '${data['linkUrl'] ?? ''}'.trim();
-                if (link.isEmpty) return;
-                final uri = Uri.tryParse(link);
-                if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
-              },
-              child: Image.network(imageUrl, fit: BoxFit.contain),
-            ),
-            Positioned(
-              top: 4,
-              right: 4,
-              child: Material(
-                color: Colors.black87,
-                shape: const CircleBorder(),
-                child: IconButton(
-                  tooltip: 'X',
-                  onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(Icons.close, color: Colors.white),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    await prefs.setString(key, _baghdadDay());
+    if (mounted) setState(() => _imageUrl = null);
   }
 
   @override
   Widget build(BuildContext context) {
     if (widget.blocked || widget.userId.isEmpty) return const SizedBox.shrink();
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: FirebaseFirestore.instance
-          .collection('config')
-          .doc('customerPopup')
-          .snapshots(),
+      stream: FirebaseFirestore.instance.collection('config').doc('customerPopup').snapshots(),
       builder: (context, snapshot) {
         final data = snapshot.data?.data();
-        if (data != null) {
+        if (data != null && _imageUrl == null) {
           WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShow(data));
         }
-        return const SizedBox.shrink();
+        final imageUrl = _imageUrl;
+        if (imageUrl == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          child: Material(
+            color: CustomerPalette.card,
+            elevation: 3,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                InkWell(
+                  onTap: () async {
+                    final uri = Uri.tryParse(_link);
+                    if (uri != null) {
+                      await launchUrl(uri, mode: LaunchMode.externalApplication);
+                    }
+                  },
+                  child: Image.network(
+                    imageUrl,
+                    height: 160,
+                    width: double.infinity,
+                    fit: BoxFit.contain,
+                    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                  ),
+                ),
+                PositionedDirectional(
+                  top: 4,
+                  end: 4,
+                  child: Material(
+                    color: CustomerPalette.navy,
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: _close,
+                      child: const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Icon(Icons.close, color: Colors.white, size: 22),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
       },
     );
   }

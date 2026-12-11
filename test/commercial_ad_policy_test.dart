@@ -134,6 +134,42 @@ void main() {
     );
   });
 
+  test('all active service areas include a newly activated area', () {
+    final ad = _ad(allCustomers: false);
+    expect(
+      commercialAdIsEligible(
+        ad: CommercialAd(
+          id: ad.id,
+          titleAr: ad.titleAr,
+          titleEn: ad.titleEn,
+          advertiserName: ad.advertiserName,
+          imageUrl: ad.imageUrl,
+          allCustomers: false,
+          allActiveAreas: true,
+          status: 'active',
+        ),
+        nowUtc: morning,
+        governorateId: 'babil',
+        districtId: 'new-district',
+        areaId: 'new-area',
+        impressionsToday: 0,
+        popup: false,
+        popupSeenThisSession: false,
+      ),
+      isTrue,
+    );
+  });
+
+  test('banner sizes stay inside the approved heights', () {
+    expect(commercialAdImageHeight('small', 0, popup: false), 75);
+    expect(commercialAdImageHeight('medium', 0, popup: false), 110);
+    expect(commercialAdImageHeight('large', 0, popup: false), 160);
+    expect(commercialAdImageHeight('custom', 90, popup: false), 90);
+    expect(commercialAdImageHeight('custom', 500, popup: false), 180);
+    expect(commercialAdImageHeight('custom', 500, popup: true), 240);
+    expect(commercialAdImageHeight('unknown', 0, popup: false), 75);
+  });
+
   test('WhatsApp numbers are normalized for Iraq', () {
     final uri = commercialAdLink(
       const CommercialAd(

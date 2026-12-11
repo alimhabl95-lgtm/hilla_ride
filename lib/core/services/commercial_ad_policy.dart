@@ -31,6 +31,10 @@ bool commercialAdMatchesTarget({
   required String areaId,
 }) {
   if (ad.allCustomers) return true;
+  if (ad.allActiveAreas &&
+      (areaId.isNotEmpty || districtId.isNotEmpty || governorateId.isNotEmpty)) {
+    return true;
+  }
   if (governorateId.isNotEmpty && ad.governorateIds.contains(governorateId)) {
     return true;
   }
@@ -78,6 +82,29 @@ bool commercialAdIsEligible({
   }
   final limit = ad.maxImpressionsPerDay <= 0 ? 1 : ad.maxImpressionsPerDay;
   return impressionsToday < limit;
+}
+
+/// Image height in logical pixels. Small is the default.
+int commercialAdImageHeight(
+  String size,
+  int customHeight, {
+  required bool popup,
+}) {
+  switch (size) {
+    case 'medium':
+      return 110;
+    case 'large':
+      return 160;
+    case 'custom':
+      final fallback = popup ? 160 : 75;
+      final value = customHeight <= 0 ? fallback : customHeight;
+      final max = popup ? 240 : 180;
+      if (value < 48) return 48;
+      if (value > max) return max;
+      return value;
+    default:
+      return 75;
+  }
 }
 
 /// Opens WhatsApp, a phone dialer, or a website. Empty when there is no link.

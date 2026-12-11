@@ -5,6 +5,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
@@ -915,7 +916,7 @@ class MobileFloatingChrome extends StatelessWidget {
             IconButton(
               tooltip: isAr ? 'القائمة' : 'Menu',
               onPressed: openCustomerMenu,
-              icon: const Icon(Icons.menu, color: Color(0xFF1F2937), size: 28),
+              icon: const Icon(Icons.menu, color: CustomerPalette.navy, size: 28),
             ),
             Expanded(
               child: Row(
@@ -932,7 +933,7 @@ class MobileFloatingChrome extends StatelessWidget {
                           style: const TextStyle(
                             fontWeight: FontWeight.w900,
                             fontSize: 18,
-                            color: Color(0xFF111827),
+                            color: CustomerPalette.navy,
                             height: 1.1,
                           ),
                         ),
@@ -943,7 +944,7 @@ class MobileFloatingChrome extends StatelessWidget {
                           style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF6B7280),
+                            color: CustomerPalette.textSecondary,
                           ),
                         ),
                       ],

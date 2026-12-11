@@ -6547,6 +6547,7 @@ const commercialAds = createCommercialAds({
 exports.adminSaveCommercialAd = commercialAds.adminSaveCommercialAd;
 exports.adminSetCommercialAdStatus = commercialAds.adminSetCommercialAdStatus;
 exports.adminDeleteCommercialAd = commercialAds.adminDeleteCommercialAd;
+exports.adminUploadCommercialAdImage = commercialAds.adminUploadCommercialAdImage;
 exports.recordCommercialAdEvent = commercialAds.recordCommercialAdEvent;
 const { createRideFeedback } = require("./ride_feedback");
 const rideFeedback = createRideFeedback({

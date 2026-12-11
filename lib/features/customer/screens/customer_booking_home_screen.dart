@@ -6,7 +6,6 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
-import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
@@ -17,6 +16,7 @@ import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/commercial_ad_surfaces.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_daily_popup.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -251,6 +251,14 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     return sub.center;
   }
 
+  String _provinceLabel(String? subId, bool isAr) {
+    final districtId = _districtFor(subId ?? '');
+    final provinceId = ServiceAreaCatalog.instance.provinceIdForDistrict(districtId) ?? '';
+    if (provinceId.isEmpty) return '';
+    final name = ServiceAreaCatalog.instance.localizedProvinceName(provinceId, isAr: isAr);
+    return name == provinceId ? '' : name;
+  }
+
   String _districtLabel(String? subId, bool isAr, AppLocalizations l10n) {
     final districtId = subId == null ? _districtId : _districtFor(subId);
     final match = BabilRegions.districts.where((district) => district.id == districtId);
@@ -268,8 +276,11 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
         : null;
     final canBook = !_locating && _fix.canBook;
 
+    final province = _provinceLabel(selected, isAr);
+    final bookingBlocked = widget.activeRideId != null || _booking;
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF7F8F6),
+      backgroundColor: CustomerPalette.background,
       body: Column(
         children: [
           const SafeArea(
@@ -279,10 +290,11 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
           Expanded(
             child: Stack(
               children: [
-                ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                Positioned.fill(
+                  child: ListView(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   children: [
-                    const CustomerDashboardAdsBar(),
+                    const CustomerDashboardAdsBar(navyCompact: true),
                     CommercialAdBanner(
                       userId: widget.user.uid,
                       districtId: _districtFor(selected ?? ''),
@@ -313,7 +325,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                       const SizedBox(height: 12),
                       _AreaCard(
                         isAr: isAr,
-                        governorate: isAr ? 'محافظة بابل' : 'Babil Governorate',
+                        governorate: province,
                         district: _districtLabel(selected, isAr, l10n),
                         subs: subs,
                         selectedId: selected,
@@ -336,50 +348,63 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                         },
                       ),
                     ],
-                    const SizedBox(height: 20),
-                    if (canBook)
-                    SizedBox(
-                      height: 64,
-                      width: double.infinity,
-                      child: FilledButton(
-                        onPressed: _booking ? null : _book,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppBrandAssets.brandTealDark,
-                          foregroundColor: Colors.white,
-                          textStyle: const TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(18),
-                          ),
-                        ),
-                        child: _booking
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.4,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Text(l10n.bookRideConfirmButton),
-                      ),
-                    ),
                   ],
+                  ),
                 ),
-                CustomerDailyPopup(
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: CustomerDailyPopup(
                   userId: widget.user.uid,
                   districtId: widget.user.lastBookedDistrictId,
-                  blocked: widget.activeRideId != null,
+                  blocked: bookingBlocked,
                 ),
-                CommercialAdPopup(
+                ),
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: CommercialAdPopup(
                   userId: widget.user.uid,
                   districtId: _districtFor(selected ?? ''),
                   areaId: selected ?? '',
-                  blocked: widget.activeRideId != null || _booking,
+                  blocked: bookingBlocked,
+                ),
                 ),
               ],
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: SizedBox(
+                height: 56,
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _booking ? null : _book,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: CustomerPalette.orange,
+                    disabledBackgroundColor: CustomerPalette.orange.withValues(alpha: 0.55),
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white,
+                    textStyle: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  child: _booking
+                      ? const SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.4,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Text(l10n.bookRideConfirmButton),
+                ),
+              ),
             ),
           ),
         ],
@@ -413,13 +438,17 @@ class _AreaCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      color: CustomerPalette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: CustomerPalette.cardBorder),
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 4),
         child: Column(
           children: [
-            _FixedRow(label: l10n.governorateLabel, value: governorate),
+            if (governorate.isNotEmpty)
+              _FixedRow(label: l10n.governorateLabel, value: governorate),
             _FixedRow(label: l10n.districtLabel, value: district),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
@@ -430,7 +459,7 @@ class _AreaCard extends StatelessWidget {
                     child: Text(
                       l10n.subDistrictLabel,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: AppBrandAssets.brandMuted,
+                            color: CustomerPalette.textSecondary,
                           ),
                     ),
                   ),
@@ -496,8 +525,11 @@ class _LocationBlock extends StatelessWidget {
     }
     final copy = _copy(l10n);
     return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(16),
+      color: CustomerPalette.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: CustomerPalette.cardBorder),
+      ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
         child: Column(
@@ -599,7 +631,7 @@ class _FixedRow extends StatelessWidget {
             child: Text(
               label,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppBrandAssets.brandMuted,
+                    color: CustomerPalette.textSecondary,
                   ),
             ),
           ),
@@ -626,7 +658,7 @@ class _ActiveTripButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: AppBrandAssets.brandTealDark,
+      color: CustomerPalette.navy,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),

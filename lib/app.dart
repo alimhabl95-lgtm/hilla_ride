@@ -1,9 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
+import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/theme/app_theme.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/business/screens/business_portal_shell.dart';
@@ -33,6 +35,20 @@ class HillaRideApp extends StatelessWidget {
       title: variant.appTitle,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
+      builder: (context, child) {
+        final page = child ?? const SizedBox.shrink();
+        return StreamBuilder<User?>(
+          stream: FirebaseAuth.instance.authStateChanges(),
+          builder: (context, snapshot) {
+            final signedIn = snapshot.data != null;
+            final customer = context.watch<AppModeProvider>().selectedMode == UserRole.customer;
+            if (signedIn && customer && !variant.isWebPortal) {
+              return Theme(data: CustomerTheme.light, child: page);
+            }
+            return page;
+          },
+        );
+      },
       locale: locale,
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
