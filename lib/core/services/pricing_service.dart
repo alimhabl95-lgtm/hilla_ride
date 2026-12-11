@@ -5,7 +5,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
-import 'package:hilla_ride/core/services/customer_location_guard.dart';
+import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -363,39 +363,7 @@ class PricingService {
   }
 
   RideQuote quoteFromDistanceKm(double distanceKm, PricingConfig config) {
-    if (distanceKm > config.maxDistanceKm) {
-      return RideQuote(
-        distanceKm: distanceKm,
-        durationMinutes: 0,
-        outOfService: true,
-      );
-    }
-
-    final brackets = [...config.brackets]
-      ..sort((a, b) => a.minKm.compareTo(b.minKm));
-    for (final bracket in brackets) {
-      if (distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm) {
-        return RideQuote(
-          distanceKm: distanceKm,
-          durationMinutes: 0,
-          fareIqd: bracket.priceIqd,
-        );
-      }
-    }
-
-    if (brackets.isNotEmpty && distanceKm < brackets.first.minKm) {
-      return RideQuote(
-        distanceKm: distanceKm,
-        durationMinutes: 0,
-        fareIqd: brackets.first.priceIqd,
-      );
-    }
-
-    return RideQuote(
-      distanceKm: distanceKm,
-      durationMinutes: 0,
-      outOfService: true,
-    );
+    return quoteForDistance(distanceKm, config);
   }
 
   /// Linear fare when a sub-district disables global pricing.
@@ -421,15 +389,6 @@ class PricingService {
     PricingConfig? config,
     bool preferFastEstimate = false,
   }) async {
-    final fix = await CustomerLocationGuard.check();
-    if (!fix.canBook) {
-      return const RideQuote(
-        distanceKm: 0,
-        durationMinutes: 0,
-        outOfService: true,
-      );
-    }
-
     if (!RideLocationRules.areDistinct(pickup, destination)) {
       return const RideQuote(
         distanceKm: 0,
@@ -438,17 +397,32 @@ class PricingService {
       );
     }
 
-    final areaError = ServiceAreaCatalog.instance.validateForNewRide(
-      districtId: districtId,
+    final straightKm = const Distance().as(
+      LengthUnit.Kilometer,
+      pickup,
+      destination,
+    );
+    final areaError = await ApprovedServiceAreas.confirmUnsyncedArea(
       subDistrictId: subDistrictId?.trim() ?? '',
+      catalogSynced: ServiceAreaCatalog.instance.hasSynced,
+      catalogError: ServiceAreaCatalog.instance.validateForNewRide(
+        districtId: districtId,
+        subDistrictId: subDistrictId?.trim() ?? '',
+        pickup: pickup,
+        destination: destination,
+      ),
       pickup: pickup,
       destination: destination,
     );
     if (areaError != null && (subDistrictId ?? '').trim().isNotEmpty) {
-      return const RideQuote(
-        distanceKm: 0,
+      return RideQuote(
+        distanceKm: straightKm,
         durationMinutes: 0,
         outOfService: true,
+        isEstimatedDistance: true,
+        block: areaError == 'outside_area'
+            ? RideQuoteBlock.outsideArea
+            : RideQuoteBlock.areaUnavailable,
       );
     }
 
@@ -468,27 +442,15 @@ class PricingService {
       );
     }
 
-    final DrivingRouteInfo route;
+    // A missing road route is an estimate. It is not an out-of-area result.
+    DrivingRouteInfo route;
     try {
       route = await _drivingDistanceService.getDrivingRoute(
         pickup,
         destination,
-        fareGuard: fix.toRidePayload(),
       );
-    } catch (error) {
-      final text = error.toString();
-      if (text.contains('outside_area') ||
-          text.contains('location_required') ||
-          text.contains('location_inaccurate') ||
-          text.contains('location_stale') ||
-          text.contains('area_mismatch')) {
-        return const RideQuote(
-          distanceKm: 0,
-          durationMinutes: 0,
-          outOfService: true,
-        );
-      }
-      rethrow;
+    } catch (_) {
+      route = _drivingDistanceService.estimateRouteSync(pickup, destination);
     }
 
     final area = (subDistrictId != null && subDistrictId.trim().isNotEmpty)
@@ -504,6 +466,7 @@ class PricingService {
         durationMinutes: route.durationMinutes,
         outOfService: true,
         isEstimatedDistance: route.isEstimated,
+        block: quote.block,
       );
     }
 

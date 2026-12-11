@@ -1,7 +1,11 @@
 package com.hillaride.hilla_ride
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
+import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
@@ -40,6 +44,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureAlertChannels()
         try {
             Settings.Secure.putInt(
                 contentResolver,
@@ -47,6 +52,29 @@ class MainActivity : FlutterActivity() {
                 1,
             )
         } catch (_: Exception) {
+        }
+    }
+
+    private fun ensureAlertChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val sound = Settings.System.DEFAULT_NOTIFICATION_URI
+        val audio = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        listOf(
+            "driver_ride_requests_v19_default" to "Driver ride requests",
+            "ride_chat_messages_v8_default" to "Ride chat messages",
+        ).forEach { (id, name) ->
+            val channel = NotificationChannel(
+                id,
+                name,
+                NotificationManager.IMPORTANCE_HIGH,
+            )
+            channel.enableVibration(true)
+            channel.setSound(sound, audio)
+            manager.createNotificationChannel(channel)
         }
     }
 

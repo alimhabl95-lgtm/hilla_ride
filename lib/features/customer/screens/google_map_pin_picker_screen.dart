@@ -8,6 +8,8 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
+import 'package:hilla_ride/core/utils/pin_place_label.dart';
 import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
@@ -75,6 +77,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       }));
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(PlacesCatalogSync.refresh(force: true));
       _loadLabel();
       _listenSavedPlaces();
     });
@@ -236,24 +239,20 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
     final areaId = widget.region.subDistrictId;
     final places = LocalPlacesService();
-    var nearest = await places.nearest(
+    final nearest = await places.nearest(
       ll.LatLng(point.latitude, point.longitude),
       maxMeters: 300,
       areaId: areaId,
-    );
-    nearest ??= await places.nearest(
-      ll.LatLng(point.latitude, point.longitude),
-      maxMeters: 300,
     );
     final landmark = nearest == null
         ? ''
         : (isArabic
             ? nearest.nameAr
             : (nearest.nameEn.trim().isNotEmpty ? nearest.nameEn : nearest.nameAr));
-    if (landmark.trim().isNotEmpty && !PlusCode.looksLike(landmark)) {
-      return landmark.trim();
-    }
-    return widget.region.label(isArabic: isArabic);
+    final usable = landmark.trim().isNotEmpty && !PlusCode.looksLike(landmark)
+        ? landmark.trim()
+        : '';
+    return pinPlaceLabel(arabic: isArabic, nearestName: usable);
   }
 
   Future<void> _loadLabel() async {
@@ -460,13 +459,13 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final media = MediaQuery.of(context);
-    final topInset = media.padding.top + kToolbarHeight;
-    final mapHeight = media.size.height - topInset - _bottomPanelHeight;
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
-      body: Stack(
+      body: Column(
+        children: [
+          Expanded(
+            child: Stack(
         children: [
           GoogleMapView(
             initialPosition: LatLng(
@@ -474,7 +473,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               _selectedPoint.longitude,
             ),
             zoom: 16,
-            padding: const EdgeInsets.only(bottom: _bottomPanelHeight),
             onMapCreated: (controller) {
               _mapController = controller;
               if (widget.centerOnGps) unawaited(_recenterOnGps());
@@ -483,11 +481,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
             onCameraMove: (pos) => _cameraTarget = pos.target,
             onCameraIdle: _updateCenterFromMap,
           ),
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: mapHeight,
+          Positioned.fill(
             child: IgnorePointer(
               child: Center(
                 child: SelectionMapPin(isPickup: widget.isPickup),
@@ -561,16 +555,17 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
           ),
           Positioned(
             right: 16,
-            bottom: _bottomPanelHeight + 16,
+            bottom: 16,
             child: FloatingActionButton.small(
               heroTag: 'pin-recenter',
               onPressed: _recenterOnGps,
               child: const Icon(Icons.my_location),
             ),
           ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Material(
+            ],
+          ),
+        ),
+          Material(
               elevation: 8,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
@@ -614,7 +609,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

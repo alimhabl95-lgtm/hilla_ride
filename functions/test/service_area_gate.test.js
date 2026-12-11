@@ -28,6 +28,13 @@ test("the hashimiya centre polygon is not swallowed by a neighbour", () => {
   assert.equal(point && point.id, "hashimiya_center");
 });
 
+test("Saida Street and Al Nuhud School are both inside Shomali", () => {
+  const saida = resolveArea(32.323333080134, 44.91332687348492, areas);
+  const school = resolveArea(32.3257538, 44.9174277, areas);
+  assert.equal(saida && saida.id, "shumali");
+  assert.equal(school && school.id, "shumali");
+});
+
 test("a published app that omits the GPS fix is not rejected", async () => {
   const { assertCustomerCanBook } = require("../service_area_gate");
   const result = await assertCustomerCanBook({

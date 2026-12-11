@@ -10,6 +10,7 @@ enum AdminMainNav {
   liveMap,
   trips,
   failedBookings,
+  rideFeedback,
   rewards,
   finance,
   driverWallets,
@@ -36,6 +37,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.liveMap:
       case AdminMainNav.trips:
       case AdminMainNav.failedBookings:
+      case AdminMainNav.rideFeedback:
         return 'ops';
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
@@ -92,6 +94,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'المشاوير' : 'Trips';
       case AdminMainNav.failedBookings:
         return isAr ? 'الحجوزات الفاشلة' : 'Failed bookings';
+      case AdminMainNav.rideFeedback:
+        return isAr ? 'آراء الزبائن وأسباب الإلغاء' : 'Customer feedback';
       case AdminMainNav.rewards:
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
       case AdminMainNav.finance:
@@ -143,6 +147,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.route_outlined;
       case AdminMainNav.failedBookings:
         return Icons.error_outline;
+      case AdminMainNav.rideFeedback:
+        return Icons.reviews_outlined;
       case AdminMainNav.rewards:
         return Icons.card_giftcard_outlined;
       case AdminMainNav.finance:
@@ -196,6 +202,7 @@ extension AdminMainNavX on AdminMainNav {
         return can(AdminPermissions.activeRides) ||
             can(AdminPermissions.rideHistory);
       case AdminMainNav.failedBookings:
+      case AdminMainNav.rideFeedback:
         return can(AdminPermissions.overview) ||
             can(AdminPermissions.supportInbox);
       case AdminMainNav.rewards:

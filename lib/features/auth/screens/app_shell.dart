@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
@@ -11,6 +10,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/admin/screens/admin_dashboard_screen.dart';
 import 'package:hilla_ride/features/auth/screens/missing_profile_recovery_screen.dart';
@@ -37,6 +37,7 @@ import 'package:hilla_ride/features/shared/widgets/current_ride_icon_button.dart
 import 'package:hilla_ride/features/shared/widgets/legal_documents_button.dart';
 import 'package:hilla_ride/features/shared/widgets/chat_alert_sync.dart';
 import 'package:hilla_ride/features/shared/widgets/ride_alert_overlay.dart';
+import 'package:hilla_ride/features/shared/widgets/ride_feedback_host.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -71,8 +72,10 @@ class _MobileShell extends StatelessWidget {
         if (firebaseUser != null) {
           return const RideAlertOverlay(
             child: FcmTokenSync(
-              child: SessionGuard(
-                child: _LoggedInMobileShell(),
+              child: RideFeedbackHost(
+                child: SessionGuard(
+                  child: _LoggedInMobileShell(),
+                ),
               ),
             ),
           );
@@ -281,9 +284,6 @@ class _FcmTokenSyncState extends State<FcmTokenSync>
     with WidgetsBindingObserver {
   var _initialized = false;
 
-  static bool get _isIos =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -306,7 +306,8 @@ class _FcmTokenSyncState extends State<FcmTokenSync>
     NotificationService.noteLifecycle(state);
     if (state == AppLifecycleState.resumed) {
       unawaited(NotificationService.loadChatClaims());
-      if (_isIos) _syncToken();
+      unawaited(PlacesCatalogSync.resume());
+      _syncToken();
     }
   }
 

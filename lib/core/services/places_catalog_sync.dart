@@ -23,17 +23,29 @@ class PlacesCatalogSync {
   /// unpublish updates the catalog document and this pulls only that change.
   static void start() {
     _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
-      unawaited(_catalogSub?.cancel());
-      _catalogSub = null;
-      if (user == null) return;
-      _catalogSub = FirebaseFirestore.instance
-          .doc('config/placesCatalog')
-          .snapshots()
-          .listen(
-            (snap) => unawaited(refresh(catalog: snap, force: true)),
-            onError: (_) {},
-          );
+      _listen(user != null);
     });
+  }
+
+  /// Reattach the catalog listener when the app returns to the foreground.
+  /// A publish made while the phone was locked is pulled without a restart.
+  static Future<void> resume() async {
+    start();
+    _listen(FirebaseAuth.instance.currentUser != null);
+    await refresh(force: true);
+  }
+
+  static void _listen(bool signedIn) {
+    unawaited(_catalogSub?.cancel());
+    _catalogSub = null;
+    if (!signedIn) return;
+    _catalogSub = FirebaseFirestore.instance
+        .doc('config/placesCatalog')
+        .snapshots()
+        .listen(
+          (snap) => unawaited(refresh(catalog: snap, force: true)),
+          onError: (_) {},
+        );
   }
 
   static Future<List<LocalPlace>?> readCache() async {

@@ -360,6 +360,22 @@ class _BookRideScreenState extends State<BookRideScreen> {
                         icon: Icons.swap_horiz,
                         message: l10n.pickupDestinationMustDiffer,
                       )
+                    else if (quote != null &&
+                        quote.block == RideQuoteBlock.outsideArea)
+                      _ErrorState(
+                        icon: Icons.location_off_outlined,
+                        message: l10n.searchOutsideRegion,
+                        details: [_distanceText(l10n, quote)],
+                      )
+                    else if (quote != null &&
+                        quote.block == RideQuoteBlock.areaUnavailable)
+                      _ErrorState(
+                        icon: Icons.block,
+                        message: l10n.localeName.startsWith('ar')
+                            ? 'هذه المنطقة غير متاحة حالياً للطلبات الجديدة'
+                            : 'This service area is not accepting new requests',
+                        details: [_distanceText(l10n, quote)],
+                      )
                     else if (quote != null && quote.outOfService)
                       _ErrorState(
                         icon: Icons.block,

@@ -140,7 +140,7 @@ async function assertCustomerCanBook({
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
     return { legacyClient: true };
   }
-  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) {
+  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 1000) {
     reject("location_inaccurate");
   }
   const now = Date.now();
@@ -177,7 +177,7 @@ async function assertFareRouteAllowed({ db, data, origin, destination }) {
   const accuracy = Number(data.customerAccuracyM);
   const at = Number(data.customerLocationAt);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) reject("location_required");
-  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 150) {
+  if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 1000) {
     reject("location_inaccurate");
   }
   const now = Date.now();

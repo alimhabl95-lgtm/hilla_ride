@@ -212,6 +212,11 @@ service cloud.firestore {
 
     }
 
+    match /users/{userId}/feedback_invites/{inviteId} {
+      allow read: if isSelf(userId);
+      allow create, update, delete: if false;
+    }
+
     match /users/{userId}/favorite_businesses/{businessId} {
 
       allow read: if isSelf(userId) || isManager()
@@ -857,6 +862,17 @@ service cloud.firestore {
     match /config/placesCatalog {
       allow read: if signedIn();
       allow write: if false;
+    }
+
+    match /config/feedbackCampaigns {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /ride_feedback/{feedbackId} {
+      allow read: if isAdminUser()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if false;
     }
 
     match /config/commercialAdsCatalog {

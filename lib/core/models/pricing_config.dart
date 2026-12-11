@@ -96,6 +96,13 @@ class PricingConfig {
   }
 }
 
+enum RideQuoteBlock {
+  none,
+  distanceLimit,
+  outsideArea,
+  areaUnavailable,
+}
+
 class RideQuote {
   const RideQuote({
     required this.distanceKm,
@@ -103,6 +110,7 @@ class RideQuote {
     this.fareIqd,
     this.outOfService = false,
     this.isEstimatedDistance = false,
+    this.block = RideQuoteBlock.none,
   });
 
   final double distanceKm;
@@ -110,6 +118,59 @@ class RideQuote {
   final int? fareIqd;
   final bool outOfService;
   final bool isEstimatedDistance;
+  final RideQuoteBlock block;
 
   bool get canBook => !outOfService && fareIqd != null;
+}
+
+/// Prices one distance against the admin brackets.
+///
+/// A trip at or under the maximum is not rejected for a missing bracket
+/// when it is shorter than the first bracket: that bracket is the minimum
+/// fare. Distances are kilometres.
+RideQuote quoteForDistance(
+  double distanceKm,
+  PricingConfig config, {
+  int durationMinutes = 0,
+  bool isEstimatedDistance = false,
+}) {
+  if (distanceKm > config.maxDistanceKm + 0.05) {
+    return RideQuote(
+      distanceKm: distanceKm,
+      durationMinutes: durationMinutes,
+      outOfService: true,
+      isEstimatedDistance: isEstimatedDistance,
+      block: RideQuoteBlock.distanceLimit,
+    );
+  }
+
+  final brackets = [...config.brackets]
+    ..sort((a, b) => a.minKm.compareTo(b.minKm));
+  for (final bracket in brackets) {
+    if (distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm + 0.05) {
+      return RideQuote(
+        distanceKm: distanceKm,
+        durationMinutes: durationMinutes,
+        fareIqd: bracket.priceIqd,
+        isEstimatedDistance: isEstimatedDistance,
+      );
+    }
+  }
+
+  if (brackets.isNotEmpty && distanceKm < brackets.first.minKm) {
+    return RideQuote(
+      distanceKm: distanceKm,
+      durationMinutes: durationMinutes,
+      fareIqd: brackets.first.priceIqd,
+      isEstimatedDistance: isEstimatedDistance,
+    );
+  }
+
+  return RideQuote(
+    distanceKm: distanceKm,
+    durationMinutes: durationMinutes,
+    outOfService: true,
+    isEstimatedDistance: isEstimatedDistance,
+    block: RideQuoteBlock.distanceLimit,
+  );
 }

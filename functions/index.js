@@ -143,16 +143,16 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
       },
     };
 
-    // A visible notification is required so Android and iOS show the banner
-    // when the process is backgrounded or not running. The app posts a local
-    // notification only while it is in the foreground.
-    if (!dataOnly) {
+    // Android shows a system banner only when the named channel already
+    // exists. Ride and chat alerts were disappearing behind other apps
+    // because that banner never appeared, and the app then skipped its own.
+    // A data message lets the installed app post one local notification with
+    // the phone's default sound. iOS still receives a normal alert.
+    const androidData = !dataOnly && (isDriverAlert || isChat);
+    if (!dataOnly && !androidData) {
       message.notification = { title, body };
       message.android.notification = {
-        // Driver alerts omit the channel so each installed app uses the
-        // channel declared in its own manifest. Published apps keep receiving
-        // ride offers. This build's manifest channel plays the phone sound.
-        ...(isDriverAlert ? {} : { channelId }),
+        channelId,
         defaultSound: true,
         defaultVibrateTimings: true,
         priority: "max",
@@ -6547,6 +6547,17 @@ exports.adminSaveCommercialAd = commercialAds.adminSaveCommercialAd;
 exports.adminSetCommercialAdStatus = commercialAds.adminSetCommercialAdStatus;
 exports.adminDeleteCommercialAd = commercialAds.adminDeleteCommercialAd;
 exports.recordCommercialAdEvent = commercialAds.recordCommercialAdEvent;
+const { createRideFeedback } = require("./ride_feedback");
+const rideFeedback = createRideFeedback({
+  functions,
+  admin,
+  sendToToken,
+  assertAdminPermissionAny,
+});
+exports.onRideFeedback = rideFeedback.onRideFeedback;
+exports.submitRideFeedback = rideFeedback.submitRideFeedback;
+exports.dismissRideFeedback = rideFeedback.dismissRideFeedback;
+exports.adminSaveFeedbackCampaigns = rideFeedback.adminSaveFeedbackCampaigns;
 exports.acceptRide = ridesRuntime.acceptRide;
 exports.rejectRide = ridesRuntime.rejectRide;
 exports.startRide = ridesRuntime.startRide;

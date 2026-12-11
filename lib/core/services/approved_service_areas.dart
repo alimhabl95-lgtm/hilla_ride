@@ -139,6 +139,31 @@ class ApprovedServiceAreas {
     );
   }
 
+  /// When the live catalog has not loaded, keep a trip that is inside the
+  /// saved boundaries. A live inactive or closed area is left unchanged.
+  static Future<String?> confirmUnsyncedArea({
+    required String subDistrictId,
+    required String? catalogError,
+    required bool catalogSynced,
+    LatLng? pickup,
+    LatLng? destination,
+  }) async {
+    if (catalogError == null || catalogSynced || catalogError != 'area_inactive') {
+      return catalogError;
+    }
+    final selected = subDistrictId.trim();
+    if (selected.isEmpty) return catalogError;
+    if (pickup != null) {
+      final area = await resolve(pickup);
+      if (area?.id != selected) return 'outside_area';
+    }
+    if (destination != null) {
+      final area = await resolve(destination);
+      if (area == null) return 'outside_area';
+    }
+    return null;
+  }
+
   static double _ringArea(List<LatLng> ring) {
     var sum = 0.0;
     for (var i = 0, j = ring.length - 1; i < ring.length; j = i++) {

@@ -94,16 +94,21 @@ class CustomerLocationGuard {
       return const CustomerLocationFix(block: CustomerLocationBlock.inaccurate);
     }
     final accuracy = position.accuracy;
-    if (!accuracy.isFinite || accuracy <= 0 || accuracy > maxAccuracyMeters) {
+    final point = LatLng(position.latitude, position.longitude);
+    final area = await ApprovedServiceAreas.resolve(point);
+    // A reported point inside the service area can book with a weaker fix.
+    // A fix coarser than 1 km, or a point outside every area, still cannot.
+    final accurateEnough = accuracy.isFinite &&
+        accuracy > 0 &&
+        accuracy <= (area == null ? maxAccuracyMeters : 1000);
+    if (!accurateEnough) {
       return CustomerLocationFix(
         block: CustomerLocationBlock.inaccurate,
-        point: LatLng(position.latitude, position.longitude),
+        point: point,
         accuracyMeters: accuracy,
         capturedAt: DateTime.now(),
       );
     }
-    final point = LatLng(position.latitude, position.longitude);
-    final area = await ApprovedServiceAreas.resolve(point);
     return CustomerLocationFix(
       block: area == null ? CustomerLocationBlock.outside : CustomerLocationBlock.none,
       area: area,

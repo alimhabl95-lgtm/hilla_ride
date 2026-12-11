@@ -87,9 +87,9 @@ class NotificationService {
   static var appInForeground = true;
   static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v18_default';
+  static const _driverChannelId = 'driver_ride_requests_v19_default';
   static const _customerChannelId = 'customer_ride_updates_v9_default';
-  static const _chatChannelId = 'ride_chat_messages_v7_alert';
+  static const _chatChannelId = 'ride_chat_messages_v8_default';
   static const _generalChannelId = 'general_updates_v3';
   static const _announcementChannelId = 'admin_announcements_v3';
   static const _driverRideNotificationId = 74001;
@@ -310,12 +310,14 @@ class NotificationService {
     const migrationKey = 'notification_channels_default_sound_179';
     final migrate = prefs.getBool(migrationKey) != true;
     for (final stale in const [
+      'driver_ride_requests_v18_default',
       'driver_ride_requests_v17_alert',
       'driver_ride_requests_v16_default',
       'driver_ride_requests_v15_default',
       'driver_ride_requests_v14_default',
       'customer_ride_updates_v8_default',
       'customer_ride_updates_v7_default',
+      'ride_chat_messages_v7_alert',
       'ride_chat_messages_v6_default',
       'ride_chat_messages_v5_default',
       'ride_chat_messages_v4_default',
@@ -856,6 +858,7 @@ class NotificationService {
     if (role == UserRole.driver) {
       final generation = ++_alertListenGeneration;
       _driverAlertUid = uid;
+      unawaited(ensureAndroidAlertPermissions());
       unawaited(_startDriverOfferWatch(firestore, uid, generation));
       return;
     }
@@ -1120,6 +1123,7 @@ class NotificationService {
       }
       if (!_markRideAlerted(rideId)) return;
       final copy = await _ridePushCopy(RideAlertType.driverRideRequest);
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
       await _triggerRideAlert(
         type: RideAlertType.driverRideRequest,
         title: message.data['title'] ??
@@ -1128,8 +1132,9 @@ class NotificationService {
         body: message.data['body'] ?? message.notification?.body ?? copy.body,
         playInAppSound: false,
         showInAppAlert: false,
-        showLocalNotification: !(defaultTargetPlatform == TargetPlatform.iOS &&
-            appInForeground),
+        showLocalNotification: !(ios &&
+            appInForeground &&
+            message.notification != null),
         rideId: rideId,
       );
       return;
@@ -1149,7 +1154,7 @@ class NotificationService {
       if (!claimChatAlertSync(messageId)) return;
       if (!appInForeground && message.notification != null) return;
       final ios = defaultTargetPlatform == TargetPlatform.iOS;
-      if (ios && message.notification != null) return;
+      if (ios && message.notification != null && !appInForeground) return;
       await _triggerRideAlert(
         type: RideAlertType.chatMessage,
         title: message.data['title'] ??
@@ -1376,6 +1381,10 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     return;
   }
   if (type == 'chat_message' && message.notification != null) return;
+  if ((type == 'chat_message' || type == 'ride_matched') &&
+      defaultTargetPlatform == TargetPlatform.iOS) {
+    return;
+  }
 
   await NotificationService._ensureLocalNotificationsReady(
     requestPermissions: false,

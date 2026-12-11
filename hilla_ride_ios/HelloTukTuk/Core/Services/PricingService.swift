@@ -27,7 +27,7 @@ final class PricingService {
         config: PricingConfig,
         durationMinutes: Int
     ) -> RideQuote {
-        if distanceKm > config.maxDistanceKm {
+        if distanceKm > config.maxDistanceKm + 0.05 {
             return RideQuote(
                 distanceKm: distanceKm,
                 durationMinutes: durationMinutes,
@@ -36,8 +36,9 @@ final class PricingService {
             )
         }
 
-        for bracket in config.brackets {
-            if distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm {
+        let brackets = config.brackets.sorted { $0.minKm < $1.minKm }
+        for bracket in brackets {
+            if distanceKm >= bracket.minKm && distanceKm <= bracket.maxKm + 0.05 {
                 return RideQuote(
                     distanceKm: distanceKm,
                     durationMinutes: durationMinutes,
@@ -45,6 +46,15 @@ final class PricingService {
                     outOfService: false
                 )
             }
+        }
+
+        if let first = brackets.first, distanceKm < first.minKm {
+            return RideQuote(
+                distanceKm: distanceKm,
+                durationMinutes: durationMinutes,
+                fareIqd: first.priceIqd,
+                outOfService: false
+            )
         }
 
         return RideQuote(

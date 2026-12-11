@@ -1,4 +1,6 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/features/shared/widgets/ride_feedback_host.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -22,7 +24,16 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   bool _submitting = false;
 
   @override
+  void initState() {
+    super.initState();
+    RideFeedbackCover.rideId = widget.rideId;
+  }
+
+  @override
   void dispose() {
+    if (RideFeedbackCover.rideId == widget.rideId) {
+      RideFeedbackCover.rideId = null;
+    }
     _feedbackController.dispose();
     super.dispose();
   }
@@ -36,12 +47,20 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
 
     setState(() => _submitting = true);
     try {
-      await appState.rideService.submitDriverRating(
-        rideId: ride.id,
-        customerId: customerId,
-        rating: _selectedRating,
-        feedback: _feedbackController.text,
-      );
+      try {
+        await FirebaseFunctions.instance.httpsCallable('submitRideFeedback').call({
+          'feedbackId': '${ride.id}_post_ride',
+          'rating': _selectedRating,
+          'comment': _feedbackController.text,
+        });
+      } catch (_) {
+        await appState.rideService.submitDriverRating(
+          rideId: ride.id,
+          customerId: customerId,
+          rating: _selectedRating,
+          feedback: _feedbackController.text,
+        );
+      }
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -200,7 +219,9 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
-                        l10n.rateDriverHint,
+                        l10n.localeName.startsWith('ar')
+                            ? 'شكراً لاختيارك هلو تكتك 💚 نتمنى كان مشوارك مريح. يهمنا رأيك حتى نطور خدمتنا ونقدم لك تجربة أفضل.'
+                            : l10n.rateDriverHint,
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: AppBrandAssets.brandMuted,
@@ -256,6 +277,9 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                     AppSecondaryButton(
                       label: l10n.doneButton,
                       onPressed: () {
+                        FirebaseFunctions.instance
+                            .httpsCallable('dismissRideFeedback')
+                            .call({'feedbackId': '${widget.rideId}_post_ride'});
                         Navigator.of(context)
                             .popUntil((route) => route.isFirst);
                       },
