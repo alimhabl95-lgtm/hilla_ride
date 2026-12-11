@@ -7,6 +7,7 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/place_search_policy.dart';
 import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
@@ -50,6 +51,11 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   String _label = '';
   var _isLoadingLabel = false;
   Timer? _labelDebounce;
+  Timer? _searchDebounce;
+  final _searchController = TextEditingController();
+  final _localPlaces = LocalPlacesService();
+  List<PlaceResult> _searchResults = const [];
+  var _holdLabel = false;
   Offset _pinScreenOffset = Offset.zero;
   var _pinOffsetReady = false;
   var _labelRequest = 0;
@@ -74,6 +80,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   @override
   void dispose() {
     _labelDebounce?.cancel();
+    _searchDebounce?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -191,8 +199,56 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   void _scheduleLabelRefresh() {
+    if (_holdLabel) {
+      _holdLabel = false;
+      return;
+    }
     _labelDebounce?.cancel();
     _labelDebounce = Timer(const Duration(milliseconds: 900), _loadLabel);
+  }
+
+  void _onSearchChanged(String value) {
+    _searchDebounce?.cancel();
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _searchResults = const []);
+      return;
+    }
+    final language = Localizations.localeOf(context).languageCode;
+    final areaId = widget.region.subDistrictId;
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () async {
+      var results = await _localPlaces.search(
+        trimmed,
+        acceptLanguage: language,
+        areaId: areaId,
+      );
+      if (results.isEmpty && areaId != null && areaId.isNotEmpty) {
+        results = await _localPlaces.search(
+          trimmed,
+          acceptLanguage: language,
+        );
+      }
+      if (!mounted || _searchController.text.trim() != trimmed) return;
+      setState(() => _searchResults = results);
+    });
+  }
+
+  Future<void> _selectPlace(PlaceResult place) async {
+    final target = LatLng(place.latitude, place.longitude);
+    _holdLabel = true;
+    _labelDebounce?.cancel();
+    setState(() {
+      _selectedPoint = ll.LatLng(place.latitude, place.longitude);
+      _label = place.label;
+      _searchResults = const [];
+      _searchController.text = place.label;
+      _searchController.selection = TextSelection.collapsed(
+        offset: place.label.length,
+      );
+    });
+    await _mapController?.animateCamera(
+      CameraUpdate.newLatLngZoom(target, 17),
+    );
   }
 
   Future<void> _updateCenterFromMap() async {
@@ -268,6 +324,51 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
             child: IgnorePointer(
               child: Center(
                 child: SelectionMapPin(isPickup: widget.isPickup),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 12,
+            left: 12,
+            right: 12,
+            child: Material(
+              elevation: 4,
+              borderRadius: BorderRadius.circular(12),
+              color: Colors.white,
+              child: Column(
+                children: [
+                  TextField(
+                    controller: _searchController,
+                    textInputAction: TextInputAction.search,
+                    decoration: InputDecoration(
+                      hintText: Localizations.localeOf(context)
+                              .languageCode
+                              .startsWith('ar')
+                          ? 'ابحث عن مكان'
+                          : 'Search for a place',
+                      prefixIcon: const Icon(Icons.search),
+                      border: InputBorder.none,
+                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    onChanged: _onSearchChanged,
+                  ),
+                  if (_searchResults.isNotEmpty)
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: _searchResults.length,
+                        itemBuilder: (context, index) {
+                          final place = _searchResults[index];
+                          return ListTile(
+                            dense: true,
+                            title: Text(place.label),
+                            onTap: () => _selectPlace(place),
+                          );
+                        },
+                      ),
+                    ),
+                ],
               ),
             ),
           ),

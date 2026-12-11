@@ -3,7 +3,9 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_local_store.dart';
 
-/// Downloads published places when the admin catalog version changes.
+/// Published places stay in local storage and update when the admin catalog
+/// changes. The first copy is a full read. Later changes read only places
+/// edited since the previous sync, plus removals recorded on the catalog.
 ///
 /// A failed sync leaves the previous cached copy in place. Search keeps
 /// using that copy, or the file shipped with the app.
@@ -33,23 +35,72 @@ class PlacesCatalogSync {
       if (version <= 0) return;
       final local = await PlacesLocalStore.version();
       if (local == version) return;
-      final snap = await FirebaseFirestore.instance
-          .collection('places')
-          .where('published', isEqualTo: true)
-          .limit(2000)
-          .get();
-      final rows = [
-        for (final doc in snap.docs) _row(doc.data()),
+      final removed = [
+        for (final id in (remote.data()?['removedIds'] as List?) ?? const [])
+            '$id',
       ];
-      if (rows.isEmpty) return;
-      await PlacesLocalStore.replace(version, rows);
+      final syncedAt = DateTime.tryParse(await PlacesLocalStore.lastSyncIso() ?? '');
+      final stale = syncedAt == null ||
+          DateTime.now().toUtc().difference(syncedAt.toUtc()) >
+              const Duration(days: 7);
+      if (local == null || stale || removed.length >= 80) {
+        await _replaceAll(version);
+        return;
+      }
+      final changed = await _placesChangedSince(syncedAt);
+      if (changed == null) {
+        await _replaceAll(version);
+        return;
+      }
+      await PlacesLocalStore.merge(version, changed, removed);
       LocalPlacesService.invalidate();
     } catch (_) {}
   }
 
-  static Map<String, Object> _row(Map<String, dynamic> data) {
+  static Future<void> _replaceAll(int version) async {
+    final rows = await _publishedPlaces();
+    if (rows.isEmpty) return;
+    await PlacesLocalStore.replace(version, rows);
+    LocalPlacesService.invalidate();
+  }
+
+  static Future<List<Map<String, Object>>> _publishedPlaces() async {
+    final snap = await FirebaseFirestore.instance
+        .collection('places')
+        .where('published', isEqualTo: true)
+        .limit(2000)
+        .get();
+    return [
+      for (final doc in snap.docs) _row(doc.data(), doc.id),
+    ];
+  }
+
+  /// Returns null when the incremental query cannot run, so the caller
+  /// downloads the published catalog instead.
+  static Future<List<Map<String, Object>>?> _placesChangedSince(DateTime since) async {
+    try {
+      final snap = await FirebaseFirestore.instance
+          .collection('places')
+          .where('published', isEqualTo: true)
+          .where(
+            'updatedAt',
+            isGreaterThan: Timestamp.fromDate(since.toUtc()),
+          )
+          .orderBy('updatedAt')
+          .limit(500)
+          .get();
+      return [
+        for (final doc in snap.docs) _row(doc.data(), doc.id),
+      ];
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Map<String, Object> _row(Map<String, dynamic> data, String id) {
     final aliases = (data['aliases'] as List?)?.map((item) => '$item') ?? const [];
     return {
+      'id': id,
       'nameAr': '${data['nameAr'] ?? ''}',
       'nameEn': '${data['nameEn'] ?? data['nameAr'] ?? ''}',
       'keywords': [

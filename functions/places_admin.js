@@ -50,12 +50,24 @@ function asPlace(place, { published }) {
 function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
   const db = () => admin.firestore();
 
-  async function bumpCatalog(publishedCount) {
-    await db().collection("config").doc("placesCatalog").set({
+  async function bumpCatalog(publishedCount, removedIds = []) {
+    const ref = db().collection("config").doc("placesCatalog");
+    const patch = {
       version: Date.now(),
-      publishedCount,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-    }, { merge: true });
+    };
+    if (typeof publishedCount === "number" && Number.isFinite(publishedCount)) {
+      patch.publishedCount = publishedCount;
+    }
+    const ids = removedIds.map((id) => String(id || "").trim()).filter(Boolean);
+    if (ids.length > 0) {
+      const snap = await ref.get();
+      const existing = Array.isArray(snap.get("removedIds")) ? snap.get("removedIds") : [];
+      patch.removedIds = [...ids, ...existing]
+        .filter((id, index, all) => all.indexOf(id) === index)
+        .slice(0, 80);
+    }
+    await ref.set(patch, { merge: true });
   }
 
   async function writeMany(rows) {
@@ -156,6 +168,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
     const snap = await db().collection("places").where("importBatchId", "==", batchId).get();
     let rolledBack = 0;
     let kept = 0;
+    const removedIds = [];
     let batch = db().batch();
     let pending = 0;
     for (const doc of snap.docs) {
@@ -169,6 +182,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
       rolledBack += 1;
+      removedIds.push(doc.id);
       pending += 1;
       if (pending === 400) {
         await batch.commit();
@@ -183,7 +197,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       kept,
       rolledBackAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
-    await bumpCatalog(null);
+    await bumpCatalog(null, removedIds);
     return { ok: true, batchId, rolledBack, kept };
   });
 
@@ -227,7 +241,7 @@ function createPlacesAdmin({ functions, admin, assertAdminPermission }) {
       adminEdited: true,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     }, { merge: true });
-    await bumpCatalog(null);
+    await bumpCatalog(null, place.published ? [] : [id]);
     return { ok: true, id };
   });
 

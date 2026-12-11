@@ -39,4 +39,22 @@ class PlacesLocalStore {
     await prefs.setInt(_versionKey, version);
     await prefs.setString(_syncKey, DateTime.now().toUtc().toIso8601String());
   }
+
+  static Future<void> merge(
+    int version,
+    List<Map<String, Object>> upserts,
+    List<String> removedIds,
+  ) async {
+    final current = await readRows() ?? <Map<String, Object>>[];
+    final byId = <String, Map<String, Object>>{
+      for (final row in current) '${row['id'] ?? row['nameAr']}': row,
+    };
+    for (final id in removedIds) {
+      byId.remove(id);
+    }
+    for (final row in upserts) {
+      byId['${row['id'] ?? row['nameAr']}'] = row;
+    }
+    await replace(version, byId.values.toList());
+  }
 }

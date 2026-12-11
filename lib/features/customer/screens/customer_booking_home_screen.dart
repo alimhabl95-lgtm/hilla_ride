@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
+import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
@@ -44,6 +45,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   static const _hashimiyaId = 'hashimiya';
 
   String? _subDistrictId;
+  var _manualArea = false;
   var _booking = false;
   var _locating = true;
   CustomerLocationFix _fix = const CustomerLocationFix(
@@ -77,10 +79,10 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     setState(() {
       _fix = fix;
       _locating = false;
-      if (fix.canBook && fix.area != null) {
+      if (fix.canBook && fix.area != null && !_manualArea) {
         _subDistrictId = fix.area!.id;
         context.read<AppState>().pricingService.prefetchConfig(
-              districtId: _districtId,
+              districtId: _districtFor(fix.area!.id),
               subDistrictId: fix.area!.id,
             );
       }
@@ -101,14 +103,50 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   }
 
   List<ServiceSubDistrict> get _subs {
-    return ServiceAreaCatalog.instance
-        .activeSubsForDistrict(_districtId)
+    final list = ServiceAreaCatalog.instance
+        .activeSubsForDistrict(null)
         .where((sub) => sub.supportsRide)
         .toList();
+    list.sort((a, b) => a.nameAr.compareTo(b.nameAr));
+    return list;
+  }
+
+  String _districtFor(String subId) {
+    for (final sub in _subs) {
+      if (sub.id == subId && sub.districtId.isNotEmpty) return sub.districtId;
+    }
+    return _districtId;
+  }
+
+  Future<bool> _acceptDetectedArea(ApprovedArea area, bool isAr) async {
+    final name = isAr ? area.nameAr : area.nameEn;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAr ? 'تم التحقق من موقعك' : 'Location checked'),
+        content: Text(
+          isAr
+              ? 'موقعك الحالي ضمن $name. لا يمكن بدء الحجز في منطقة أخرى.'
+              : 'You are currently in $name. A booking cannot start in a different area.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(isAr ? 'إلغاء' : 'Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(isAr ? 'متابعة في $name' : 'Continue in $name'),
+          ),
+        ],
+      ),
+    );
+    return result == true;
   }
 
   Future<void> _book() async {
     final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
     if (_booking) return;
     final fix = await CustomerLocationGuard.check(force: true);
     if (!mounted) return;
@@ -116,7 +154,19 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
       setState(() => _fix = fix);
       return;
     }
-    final subId = fix.area!.id;
+    var subId = _subs.any((sub) => sub.id == _subDistrictId)
+        ? _subDistrictId!
+        : fix.area!.id;
+    if (subId != fix.area!.id) {
+      final accepted = await _acceptDetectedArea(fix.area!, isAr);
+      if (!mounted || !accepted) {
+        setState(() => _fix = fix);
+        return;
+      }
+      subId = fix.area!.id;
+      _manualArea = false;
+    }
+    final districtId = _districtFor(subId);
     setState(() {
       _fix = fix;
       _subDistrictId = subId;
@@ -125,7 +175,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
 
     try {
       final region = RegionSearchContext(
-        districtId: _districtId,
+        districtId: districtId,
         subDistrictId: subId,
       );
       final pickup = await Navigator.of(context).push<PlaceResult>(
@@ -169,14 +219,14 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
             user: widget.user,
             pickup: pickup,
             destination: arrival,
-            districtId: _districtId,
+            districtId: districtId,
             subDistrictId: subId,
           ),
         ),
       );
       if (!mounted) return;
       context.read<AppState>().pricingService.prefetchConfig(
-            districtId: _districtId,
+            districtId: districtId,
             subDistrictId: subId,
           );
     } finally {
@@ -185,9 +235,22 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   }
 
   LatLng? _subCenter(String subId) {
-    final sub = BabilRegions.subDistrictById(_districtId, subId);
+    for (final sub in _subs) {
+      if (sub.id == subId) {
+        if (sub.center.latitude == 0 && sub.center.longitude == 0) return null;
+        return sub.center;
+      }
+    }
+    final sub = BabilRegions.subDistrictById(_districtFor(subId), subId);
     if (sub.center.latitude == 0 && sub.center.longitude == 0) return null;
     return sub.center;
+  }
+
+  String _districtLabel(String? subId, bool isAr, AppLocalizations l10n) {
+    final districtId = subId == null ? _districtId : _districtFor(subId);
+    final match = BabilRegions.districts.where((district) => district.id == districtId);
+    if (match.isEmpty) return l10n.fixedCustomerDistrictLabel;
+    return isAr ? match.first.nameAr : match.first.nameEn;
   }
 
   @override
@@ -224,24 +287,45 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                       ),
                     ],
                     const SizedBox(height: 12),
-                    if (canBook)
+                    if (!_locating && !canBook)
+                      _LocationBlock(
+                        isAr: isAr,
+                        locating: false,
+                        fix: _fix,
+                        onRetry: _refreshLocation,
+                      )
+                    else if (_locating && subs.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 28),
+                        child: Center(child: CircularProgressIndicator()),
+                      ),
+                    if (subs.isNotEmpty) ...[
+                      const SizedBox(height: 12),
                       _AreaCard(
                         isAr: isAr,
                         governorate: isAr ? 'محافظة بابل' : 'Babil Governorate',
-                        district: l10n.fixedCustomerDistrictLabel,
+                        district: _districtLabel(selected, isAr, l10n),
                         subs: subs,
                         selectedId: selected,
-                        areaName: isAr
+                        detectedName: isAr
                             ? (_fix.area?.nameAr ?? '')
                             : (_fix.area?.nameEn ?? ''),
-                      )
-                    else
-                      _LocationBlock(
-                        isAr: isAr,
-                        locating: _locating,
-                        fix: _fix,
-                        onRetry: _refreshLocation,
+                        onChanged: (id) {
+                          setState(() {
+                            _manualArea = true;
+                            _subDistrictId = id;
+                          });
+                          context.read<AppState>().pricingService.prefetchConfig(
+                                districtId: _districtFor(id),
+                                subDistrictId: id,
+                              );
+                        },
+                        onUseLocation: () {
+                          setState(() => _manualArea = false);
+                          unawaited(_refreshLocation());
+                        },
                       ),
+                    ],
                     const SizedBox(height: 20),
                     if (canBook)
                     SizedBox(
@@ -295,7 +379,9 @@ class _AreaCard extends StatelessWidget {
     required this.district,
     required this.subs,
     required this.selectedId,
-    required this.areaName,
+    required this.detectedName,
+    required this.onChanged,
+    required this.onUseLocation,
   });
 
   final bool isAr;
@@ -303,27 +389,66 @@ class _AreaCard extends StatelessWidget {
   final String district;
   final List<ServiceSubDistrict> subs;
   final String? selectedId;
-  final String areaName;
+  final String detectedName;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onUseLocation;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final selected = subs.where((sub) => sub.id == selectedId);
-    final label = areaName.trim().isNotEmpty
-        ? areaName
-        : (selected.isEmpty
-            ? ''
-            : (isAr ? selected.first.nameAr : selected.first.nameEn));
     return Material(
       color: Colors.white,
       borderRadius: BorderRadius.circular(16),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
         child: Column(
           children: [
             _FixedRow(label: l10n.governorateLabel, value: governorate),
             _FixedRow(label: l10n.districtLabel, value: district),
-            _FixedRow(label: l10n.subDistrictLabel, value: label),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 88,
+                    child: Text(
+                      l10n.subDistrictLabel,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppBrandAssets.brandMuted,
+                          ),
+                    ),
+                  ),
+                  Expanded(
+                    child: DropdownButton<String>(
+                      value: selectedId,
+                      isExpanded: true,
+                      items: [
+                        for (final sub in subs)
+                          DropdownMenuItem(
+                            value: sub.id,
+                            child: Text(isAr ? sub.nameAr : sub.nameEn),
+                          ),
+                      ],
+                      onChanged: (id) {
+                        if (id != null) onChanged(id);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (detectedName.trim().isNotEmpty)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(
+                  isAr ? 'موقعك الحالي: $detectedName' : 'Current location: $detectedName',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            TextButton(
+              onPressed: onUseLocation,
+              child: Text(isAr ? 'تحديد المنطقة حسب موقعي' : 'Select this area from my location'),
+            ),
           ],
         ),
       ),
