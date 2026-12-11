@@ -5,7 +5,61 @@
 #
 # Signing: Team distribution cert + App Store profile (Codemagic team settings).
 
+definitions:
+  scripts:
+    - &ios_simulator_tests
+      name: iOS simulator pin and places test
+      script: |
+        set -euo pipefail
+        cd "$CM_BUILD_DIR"
+        mkdir -p /tmp/ios_sim_test
+        flutter pub get
+        flutter test --reporter expanded \
+          test/ios_firebase_config_test.dart test/pin_camera_ios_test.dart
+        read -r UDID STATE RUNTIME < <(xcrun simctl list devices available -j | python3 -c '
+        import json, sys
+        devices = json.load(sys.stdin)["devices"]
+        phones = [(runtime, d) for runtime, items in devices.items()
+                  if ".iOS-" in runtime for d in items
+                  if d["name"].startswith("iPhone")]
+        if not phones:
+            sys.exit("No available iPhone simulator runtime")
+        runtime, device = max(phones, key=lambda p: (
+            p[1]["state"] == "Booted",
+            tuple(map(int, p[0].split(".iOS-")[1].split("-"))),
+        ))
+        print(device["udid"], device["state"], runtime)
+        ')
+        echo "Using iPhone simulator $UDID ($STATE, $RUNTIME)"
+        if [ "$STATE" != "Booted" ]; then
+          xcrun simctl boot "$UDID"
+        fi
+        trap 'xcrun simctl shutdown "$UDID" || true' EXIT
+        xcrun simctl bootstatus "$UDID" -b
+        flutter test --reporter expanded \
+          integration_test/ios_pin_places_test.dart -d "$UDID" 2>&1 \
+          | tee /tmp/ios_sim_test/ios_sim_test.log
+        echo "iOS simulator integration tests passed"
+
 workflows:
+  hello-tuk-tuk-ios-validation:
+    name: Hello Tuk-Tuk iOS Validation
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: "27.2"
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: dev/major-update-21
+          include: true
+    scripts:
+      - *ios_simulator_tests
+    artifacts:
+      - /tmp/ios_sim_test/*.log
+
   hello-tuk-tuk-flutter-ios:
     name: Hello Tuk-Tuk Flutter iOS
     max_build_duration: 120
@@ -35,8 +89,8 @@ workflows:
           include: true
         - pattern: main
           include: true
-        - pattern: dev/major-update-21
-          include: true
+    # The development branch runs validation independently before an IPA
+    # archive or TestFlight upload is started.
     # Website, docs and Android-only pushes must not rebuild iOS: a rebuild
     # reuses BUILD_NUMBER and App Store Connect rejects the duplicate upload.
     when:
@@ -82,27 +136,7 @@ workflows:
           cd "$CM_BUILD_DIR"
           flutter pub get
           flutter test test/login_forgot_password_test.dart test/legal_config_test.dart
-      - name: iOS simulator pin and places test
-        script: |
-          set -euo pipefail
-          cd "$CM_BUILD_DIR"
-          flutter test test/pin_camera_ios_test.dart
-          mkdir -p /tmp/ios_sim_test
-          UDID="$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
-          devices = json.load(sys.stdin)["devices"]
-          phones = [d for runtime, items in devices.items() if "iOS" in runtime
-                    for d in items if d["name"].startswith("iPhone")]
-          print(phones[-1]["udid"])
-          ')"
-          echo "Simulator: $UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          flutter test integration_test/ios_pin_places_test.dart -d "$UDID" 2>&1 \
-            | tee /tmp/ios_sim_test/ios_sim_test.log
-          echo "========== Evidence =========="
-          grep -E 'HILLA_(PIN|MAP|PLACES)' /tmp/ios_sim_test/ios_sim_test.log || true
-          xcrun simctl shutdown "$UDID" || true
+      - *ios_simulator_tests
       - name: Set up code signing
         script: |
           set -euo pipefail
