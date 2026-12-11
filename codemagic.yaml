@@ -16,25 +16,16 @@ definitions:
         flutter pub get
         flutter test --reporter expanded \
           test/ios_firebase_config_test.dart test/pin_camera_ios_test.dart
-        read -r UDID STATE RUNTIME < <(xcrun simctl list devices available -j | python3 -c '
-        import json, sys
-        devices = json.load(sys.stdin)["devices"]
-        phones = [(runtime, d) for runtime, items in devices.items()
-                  if ".iOS-" in runtime for d in items
-                  if d["name"].startswith("iPhone")]
-        if not phones:
-            sys.exit("No available iPhone simulator runtime")
-        runtime, device = max(phones, key=lambda p: (
-            p[1]["state"] == "Booted",
-            tuple(map(int, p[0].split(".iOS-")[1].split("-"))),
-        ))
-        print(device["udid"], device["state"], runtime)
-        ')
+        python3 -B -m unittest discover -s scripts -p test_select_ios_simulator.py
+        SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+        SIMULATOR="$(xcrun simctl list -j | python3 scripts/select_ios_simulator.py \
+          --sdk-version "$SDK_VERSION")"
+        IFS=$'\t' read -r UDID STATE RUNTIME <<< "$SIMULATOR"
         echo "Using iPhone simulator $UDID ($STATE, $RUNTIME)"
         if [ "$STATE" != "Booted" ]; then
           xcrun simctl boot "$UDID"
+          trap 'xcrun simctl shutdown "$UDID" || true' EXIT
         fi
-        trap 'xcrun simctl shutdown "$UDID" || true' EXIT
         xcrun simctl bootstatus "$UDID" -b
         flutter test --reporter expanded \
           integration_test/ios_pin_places_test.dart -d "$UDID" 2>&1 \
