@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_local_store.dart';
 import 'package:hilla_ride/core/services/places_sync_plan.dart';
@@ -56,7 +57,7 @@ class PlacesCatalogSync {
 
   static Future<List<LocalPlace>?> readCache() async {
     try {
-      final rows = await PlacesLocalStore.readRows();
+      final rows = _memoryRows ?? await PlacesLocalStore.readRows();
       if (rows == null || rows.isEmpty) return null;
       return rows
           .map((item) => LocalPlace.fromJson(Map<String, dynamic>.from(item)))
@@ -104,16 +105,18 @@ class PlacesCatalogSync {
       final version = (data['version'] as num?)?.toInt() ?? 0;
       if (version <= 0) return;
       final expected = (data['publishedCount'] as num?)?.toInt();
-      final local = await PlacesLocalStore.version();
-      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      if (_ios) {
+        _remoteVersion = version;
+        _expectedCount = expected;
         await _refreshIos(
           version: version,
           expected: expected,
-          local: local,
+          local: await _safe(PlacesLocalStore.version, null),
           data: data,
         );
         return;
       }
+      final local = await PlacesLocalStore.version();
       if (local == version) {
         await _repairCount(version, expected);
         return;
@@ -147,7 +150,58 @@ class PlacesCatalogSync {
       );
       LocalPlacesService.invalidate();
       await _repairCount(version, expected);
-    } catch (_) {}
+    } catch (error) {
+      if (_ios) _lastError = '$error';
+    }
+  }
+
+  static bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Places downloaded on iOS when local storage cannot be written. Search
+  /// uses them instead of the copy shipped inside the app.
+  static List<Map<String, Object>>? _memoryRows;
+  static int? _remoteVersion;
+  static int? _expectedCount;
+  static String _lastError = '';
+  static String _lastAction = '';
+  static int _lastDownloaded = 0;
+  static DateTime? _lastSyncAt;
+
+  static Future<T> _safe<T>(Future<T> Function() run, T fallback) async {
+    try {
+      return await run();
+    } catch (error) {
+      _lastError = '$error';
+      return fallback;
+    }
+  }
+
+  static Future<int> _storedCount() async =>
+      (await _safe(PlacesLocalStore.readRows, null))?.length ?? 0;
+
+  /// Text shown in the iOS pin screen diagnostics.
+  static Future<String> diagnosticsReport(
+    LocalPlacesService places, {
+    bool forceSync = false,
+  }) async {
+    if (forceSync) await refresh(force: true);
+    final stored = await _storedCount();
+    final searchable = await places.loadedCount();
+    final saida = await places.search('شارع سعيدة', acceptLanguage: 'ar');
+    final test = await places.search('مكان اختبار المزامنة', acceptLanguage: 'ar');
+    bool found(List<PlaceResult> results, String name) =>
+        results.any((place) => place.label.trim() == name);
+    return [
+      'places remote v$_remoteVersion published $_expectedCount',
+      'stored $stored memory ${_memoryRows?.length ?? 0} '
+          'searchable $searchable source ${LocalPlacesService.loadedSource}',
+      'last $_lastAction downloaded $_lastDownloaded '
+          'at ${_lastSyncAt?.toIso8601String() ?? '-'}',
+      'شارع سعيدة ${found(saida, 'شارع سعيدة') ? 'FOUND' : 'MISSING'} · '
+          'مكان اختبار المزامنة '
+          '${found(test, 'مكان اختبار المزامنة') ? 'FOUND' : 'MISSING'}',
+      if (_lastError.isNotEmpty) 'error $_lastError',
+    ].join('\n');
   }
 
   /// A phone clock that is ahead of the server used to skip a new place and
@@ -176,21 +230,28 @@ class PlacesCatalogSync {
     required int? local,
     required Map<String, dynamic> data,
   }) async {
-    final full = await PlacesLocalStore.fullSyncVersion();
-    final localCount = (await PlacesLocalStore.readRows())?.length ?? 0;
+    final memory = _memoryRows;
+    final full = memory != null
+        ? _memoryFullVersion
+        : await _safe(PlacesLocalStore.fullSyncVersion, null);
+    final localVersion = memory != null ? _memoryVersion : local;
+    final localCount = memory?.length ?? await _storedCount();
     final plan = planIosPlaceSync(
-      localVersion: local,
+      localVersion: localVersion,
       remoteVersion: version,
       completedFullVersion: full,
       localCount: localCount,
       expectedCount: expected,
     );
-    if (!plan.fullReplace && !plan.mergeChanges) return;
+    if (!plan.fullReplace && !plan.mergeChanges) {
+      _lastAction = 'current';
+      return;
+    }
 
     if (plan.fullReplace) {
       final replaced = await _replaceFromServer(version);
       if (replaced && await _iosCatalogComplete(expected)) {
-        await PlacesLocalStore.markFullSync(version);
+        await _iosMarkFull(version);
         return;
       }
     }
@@ -202,50 +263,81 @@ class PlacesCatalogSync {
       for (final id in (data['changedIds'] as List?) ?? const []) '$id',
     ];
     final extra = await _rowsForChangedIds(changedIds, const {});
-    if (extra.rows.isNotEmpty ||
-        removed.isNotEmpty ||
-        extra.missing.isNotEmpty) {
-      await PlacesLocalStore.merge(
-        version,
-        extra.rows,
-        [...removed, ...extra.missing],
-      );
-      LocalPlacesService.invalidate();
+    _lastAction = 'merge';
+    _lastDownloaded = extra.rows.length;
+    _lastSyncAt = DateTime.now();
+    await _iosMerge(version, extra.rows, [...removed, ...extra.missing]);
+    if (await _iosCatalogComplete(expected)) {
+      await _iosMarkFull(version);
     }
-    if (local != version) {
-      final syncedAt =
-          DateTime.tryParse(await PlacesLocalStore.lastSyncIso() ?? '');
-      if (syncedAt != null) {
-        final changed = await _placesChangedSince(_cursor(syncedAt));
-        if (changed != null && changed.isNotEmpty) {
-          await PlacesLocalStore.merge(version, changed, const []);
-          LocalPlacesService.invalidate();
-        }
+  }
+
+  static int? _memoryVersion;
+  static int? _memoryFullVersion;
+
+  static Future<void> _iosMerge(
+    int version,
+    List<Map<String, Object>> upserts,
+    List<String> removedIds,
+  ) async {
+    final memory = _memoryRows;
+    if (memory == null) {
+      try {
+        await PlacesLocalStore.merge(version, upserts, removedIds);
+        LocalPlacesService.invalidate();
+        return;
+      } catch (error) {
+        _lastError = '$error';
+        return;
       }
     }
-    if (await _iosCatalogComplete(expected)) {
-      await PlacesLocalStore.markFullSync(version);
+    final drop = {...removedIds, for (final row in upserts) '${row['id']}'};
+    _memoryRows = [
+      for (final row in memory)
+        if (!drop.contains('${row['id']}')) row,
+      ...upserts,
+    ];
+    _memoryVersion = version;
+    LocalPlacesService.invalidate();
+  }
+
+  static Future<void> _iosMarkFull(int version) async {
+    if (_memoryRows != null) {
+      _memoryFullVersion = version;
+      return;
     }
+    await _safe(() => PlacesLocalStore.markFullSync(version), null);
   }
 
   static Future<bool> _iosCatalogComplete(int? expected) async {
     if (expected == null || expected <= 0) return true;
-    final count = (await PlacesLocalStore.readRows())?.length ?? 0;
+    final count = _memoryRows?.length ?? await _storedCount();
     return count == expected;
   }
 
-  /// Server read, without the ordered page cursor. A cursor failure used to
-  /// abort the whole iOS sync.
+  /// Server read, without the ordered page cursor. When the phone cannot
+  /// write local storage the download is kept in memory, so search still
+  /// uses the server copy and not the file shipped inside the app.
   static Future<bool> _replaceFromServer(int version) async {
     final rows = await _iosPublishedRows();
+    _lastAction = 'full';
+    _lastDownloaded = rows.length;
+    _lastSyncAt = DateTime.now();
     if (rows.isEmpty) return false;
     try {
       await PlacesLocalStore.replace(version, rows);
-      LocalPlacesService.invalidate();
-      return true;
-    } catch (_) {
-      return false;
+      final stored = await _storedCount();
+      if (stored != rows.length) {
+        throw StateError('stored $stored of ${rows.length} places');
+      }
+      _memoryRows = null;
+    } catch (error) {
+      _lastError = '$error';
+      _memoryRows = rows;
+      _memoryVersion = version;
     }
+    LocalPlacesService.invalidate();
+    return true;
   }
 
   static Future<List<Map<String, Object>>> _iosPublishedRows() async {

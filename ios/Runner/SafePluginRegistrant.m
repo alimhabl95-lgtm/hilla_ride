@@ -96,6 +96,137 @@
 @import url_launcher_ios;
 #endif
 
+#if __has_include(<sqflite_darwin/SqflitePlugin.h>)
+#import <sqflite_darwin/SqflitePlugin.h>
+#else
+@import sqflite_darwin;
+#endif
+
+#if __has_include(<integration_test/IntegrationTestPlugin.h>)
+#import <integration_test/IntegrationTestPlugin.h>
+#define HILLA_HAS_INTEGRATION_TEST 1
+#endif
+
+#import <objc/runtime.h>
+
+// Pin picker only: pinch and double-tap zoom stay on the map center, so the
+// selected coordinate under the center pin cannot move while zooming. Other
+// maps keep the default Google Maps gestures.
+static BOOL gCenterZoom = NO;
+static NSHashTable<UIView *> *gMapViews;
+static NSMapTable<UIView *, NSDictionary *> *gSavedSettings;
+static void (*gOriginalDidMoveToWindow)(id, SEL);
+
+static void HillaApplyCenterZoom(UIView *mapView) {
+  @try {
+    id settings = [mapView valueForKey:@"settings"];
+    if ([gSavedSettings objectForKey:mapView] == nil) {
+      [gSavedSettings setObject:@{
+        @"allowScrollGesturesDuringRotateOrZoom" :
+            [settings valueForKey:@"allowScrollGesturesDuringRotateOrZoom"],
+        @"rotateGestures" : [settings valueForKey:@"rotateGestures"],
+        @"tiltGestures" : [settings valueForKey:@"tiltGestures"],
+        @"paddingAdjustmentBehavior" : [mapView valueForKey:@"paddingAdjustmentBehavior"],
+      } forKey:mapView];
+    }
+    [settings setValue:@NO forKey:@"allowScrollGesturesDuringRotateOrZoom"];
+    [settings setValue:@NO forKey:@"rotateGestures"];
+    [settings setValue:@NO forKey:@"tiltGestures"];
+    [mapView setValue:@2 forKey:@"paddingAdjustmentBehavior"];
+  } @catch (NSException *error) {
+    NSLog(@"HillaMapPin: could not apply center zoom: %@", error);
+  }
+}
+
+static void HillaRestoreMaps(void) {
+  for (UIView *mapView in gSavedSettings.keyEnumerator.allObjects) {
+    NSDictionary *saved = [gSavedSettings objectForKey:mapView];
+    @try {
+      id settings = [mapView valueForKey:@"settings"];
+      for (NSString *key in @[ @"allowScrollGesturesDuringRotateOrZoom", @"rotateGestures", @"tiltGestures" ]) {
+        [settings setValue:saved[key] forKey:key];
+      }
+      [mapView setValue:saved[@"paddingAdjustmentBehavior"] forKey:@"paddingAdjustmentBehavior"];
+    } @catch (NSException *error) {
+      NSLog(@"HillaMapPin: could not restore map settings: %@", error);
+    }
+  }
+  [gSavedSettings removeAllObjects];
+}
+
+static void HillaMapDidMoveToWindow(UIView *self, SEL _cmd) {
+  if (gOriginalDidMoveToWindow) gOriginalDidMoveToWindow(self, _cmd);
+  if (self.window == nil) return;
+  [gMapViews addObject:self];
+  if (gCenterZoom) HillaApplyCenterZoom(self);
+}
+
+static void HillaInstallMapHook(void) {
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    gMapViews = [NSHashTable weakObjectsHashTable];
+    gSavedSettings = [NSMapTable weakToStrongObjectsMapTable];
+    Class mapClass = NSClassFromString(@"GMSMapView");
+    if (mapClass == Nil) {
+      NSLog(@"HillaMapPin: GMSMapView not found");
+      return;
+    }
+    SEL selector = @selector(didMoveToWindow);
+    Method inherited = class_getInstanceMethod(mapClass, selector);
+    IMP inheritedImp = method_getImplementation(inherited);
+    const char *types = method_getTypeEncoding(inherited);
+    if (class_addMethod(mapClass, selector, (IMP)HillaMapDidMoveToWindow, types)) {
+      gOriginalDidMoveToWindow = (void (*)(id, SEL))inheritedImp;
+    } else {
+      Method own = class_getInstanceMethod(mapClass, selector);
+      gOriginalDidMoveToWindow =
+          (void (*)(id, SEL))method_setImplementation(own, (IMP)HillaMapDidMoveToWindow);
+    }
+  });
+}
+
+static NSDictionary *HillaMapStatus(void) {
+  NSMutableArray *maps = [NSMutableArray array];
+  for (UIView *mapView in gMapViews.allObjects) {
+    if (mapView.window == nil) continue;
+    @try {
+      id settings = [mapView valueForKey:@"settings"];
+      [maps addObject:@{
+        @"allowScrollDuringZoom" : [settings valueForKey:@"allowScrollGesturesDuringRotateOrZoom"] ?: @YES,
+        @"paddingBehavior" : [mapView valueForKey:@"paddingAdjustmentBehavior"] ?: @(-1),
+      }];
+    } @catch (NSException *error) {
+      [maps addObject:@{@"error" : error.reason ?: @"unknown"}];
+    }
+  }
+  return @{@"centerZoom" : @(gCenterZoom), @"maps" : maps};
+}
+
+static void HillaRegisterMapPinChannel(NSObject<FlutterPluginRegistry> *registry) {
+  NSObject<FlutterPluginRegistrar> *registrar = [registry registrarForPlugin:@"HillaMapPinMode"];
+  if (registrar == nil) return;
+  FlutterMethodChannel *channel =
+      [FlutterMethodChannel methodChannelWithName:@"hilla/map_pin_mode"
+                                  binaryMessenger:[registrar messenger]];
+  [channel setMethodCallHandler:^(FlutterMethodCall *call, FlutterResult result) {
+    if ([call.method isEqualToString:@"setCenterZoom"]) {
+      gCenterZoom = [call.arguments boolValue];
+      if (gCenterZoom) {
+        for (UIView *mapView in gMapViews.allObjects) {
+          if (mapView.window != nil) HillaApplyCenterZoom(mapView);
+        }
+      } else {
+        HillaRestoreMaps();
+      }
+      result(HillaMapStatus());
+    } else if ([call.method isEqualToString:@"status"]) {
+      result(HillaMapStatus());
+    } else {
+      result(FlutterMethodNotImplemented);
+    }
+  }];
+}
+
 static void RegisterPlugin(id registry, NSString* pluginKey, void (^registerBlock)(NSObject<FlutterPluginRegistrar>*)) {
   NSObject<FlutterPluginRegistrar>* registrar = [registry registrarForPlugin:pluginKey];
   if (registrar == nil) {
@@ -156,6 +287,16 @@ static void RegisterPlugin(id registry, NSString* pluginKey, void (^registerBloc
   RegisterPlugin(registry, @"URLLauncherPlugin", ^(NSObject<FlutterPluginRegistrar>* registrar) {
     [URLLauncherPlugin registerWithRegistrar:registrar];
   });
+  RegisterPlugin(registry, @"SqflitePlugin", ^(NSObject<FlutterPluginRegistrar>* registrar) {
+    [SqflitePlugin registerWithRegistrar:registrar];
+  });
+#ifdef HILLA_HAS_INTEGRATION_TEST
+  RegisterPlugin(registry, @"IntegrationTestPlugin", ^(NSObject<FlutterPluginRegistrar>* registrar) {
+    [IntegrationTestPlugin registerWithRegistrar:registrar];
+  });
+#endif
+  HillaInstallMapHook();
+  HillaRegisterMapPinChannel(registry);
 }
 
 @end

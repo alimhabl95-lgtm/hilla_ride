@@ -79,12 +79,17 @@ class LocalPlacesService {
     final hilla = _decodePlaces(hillaRaw).where((place) => place.areaId.isEmpty);
     final cached = await PlacesCatalogSync.readCache();
     if (generation != _generation) return _places ?? _ensureLoaded();
-    final published = (cached != null && cached.isNotEmpty)
-        ? cached
-        : _decodePlaces(publishedRaw);
+    final synced = cached != null && cached.isNotEmpty;
+    final published = synced ? cached : _decodePlaces(publishedRaw);
+    loadedSource = synced ? 'synced ${published.length}' : 'bundled ${published.length}';
     _places = [...published, ...hilla];
     return _places!;
   }
+
+  /// Where the published places in search came from, for diagnostics.
+  static String loadedSource = 'not loaded';
+
+  Future<int> loadedCount() async => (await _ensureLoaded()).length;
 
   List<LocalPlace> _decodePlaces(String raw) {
     final data = jsonDecode(raw) as List<dynamic>;

@@ -6,70 +6,59 @@ void main() {
   const saidaLat = 32.323333080134;
   const saidaLng = 44.91332687348492;
 
-  test('a pinch keeps the selected coordinate and moves only the pin offset', () {
-    final frame = iosPinFrame(
-      keepCoordinate: true,
-      anchorLat: saidaLat,
-      anchorLng: saidaLng,
-      anchorOffsetX: 0,
-      anchorOffsetY: 0,
-      cameraLat: 32.330000,
-      cameraLng: 44.920000,
-      zoom: 17,
+  test('a center zoom keeps the selected coordinate exactly', () {
+    final decision = decideIosPinIdle(
+      selectedLat: saidaLat,
+      selectedLng: saidaLng,
+      targetLat: saidaLat + 0.000001,
+      targetLng: saidaLng,
+      zoomAtStart: 15,
+      zoomAtIdle: 19,
     );
-    expect(frame.latitude, saidaLat);
-    expect(frame.longitude, saidaLng);
-    expect(frame.offsetX, isNot(0));
-    expect(frame.offsetY, isNot(0));
+    expect(decision.action, IosPinIdleAction.keep);
+    expect(decision.latitude, saidaLat);
+    expect(decision.longitude, saidaLng);
   });
 
-  test('a pan keeps the pin offset and selects the place under the tip', () {
-    final before = iosPinFrame(
-      keepCoordinate: false,
-      anchorLat: saidaLat,
-      anchorLng: saidaLng,
-      anchorOffsetX: 0,
-      anchorOffsetY: 0,
-      cameraLat: saidaLat,
-      cameraLng: saidaLng,
-      zoom: 16,
+  test('a zoom that moved the center keeps the coordinate and restores', () {
+    final decision = decideIosPinIdle(
+      selectedLat: saidaLat,
+      selectedLng: saidaLng,
+      targetLat: saidaLat + 0.001,
+      targetLng: saidaLng + 0.001,
+      zoomAtStart: 15,
+      zoomAtIdle: 16,
     );
-    final after = iosPinFrame(
-      keepCoordinate: false,
-      anchorLat: saidaLat,
-      anchorLng: saidaLng,
-      anchorOffsetX: before.offsetX,
-      anchorOffsetY: before.offsetY,
-      cameraLat: saidaLat + 0.002,
-      cameraLng: saidaLng + 0.002,
-      zoom: 16,
-    );
-    expect(before.offsetX, closeTo(0, 0.01));
-    expect(before.offsetY, closeTo(0, 0.01));
-    expect(after.offsetX, closeTo(0, 0.01));
-    expect(after.offsetY, closeTo(0, 0.01));
-    expect(after.latitude, closeTo(saidaLat + 0.002, 0.00001));
-    expect(after.longitude, closeTo(saidaLng + 0.002, 0.00001));
+    expect(decision.action, IosPinIdleAction.restore);
+    expect(decision.latitude, saidaLat);
+    expect(decision.longitude, saidaLng);
   });
 
-  test('projecting a point and reading it back returns the same place', () {
-    const zoom = 16.0;
-    final offset = pinOffsetFromCamera(
-      cameraLat: saidaLat,
-      cameraLng: saidaLng,
-      zoom: zoom,
-      pointLat: saidaLat + 0.001,
-      pointLng: saidaLng - 0.001,
+  test('a drag at the same zoom selects the new center', () {
+    final decision = decideIosPinIdle(
+      selectedLat: saidaLat,
+      selectedLng: saidaLng,
+      targetLat: saidaLat + 0.002,
+      targetLng: saidaLng + 0.002,
+      zoomAtStart: 16,
+      zoomAtIdle: 16,
     );
-    final point = pointUnderPin(
-      cameraLat: saidaLat,
-      cameraLng: saidaLng,
-      zoom: zoom,
-      offsetX: offset.dx,
-      offsetY: offset.dy,
+    expect(decision.action, IosPinIdleAction.adopt);
+    expect(decision.latitude, saidaLat + 0.002);
+  });
+
+  test('search and GPS moves keep the chosen coordinate', () {
+    final decision = decideIosPinIdle(
+      selectedLat: saidaLat,
+      selectedLng: saidaLng,
+      targetLat: saidaLat + 0.00002,
+      targetLng: saidaLng,
+      zoomAtStart: 14,
+      zoomAtIdle: 17,
+      programmatic: true,
     );
-    expect(point.latitude, closeTo(saidaLat + 0.001, 0.0000001));
-    expect(point.longitude, closeTo(saidaLng - 0.001, 0.0000001));
+    expect(decision.action, IosPinIdleAction.keep);
+    expect(decision.latitude, saidaLat);
   });
 
   test('iOS downloads the full published catalog until that version is stored', () {
