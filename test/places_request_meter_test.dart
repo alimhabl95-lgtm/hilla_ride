@@ -10,9 +10,10 @@ import 'package:latlong2/latlong.dart';
 import 'package:uuid/uuid.dart';
 
 void main() {
-  test('typing and an abandoned search do not call Text Search', () async {
-    final gateway = _CountingGateway()..returnEmpty = true;
-    final service = _service(gateway);
+  test('typing Arabic only searches the local area catalog', () async {
+    final gateway = _CountingGateway();
+    final catalog = _Catalog();
+    final service = _service(gateway, catalog: catalog);
 
     service.beginPlacesSession();
     final token = service.placesSessionToken;
@@ -28,12 +29,14 @@ void main() {
 
     expect(gateway.textCalls, 0);
     expect(gateway.detailCalls, 0);
-    expect(gateway.autocompleteQueries, ['مد', 'مدر', 'مدرس', 'مدرسة']);
-    expect(gateway.tokens.toSet(), {token});
+    expect(gateway.autocompleteQueries, isEmpty);
+    expect(catalog.queries, ['م', 'مد', 'مدر', 'مدرس', 'مدرسة']);
+    expect(catalog.areas.toSet(), {'hashimiya_center'});
+    expect(service.placesSessionToken, token);
   });
 
-  test('submit uses one Text Search and a repeat does not', () async {
-    final gateway = _CountingGateway()..returnEmpty = true;
+  test('submitting a local miss never falls back to paid search', () async {
+    final gateway = _CountingGateway();
     final service = _service(gateway);
     service.beginPlacesSession();
     final region = const RegionSearchContext(
@@ -52,38 +55,42 @@ void main() {
       allowTextFallback: true,
     );
 
-    expect(gateway.autocompleteQueries, ['دكان صغير', 'دكان صغير']);
-    expect(gateway.textCalls, 1);
-    expect(gateway.textQueries.single, contains('دكان صغير'));
+    expect(gateway.autocompleteQueries, isEmpty);
+    expect(gateway.textCalls, 0);
   });
 
-  test('an Autocomplete error does not spend Text Search', () async {
-    final gateway = _CountingGateway()..failAutocomplete = true;
-    final service = _service(gateway);
+  test('English search forwards the locale to the offline catalog', () async {
+    final gateway = _CountingGateway();
+    final catalog = _Catalog();
+    final service = _service(gateway, catalog: catalog);
     service.beginPlacesSession();
 
     await service.searchPlacesInRegion(
       'school',
       region: const RegionSearchContext(districtId: 'hilla'),
+      acceptLanguage: 'en',
       allowTextFallback: true,
     );
 
-    expect(gateway.autocompleteQueries, ['school']);
+    expect(catalog.queries, ['school']);
+    expect(catalog.languages, ['en']);
+    expect(gateway.autocompleteQueries, isEmpty);
     expect(gateway.textCalls, 0);
   });
 
-  test('selection ends the session with one Place Details call', () async {
+  test('only an explicitly unresolved legacy result uses Place Details', () async {
     final gateway = _CountingGateway();
     final service = _service(gateway);
     service.beginPlacesSession();
     final token = service.placesSessionToken!;
-    final region = const RegionSearchContext(
-      districtId: 'hashimiya',
-      subDistrictId: 'hashimiya_center',
+    final selected = PlaceResult(
+      label: 'الحصين',
+      latitude: 0,
+      longitude: 0,
+      placeId: 'place-1',
+      sessionToken: token,
+      coordinatesPending: true,
     );
-
-    final results = await service.searchPlacesInRegion('الحصين', region: region);
-    final selected = results.firstWhere((place) => place.placeId == 'place-1');
     final resolved = await service.resolvePlaceSelection(selected);
 
     expect(gateway.textCalls, 0);
@@ -93,8 +100,8 @@ void main() {
     expect(service.placesSessionToken, isNot(token));
   });
 
-  test('a failed search still accepts a manual pin', () async {
-    final gateway = _CountingGateway()..failAutocomplete = true;
+  test('an empty offline search still accepts a manual pin', () async {
+    final gateway = _CountingGateway();
     final service = _service(gateway);
     service.beginPlacesSession();
     await service.searchPlacesInRegion(
@@ -135,39 +142,35 @@ void main() {
     expect(gateway.detailCalls, 0);
   });
 
-  test('google hits stay inside the area and local landmarks stay listed', () async {
-    final gateway = _CountingGateway()
-      ..scripted = const [
+  test('district search filters local landmarks geographically', () async {
+    final gateway = _CountingGateway();
+    final catalog = _Catalog(
+      const [
         PlaceResult(
-          label: 'far shop',
-          latitude: 32.590,
-          longitude: 44.700,
-          placeId: 'far-shop',
+          label: 'far landmark',
+          latitude: 35.59,
+          longitude: 44.7,
         ),
         PlaceResult(
-          label: 'center shop',
-          latitude: 32.374,
-          longitude: 44.665,
-          placeId: 'near-shop',
+          label: 'local landmark',
+          latitude: 32.48,
+          longitude: 44.43,
         ),
-      ];
-    final service = GeocodingService(
-      placesGateway: gateway,
-      localPlacesService: _LandmarkLocal(),
-      client: _OfflineClient(),
-      uuid: const Uuid(),
+      ],
     );
+    final service = _service(gateway, catalog: catalog);
     final results = await service.searchPlacesInRegion(
       'دكان',
       region: const RegionSearchContext(
-        districtId: 'hashimiya',
-        subDistrictId: 'hashimiya_center',
+        districtId: 'hilla',
       ),
     );
     final labels = results.map((place) => place.label).toList();
-    expect(labels, contains('local landmark'));
-    expect(labels, contains('center shop'));
-    expect(labels, isNot(contains('far shop')));
+    expect(labels, ['local landmark']);
+    expect(await service.resolvePlaceSelection(results.single), results.single);
+    expect(gateway.autocompleteQueries, isEmpty);
+    expect(gateway.textCalls, 0);
+    expect(gateway.detailCalls, 0);
   });
 
   test('keystrokes never qualify for Text Search', () {
@@ -216,38 +219,33 @@ void main() {
   });
 }
 
-GeocodingService _service(_CountingGateway gateway) {
+GeocodingService _service(_CountingGateway gateway, {_Catalog? catalog}) {
   return GeocodingService(
     placesGateway: gateway,
-    localPlacesService: _EmptyLocalPlaces(),
+    localPlacesService: catalog ?? _Catalog(),
     client: _OfflineClient(),
     uuid: const Uuid(),
   );
 }
 
-class _EmptyLocalPlaces extends LocalPlacesService {
-  @override
-  Future<List<PlaceResult>> filter(
-    String query, {
-    bool preferArabic = true,
-  }) async {
-    return const [];
-  }
-}
+class _Catalog extends LocalPlacesService {
+  _Catalog([this.results = const []]);
 
-class _LandmarkLocal extends LocalPlacesService {
+  final List<PlaceResult> results;
+  final queries = <String>[];
+  final areas = <String?>[];
+  final languages = <String>[];
+
   @override
-  Future<List<PlaceResult>> filter(
+  Future<List<PlaceResult>> search(
     String query, {
-    bool preferArabic = true,
+    String acceptLanguage = 'en',
+    String? areaId,
   }) async {
-    return const [
-      PlaceResult(
-        label: 'local landmark',
-        latitude: 32.582,
-        longitude: 44.665,
-      ),
-    ];
+    queries.add(query);
+    areas.add(areaId);
+    languages.add(acceptLanguage);
+    return results;
   }
 }
 
@@ -262,14 +260,9 @@ class _CountingGateway extends PlacesGateway {
   _CountingGateway() : super(allowDirectFallback: false);
 
   final autocompleteQueries = <String>[];
-  final tokens = <String>[];
-  final textQueries = <String>[];
   final detailTokens = <String>[];
   int textCalls = 0;
   int detailCalls = 0;
-  bool failAutocomplete = false;
-  bool returnEmpty = false;
-  List<PlaceResult>? scripted;
 
   @override
   Future<List<PlaceResult>> autocomplete({
@@ -281,20 +274,7 @@ class _CountingGateway extends PlacesGateway {
     required PlacesAreaRestriction area,
   }) async {
     autocompleteQueries.add(query);
-    tokens.add(sessionToken);
-    lastCallFailed = failAutocomplete;
-    if (failAutocomplete || returnEmpty) return const [];
-    if (scripted != null) return scripted!;
-    return [
-      PlaceResult(
-        label: query,
-        latitude: 0,
-        longitude: 0,
-        placeId: 'place-1',
-        sessionToken: sessionToken,
-        coordinatesPending: true,
-      ),
-    ];
+    return const [];
   }
 
   @override
@@ -306,7 +286,6 @@ class _CountingGateway extends PlacesGateway {
     required PlacesAreaRestriction area,
   }) async {
     textCalls++;
-    textQueries.add(query);
     return const [];
   }
 
