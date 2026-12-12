@@ -20,6 +20,7 @@ import 'package:hilla_ride/features/auth/screens/mode_chooser_screen.dart';
 import 'package:hilla_ride/features/auth/screens/admin_login_screen.dart';
 import 'package:hilla_ride/features/auth/screens/login_screen.dart';
 import 'package:hilla_ride/features/auth/screens/required_password_change_screen.dart';
+import 'package:hilla_ride/features/customer/screens/customer_splash_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_app_entry.dart';
 import 'package:hilla_ride/features/customer/screens/customer_profile_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_rewards_screen.dart';
@@ -45,125 +46,93 @@ import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 class AppShell extends StatelessWidget {
-  const AppShell({super.key});
+  const AppShell({super.key, this.userId, this.profile, this.selectedMode});
+
+  final String? userId;
+  final AppUser? profile;
+  final UserRole? selectedMode;
 
   @override
   Widget build(BuildContext context) {
     if (AppConfig.variant.isWebAdmin) {
       return const _AdminShell();
     }
-    return const _MobileShell();
-  }
-}
+    final uid = userId;
+    if (uid == null) {
+      final mode = selectedMode;
+      return mode == null
+          ? const ModeChooserScreen()
+          : LoginScreen(selectedMode: mode);
+    }
 
-class _MobileShell extends StatelessWidget {
-  const _MobileShell();
-
-  @override
-  Widget build(BuildContext context) {
-    final authService = context.read<AppState>().authService;
-    final modeProvider = context.watch<AppModeProvider>();
-
-    return StreamBuilder<User?>(
-      stream: authService.authStateChanges(),
-      builder: (context, authSnapshot) {
-        if (authSnapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final firebaseUser = authSnapshot.data;
-        if (firebaseUser != null) {
-          return const RideAlertOverlay(
-            child: FcmTokenSync(
-              child: RideFeedbackHost(
-                child: SessionGuard(
-                  child: _LoggedInMobileShell(),
-                ),
-              ),
-            ),
-          );
-        }
-
-        if (!modeProvider.hasRestored) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final mode = modeProvider.selectedMode;
-        if (mode == null) {
-          return const ModeChooserScreen();
-        }
-
-        return LoginScreen(selectedMode: mode);
-      },
+    return SessionGuard(
+      key: ValueKey(uid),
+      userId: uid,
+      child: RideAlertOverlay(
+        child: FcmTokenSync(
+          userId: uid,
+          role: profile?.role,
+          child: RideFeedbackHost(child: _LoggedInMobileShell(profile: profile)),
+        ),
+      ),
     );
   }
 }
 
 class _LoggedInMobileShell extends StatelessWidget {
-  const _LoggedInMobileShell();
+  const _LoggedInMobileShell({required this.profile});
+
+  final AppUser? profile;
 
   @override
   Widget build(BuildContext context) {
-    final authService = context.read<AppState>().authService;
+    final profile = this.profile;
+    if (profile == null) return const MissingProfileRecoveryScreen();
 
-    return StreamBuilder<AppUser?>(
-      stream: authService.watchCurrentProfile(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        final profile = snapshot.data;
-        if (profile == null) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
+    if (profile.role == UserRole.customer || profile.role == UserRole.driver) {
+      final mode = context.watch<AppModeProvider>();
+      if (mode.hasRestored && mode.selectedMode != profile.role) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!context.mounted ||
+              context.read<AppState>().authService.currentUser?.uid !=
+                  profile.uid ||
+              context.widget != this) {
+            return;
           }
-          return const MissingProfileRecoveryScreen();
-        }
+          unawaited(mode.selectMode(profile.role));
+        });
+      }
+    }
 
-        if (profile.role == UserRole.customer || profile.role == UserRole.driver) {
-          final modeProvider = context.read<AppModeProvider>();
-          if (modeProvider.selectedMode != profile.role) {
-            modeProvider.selectMode(profile.role);
-          }
-        }
+    if (profile.role == UserRole.driver) {
+      return AnnouncementSync(
+        audience: 'drivers',
+        child: RideAlertSync(
+          mode: UserRole.driver,
+          child: ChatAlertSync(
+            mode: UserRole.driver,
+            child: _DriverFlow(uid: profile.uid, phone: profile.phone),
+          ),
+        ),
+      );
+    }
 
-        if (profile.role == UserRole.driver) {
-          return AnnouncementSync(
-            audience: 'drivers',
-            child: RideAlertSync(
-              mode: UserRole.driver,
-              child: ChatAlertSync(
-                mode: UserRole.driver,
-                child: _DriverFlow(phone: profile.phone),
-              ),
-            ),
-          );
-        }
+    if (profile.role == UserRole.customer) {
+      if (!profile.isProfileComplete) return const CustomerProfileScreen();
+      if (profile.isBlocked) return const CustomerBlockedScreen();
+      return AnnouncementSync(
+        audience: 'customers',
+        child: RideAlertSync(
+          mode: UserRole.customer,
+          child: ChatAlertSync(
+            mode: UserRole.customer,
+            child: CustomerAppEntry(user: profile),
+          ),
+        ),
+      );
+    }
 
-        if (profile.role == UserRole.customer) {
-          if (!profile.isProfileComplete) {
-            return const CustomerProfileScreen();
-          }
-          if (profile.isBlocked) {
-            return const CustomerBlockedScreen();
-          }
-          return AnnouncementSync(
-            audience: 'customers',
-            child: RideAlertSync(
-              mode: UserRole.customer,
-              child: ChatAlertSync(
-                mode: UserRole.customer,
-                child: CustomerAppEntry(user: profile),
-              ),
-            ),
-          );
-        }
-
-        return const ModeChooserScreen();
-      },
-    );
+    return const ModeChooserScreen();
   }
 }
 
@@ -275,8 +244,15 @@ class _ManagerAccessDenied extends StatelessWidget {
 }
 
 class FcmTokenSync extends StatefulWidget {
-  const FcmTokenSync({super.key, required this.child});
+  const FcmTokenSync({
+    super.key,
+    required this.userId,
+    required this.role,
+    required this.child,
+  });
 
+  final String userId;
+  final UserRole? role;
   final Widget child;
 
   @override
@@ -285,21 +261,29 @@ class FcmTokenSync extends StatefulWidget {
 
 class _FcmTokenSyncState extends State<FcmTokenSync>
     with WidgetsBindingObserver {
-  var _initialized = false;
+  StreamSubscription<String>? _tokenSubscription;
 
   @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (!_initialized) {
-      _initialized = true;
-      NotificationService.tokenRefresh().listen((_) => _syncToken());
-      WidgetsBinding.instance.addObserver(this);
+  void initState() {
+    super.initState();
+    _tokenSubscription = NotificationService.tokenRefresh().listen(
+      (_) => unawaited(_syncToken()),
+    );
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_syncToken());
+  }
+
+  @override
+  void didUpdateWidget(covariant FcmTokenSync oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.role != widget.role || oldWidget.userId != widget.userId) {
+      unawaited(_syncToken());
     }
-    _syncToken();
   }
 
   @override
   void dispose() {
+    unawaited(_tokenSubscription?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -318,26 +302,31 @@ class _FcmTokenSyncState extends State<FcmTokenSync>
   Future<void> _syncToken() async {
     if (!mounted) return;
     final auth = context.read<AppState>().authService;
-    final user = auth.currentUser;
-    if (user == null) return;
-
-    var role = context.read<AppModeProvider>().selectedMode;
-    role ??= (await auth.getCurrentProfile())?.role;
-    if (role == null ||
-        role == UserRole.manager ||
-        role == UserRole.assistant) {
+    final uid = widget.userId;
+    if (auth.currentUser?.uid != uid) return;
+    final role = widget.role;
+    if (role == null || role == UserRole.manager || role == UserRole.assistant) {
       return;
     }
 
-    final token = await NotificationService.getToken();
-    if (token == null || !mounted) return;
+    try {
+      final token = await NotificationService.getToken();
+      if (token == null ||
+          !mounted ||
+          auth.currentUser?.uid != uid ||
+          widget.role != role) {
+        return;
+      }
 
-    await NotificationService.saveTokenForUser(
-      firestore: FirebaseFirestore.instance,
-      uid: user.uid,
-      role: role,
-      token: token,
-    );
+      await NotificationService.saveTokenForUser(
+        firestore: FirebaseFirestore.instance,
+        uid: uid,
+        role: role,
+        token: token,
+      );
+    } catch (error) {
+      debugPrint('FCM token sync failed: $error');
+    }
   }
 
   @override
@@ -428,24 +417,37 @@ class _RideAlertSyncState extends State<RideAlertSync> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _DriverFlow extends StatelessWidget {
-  const _DriverFlow({required this.phone});
+class _DriverFlow extends StatefulWidget {
+  const _DriverFlow({required this.uid, required this.phone});
 
+  final String uid;
   final String phone;
 
   @override
-  Widget build(BuildContext context) {
-    final user = context.read<AppState>().authService.currentUser;
-    if (user == null) {
-      return LoginScreen(selectedMode: UserRole.driver);
-    }
+  State<_DriverFlow> createState() => _DriverFlowState();
+}
 
+class _DriverFlowState extends State<_DriverFlow> {
+  Stream<DriverProfile?>? _driverStream;
+  Stream<bool>? _passwordStream;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.read<AppState>();
     return StreamBuilder<DriverProfile?>(
-      stream: context.read<AppState>().driverService.watchDriver(user.uid),
+      stream: _driverStream ??= app.driverService.watchDriver(widget.uid),
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const StartupSurface();
+        }
+        if (snapshot.hasError) {
+          return StartupSurface(
+            onRetry: () => setState(() => _driverStream = null),
+          );
+        }
         final driver = snapshot.data;
         if (driver == null) {
-          return DriverRegistrationScreen(phone: phone);
+          return DriverRegistrationScreen(phone: widget.phone);
         }
 
         if (driver.isBlocked) {
@@ -459,14 +461,15 @@ class _DriverFlow extends StatelessWidget {
             return const DriverRejectedScreen();
           case DriverApprovalStatus.approved:
             return StreamBuilder<bool>(
-              stream: context
-                  .read<AppState>()
-                  .authService
-                  .watchMustChangePassword(user.uid),
+              stream: _passwordStream ??=
+                  app.authService.watchMustChangePassword(widget.uid),
               builder: (context, passwordSnap) {
-                if (!passwordSnap.hasData) {
-                  return const Scaffold(
-                    body: Center(child: CircularProgressIndicator()),
+                if (passwordSnap.connectionState == ConnectionState.waiting ||
+                    !passwordSnap.hasData) {
+                  return StartupSurface(
+                    onRetry: passwordSnap.hasError
+                        ? () => setState(() => _passwordStream = null)
+                        : null,
                   );
                 }
                 if (passwordSnap.data == true) {

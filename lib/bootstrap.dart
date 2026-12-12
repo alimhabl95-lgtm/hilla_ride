@@ -30,7 +30,7 @@ Future<void> _initAndroidMapsRenderer() async {
   }
 }
 
-Future<void> _useAndroidSystemPhotoPicker() async {
+void _useAndroidSystemPhotoPicker() {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
   final picker = ImagePickerPlatform.instance;
   if (picker is ImagePickerAndroid) {
@@ -55,14 +55,7 @@ Future<void> _activateAppCheck() async {
   }
 }
 
-Future<void> bootstrapApp(AppVariant variant) async {
-  WidgetsFlutterBinding.ensureInitialized();
-  AppConfig.variant = variant;
-  // Phone and admin maps use the native Google Maps renderer so Android
-  // shows the same streets, shops, and landmarks as iOS.
-  await _initAndroidMapsRenderer();
-  await _useAndroidSystemPhotoPicker();
-
+Future<({bool ready, String error})> _initializeFirebase() async {
   var firebaseReady = false;
   var firebaseError = '';
 
@@ -91,22 +84,11 @@ Future<void> bootstrapApp(AppVariant variant) async {
     }
   }
 
-  runApp(
-    MultiProvider(
-      providers: [
-        ChangeNotifierProvider(create: (_) => AppState.create()),
-        ChangeNotifierProvider(create: (_) => AppModeProvider()),
-        ChangeNotifierProvider(create: (_) => LocaleProvider()..loadSaved()),
-      ],
-      child: HillaRideApp(
-        variant: variant,
-        firebaseReady: firebaseReady,
-        firebaseError: firebaseError,
-      ),
-    ),
-  );
+  return (ready: firebaseReady, error: firebaseError);
+}
 
-  if (firebaseReady && !AppConfig.variant.isWebPortal) {
+void _scheduleNotifications(AppVariant variant, bool firebaseReady) {
+  if (firebaseReady && !variant.isWebPortal) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(() async {
         try {
@@ -119,4 +101,53 @@ Future<void> bootstrapApp(AppVariant variant) async {
       }());
     });
   }
+}
+
+Future<void> bootstrapApp(AppVariant variant) async {
+  WidgetsFlutterBinding.ensureInitialized();
+  AppConfig.variant = variant;
+
+  // Configure the Android plugins before any view can use them, but let
+  // Maps renderer warmup run alongside Firebase and the phone's first frame.
+  _useAndroidSystemPhotoPicker();
+  final mapsWarmup = _initAndroidMapsRenderer();
+  final nativeMobile =
+      !kIsWeb &&
+      variant == AppVariant.mobile &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  if (!nativeMobile) await mapsWarmup;
+  final initialization = _initializeFirebase();
+  final result = nativeMobile ? null : await initialization;
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => AppState.create()),
+        ChangeNotifierProvider(
+          lazy: !nativeMobile,
+          create: (_) => AppModeProvider(),
+        ),
+        ChangeNotifierProvider(create: (_) => LocaleProvider()..loadSaved()),
+      ],
+      child: nativeMobile
+          ? FutureBuilder<({bool ready, String error})>(
+              future: initialization,
+              builder: (context, snapshot) => HillaRideApp(
+                variant: variant,
+                firebaseStarting:
+                    snapshot.connectionState != ConnectionState.done,
+                firebaseReady: snapshot.data?.ready ?? false,
+                firebaseError:
+                    snapshot.data?.error ?? snapshot.error?.toString() ?? '',
+              ),
+            )
+          : HillaRideApp(
+              variant: variant,
+              firebaseReady: result!.ready,
+              firebaseError: result.error,
+            ),
+    ),
+  );
+  _scheduleNotifications(variant, (result ?? await initialization).ready);
 }

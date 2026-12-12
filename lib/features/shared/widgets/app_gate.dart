@@ -13,6 +13,7 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/store_release_check.dart';
 import 'package:hilla_ride/core/utils/app_update_policy.dart';
 import 'package:hilla_ride/core/utils/legal_url_launcher.dart';
+import 'package:hilla_ride/features/customer/screens/customer_splash_screen.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:provider/provider.dart';
 
@@ -21,10 +22,20 @@ class AppGate extends StatefulWidget {
     super.key,
     required this.child,
     this.bypassGate = false,
+    this.profile,
+    this.useSharedProfile = false,
+    this.profilePending = false,
+    this.waitForInitialPolicy = false,
+    this.legacyProfileUid,
   });
 
   final Widget child;
   final bool bypassGate;
+  final AppUser? profile;
+  final bool useSharedProfile;
+  final bool profilePending;
+  final bool waitForInitialPolicy;
+  final String? legacyProfileUid;
 
   @override
   State<AppGate> createState() => _AppGateState();
@@ -32,6 +43,11 @@ class AppGate extends StatefulWidget {
 
 class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   PackageInfo? _packageInfo;
+  var _packageFailed = false;
+  Stream<AppRemoteConfig>? _configStream;
+  AppRemoteConfig? _lastConfig;
+  String? _legacyProfileUid;
+  Stream<AppUser?>? _legacyProfileStream;
   String? _storeKey;
   bool? _storeListsVersion;
   var _checkingStore = false;
@@ -43,7 +59,9 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!kIsWeb) unawaited(_loadPackage());
+    if (!kIsWeb && !widget.bypassGate && !AppConfig.variant.isWebAdmin) {
+      unawaited(_loadPackage());
+    }
   }
 
   @override
@@ -54,25 +72,34 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (!kIsWeb && state == AppLifecycleState.resumed) {
       _storeKey = null;
       unawaited(_loadPackage());
     }
   }
 
   Future<void> _loadPackage() async {
-    final info = await PackageInfo.fromPlatform();
-    if (mounted) setState(() => _packageInfo = info);
-    await _rememberVersion(info);
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _packageInfo = info;
+        _packageFailed = false;
+      });
+      unawaited(_rememberVersion(info));
+    } catch (error, stackTrace) {
+      debugPrint('Package info failed: $error\n$stackTrace');
+      if (mounted) setState(() => _packageFailed = true);
+    }
   }
 
   Future<void> _rememberVersion(PackageInfo info) async {
     if (kIsWeb) return;
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
-    final payload = await appClientVersionPayload();
-    if (payload.isEmpty) return;
     try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return;
+      final payload = await appClientVersionPayload();
+      if (payload.isEmpty || !mounted) return;
       await FirebaseFirestore.instance.collection('users').doc(user.uid).set({
         ...payload,
         'appVersionName': info.version,
@@ -84,7 +111,8 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   bool _isAdminBypass(AppUser? profile) {
     if (widget.bypassGate || AppConfig.variant.isWebAdmin) return true;
     if (profile == null) return false;
-    return profile.role == UserRole.manager || profile.role == UserRole.assistant;
+    return profile.role == UserRole.manager ||
+        profile.role == UserRole.assistant;
   }
 
   int? _currentBuildNumber() {
@@ -111,19 +139,27 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
 
   bool _tripActive(Ride? ride) => ride != null;
 
-  Future<void> _checkStore(AppRemoteConfig config) async {
-    if (kIsWeb || _checkingStore) return;
+  String _storeLookupKey(AppRemoteConfig config) {
     final ios = Platform.isIOS;
     final version = ios ? config.iosLatestVersion : config.androidLatestVersion;
     final country =
         WidgetsBinding.instance.platformDispatcher.locale.countryCode ?? 'IQ';
-    final key = '$ios|$version|$country|${_packageInfo?.buildNumber}';
+    return '$ios|$version|$country|${_packageInfo?.buildNumber}';
+  }
+
+  Future<void> _checkStore(AppRemoteConfig config) async {
+    if (kIsWeb || _checkingStore) return;
+    final key = _storeLookupKey(config);
     if (_storeKey == key) return;
     _checkingStore = true;
+    final ios = Platform.isIOS;
     final listed = await const StoreReleaseCheck().isListed(
       ios: ios,
-      latestVersion: version,
-      countryCode: country,
+      latestVersion: ios
+          ? config.iosLatestVersion
+          : config.androidLatestVersion,
+      countryCode:
+          WidgetsBinding.instance.platformDispatcher.locale.countryCode ?? 'IQ',
     );
     if (!mounted) return;
     setState(() {
@@ -131,6 +167,80 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
       _storeListsVersion = listed;
       _checkingStore = false;
     });
+  }
+
+  Widget _applyPolicy(
+    AppState state,
+    AppRemoteConfig config,
+    AppUser? profile,
+  ) {
+    if (_isAdminBypass(profile)) return widget.child;
+    if (widget.waitForInitialPolicy && widget.profilePending) {
+      return const StartupSurface();
+    }
+    if (config.maintenanceMode) {
+      final isAr = Localizations.localeOf(context).languageCode == 'ar';
+      final message = config.maintenanceMessageFor(isAr ? 'ar' : 'en');
+      return _MaintenanceScreen(
+        message: message.isEmpty
+            ? (isAr
+                  ? 'التطبيق تحت الصيانة. يرجى المحاولة لاحقاً.'
+                  : 'The app is under maintenance. Please try again later.')
+            : message,
+      );
+    }
+    if (widget.waitForInitialPolicy && _packageInfo == null) {
+      return StartupSurface(
+        onRetry: _packageFailed
+            ? () {
+                setState(() => _packageFailed = false);
+                unawaited(_loadPackage());
+              }
+            : null,
+      );
+    }
+    return StreamBuilder<Ride?>(
+      key: ValueKey((profile?.uid, profile?.role)),
+      stream: _activeRide(state, profile),
+      builder: (context, rideSnapshot) {
+        final lookupMatches = !kIsWeb && _storeKey == _storeLookupKey(config);
+        final decision = decideAppUpdate(
+          config: config,
+          ios: !kIsWeb && Platform.isIOS,
+          currentBuild: _currentBuildNumber(),
+          tripActive: _tripActive(rideSnapshot.data),
+          storeListsVersion: lookupMatches ? _storeListsVersion : null,
+        );
+        if (decision.prompt != AppUpdatePrompt.none && !lookupMatches) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) unawaited(_checkStore(config));
+          });
+        }
+        if (decision.prompt == AppUpdatePrompt.mandatory) {
+          // The customer stream emits an initial null if there is no ride.
+          // The driver stream is change-only, so waiting for it here could
+          // hide the required-update screen indefinitely for idle drivers.
+          if (widget.waitForInitialPolicy &&
+              profile?.role == UserRole.customer &&
+              rideSnapshot.connectionState == ConnectionState.waiting) {
+            return const StartupSurface();
+          }
+          return _MandatoryUpdateScreen(decision: decision);
+        }
+        return Stack(
+          fit: widget.useSharedProfile ? StackFit.expand : StackFit.loose,
+          children: [
+            widget.child,
+            if (decision.prompt == AppUpdatePrompt.optional &&
+                !_optionalDismissed)
+              _OptionalUpdateBanner(
+                decision: decision,
+                onDismiss: () => setState(() => _optionalDismissed = true),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -142,57 +252,36 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
     final appState = context.read<AppState>();
 
     return StreamBuilder<AppRemoteConfig>(
-      stream: appState.appConfigService.watchConfig(),
+      stream: _configStream ??= appState.appConfigService.watchConfig(),
       builder: (context, configSnapshot) {
-        final config = configSnapshot.data ?? AppRemoteConfig.defaults;
+        _lastConfig = configSnapshot.data ?? _lastConfig;
+        final config = _lastConfig;
+        if (widget.waitForInitialPolicy && config == null) {
+          return StartupSurface(
+            onRetry:
+                configSnapshot.hasError ||
+                    configSnapshot.connectionState == ConnectionState.done
+                ? () => setState(() => _configStream = null)
+                : null,
+          );
+        }
+        final policy = config ?? AppRemoteConfig.defaults;
+        if (widget.useSharedProfile) {
+          return _applyPolicy(appState, policy, widget.profile);
+        }
+
+        final uid = widget.legacyProfileUid;
+        if (uid != _legacyProfileUid) {
+          _legacyProfileUid = uid;
+          _legacyProfileStream = uid == null
+              ? null
+              : appState.authService.watchUser(uid);
+        }
         return StreamBuilder<AppUser?>(
-          stream: appState.authService.watchCurrentProfile(),
-          builder: (context, profileSnapshot) {
-            final profile = profileSnapshot.data;
-            if (_isAdminBypass(profile)) return widget.child;
-            if (config.maintenanceMode) {
-              final isAr = Localizations.localeOf(context).languageCode == 'ar';
-              final message = config.maintenanceMessageFor(isAr ? 'ar' : 'en');
-              return _MaintenanceScreen(
-                message: message.isEmpty
-                    ? (isAr
-                        ? 'التطبيق تحت الصيانة. يرجى المحاولة لاحقاً.'
-                        : 'The app is under maintenance. Please try again later.')
-                    : message,
-              );
-            }
-            return StreamBuilder<Ride?>(
-              stream: _activeRide(appState, profile),
-              builder: (context, rideSnapshot) {
-                final decision = decideAppUpdate(
-                  config: config,
-                  ios: !kIsWeb && Platform.isIOS,
-                  currentBuild: _currentBuildNumber(),
-                  tripActive: _tripActive(rideSnapshot.data),
-                  storeListsVersion: _storeListsVersion,
-                );
-                if (decision.prompt != AppUpdatePrompt.none && _storeKey == null) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) unawaited(_checkStore(config));
-                  });
-                }
-                if (decision.prompt == AppUpdatePrompt.mandatory) {
-                  return _MandatoryUpdateScreen(decision: decision);
-                }
-                return Stack(
-                  children: [
-                    widget.child,
-                    if (decision.prompt == AppUpdatePrompt.optional &&
-                        !_optionalDismissed)
-                      _OptionalUpdateBanner(
-                        decision: decision,
-                        onDismiss: () => setState(() => _optionalDismissed = true),
-                      ),
-                  ],
-                );
-              },
-            );
-          },
+          key: ValueKey(uid),
+          stream: _legacyProfileStream,
+          builder: (context, snapshot) =>
+              _applyPolicy(appState, policy, snapshot.data),
         );
       },
     );
@@ -223,8 +312,8 @@ class _MandatoryUpdateScreen extends StatelessWidget {
                   isAr ? decision.titleAr : decision.titleEn,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Text(
