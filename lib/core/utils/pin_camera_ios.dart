@@ -7,11 +7,6 @@ enum IosPinIdleAction {
 
   /// The customer dragged the map; the point under the pin is selected.
   adopt,
-
-  /// The zoom moved the camera center (double tap off-center, or a pan and a
-  /// pinch in one movement). The selected coordinate stays and the camera
-  /// returns to it, the same rule Android uses.
-  restore,
 }
 
 class IosPinIdleDecision {
@@ -35,7 +30,8 @@ double pinDistanceMeters(double lat1, double lng1, double lat2, double lng2) {
   final p2 = lat2 * math.pi / 180;
   final dp = (lat2 - lat1) * math.pi / 180;
   final dl = (lng2 - lng1) * math.pi / 180;
-  final a = math.sin(dp / 2) * math.sin(dp / 2) +
+  final a =
+      math.sin(dp / 2) * math.sin(dp / 2) +
       math.cos(p1) * math.cos(p2) * math.sin(dl / 2) * math.sin(dl / 2);
   return 2 * radius * math.atan2(math.sqrt(a), math.sqrt(1 - a));
 }
@@ -49,19 +45,26 @@ IosPinIdleDecision decideIosPinIdle({
   required double targetLng,
   required double zoomAtStart,
   required double zoomAtIdle,
-  bool restoring = false,
+  bool zoomedDuringMove = false,
   bool programmatic = false,
 }) {
-  final moved = pinDistanceMeters(selectedLat, selectedLng, targetLat, targetLng);
-  final keep = IosPinIdleDecision(IosPinIdleAction.keep, selectedLat, selectedLng);
-  if (restoring && moved < 1) return keep;
-  if (programmatic) {
-    if (moved < 5) return keep;
-    return IosPinIdleDecision(IosPinIdleAction.adopt, targetLat, targetLng);
-  }
-  if (moved < iosPinSameMeters) return keep;
-  if ((zoomAtIdle - zoomAtStart).abs() > iosPinZoomEpsilon) {
-    return IosPinIdleDecision(IosPinIdleAction.restore, selectedLat, selectedLng);
-  }
+  final keep = IosPinIdleDecision(
+    IosPinIdleAction.keep,
+    selectedLat,
+    selectedLng,
+  );
+  // The pin is a geographic marker on iOS. Never recenter to compensate for a
+  // zoom, and never replace the exact coordinates from search or GPS.
+  if (programmatic ||
+      zoomedDuringMove ||
+      (zoomAtIdle - zoomAtStart).abs() > iosPinZoomEpsilon)
+    return keep;
+  final moved = pinDistanceMeters(
+    selectedLat,
+    selectedLng,
+    targetLat,
+    targetLng,
+  );
+  if (!moved.isFinite || moved < iosPinSameMeters) return keep;
   return IosPinIdleDecision(IosPinIdleAction.adopt, targetLat, targetLng);
 }

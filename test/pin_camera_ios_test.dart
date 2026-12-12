@@ -20,19 +20,22 @@ void main() {
     expect(decision.longitude, saidaLng);
   });
 
-  test('a zoom that moved the center keeps the coordinate and restores', () {
-    final decision = decideIosPinIdle(
-      selectedLat: saidaLat,
-      selectedLng: saidaLng,
-      targetLat: saidaLat + 0.001,
-      targetLng: saidaLng + 0.001,
-      zoomAtStart: 15,
-      zoomAtIdle: 16,
-    );
-    expect(decision.action, IosPinIdleAction.restore);
-    expect(decision.latitude, saidaLat);
-    expect(decision.longitude, saidaLng);
-  });
+  test(
+    'a zoom that moved the center keeps the coordinate without a recenter',
+    () {
+      final decision = decideIosPinIdle(
+        selectedLat: saidaLat,
+        selectedLng: saidaLng,
+        targetLat: saidaLat + 0.001,
+        targetLng: saidaLng + 0.001,
+        zoomAtStart: 15,
+        zoomAtIdle: 16,
+      );
+      expect(decision.action, IosPinIdleAction.keep);
+      expect(decision.latitude, saidaLat);
+      expect(decision.longitude, saidaLng);
+    },
+  );
 
   test('a drag at the same zoom selects the new center', () {
     final decision = decideIosPinIdle(
@@ -51,8 +54,8 @@ void main() {
     final decision = decideIosPinIdle(
       selectedLat: saidaLat,
       selectedLng: saidaLng,
-      targetLat: saidaLat + 0.00002,
-      targetLng: saidaLng,
+      targetLat: saidaLat + 0.002,
+      targetLng: saidaLng + 0.002,
       zoomAtStart: 14,
       zoomAtIdle: 17,
       programmatic: true,
@@ -61,44 +64,65 @@ void main() {
     expect(decision.latitude, saidaLat);
   });
 
-  test('iOS downloads the full published catalog until that version is stored', () {
-    expect(
-      iosNeedsFullPlaceSync(
-        localVersion: 10,
-        remoteVersion: 11,
-        completedFullVersion: 10,
-      ),
-      isTrue,
+  test('pinch in and back out does not count as a drag at the same zoom', () {
+    final decision = decideIosPinIdle(
+      selectedLat: saidaLat,
+      selectedLng: saidaLng,
+      targetLat: saidaLat + 0.002,
+      targetLng: saidaLng,
+      zoomAtStart: 16,
+      zoomAtIdle: 16,
+      zoomedDuringMove: true,
     );
-    expect(
-      iosNeedsFullPlaceSync(
-        localVersion: 11,
-        remoteVersion: 11,
-        completedFullVersion: null,
-      ),
-      isTrue,
-    );
-    expect(
-      iosNeedsFullPlaceSync(
+    expect(decision.action, IosPinIdleAction.keep);
+    expect(decision.latitude, saidaLat);
+    expect(decision.longitude, saidaLng);
+  });
+
+  test(
+    'iOS downloads the full published catalog until that version is stored',
+    () {
+      expect(
+        iosNeedsFullPlaceSync(
+          localVersion: 10,
+          remoteVersion: 11,
+          completedFullVersion: 10,
+        ),
+        isTrue,
+      );
+      expect(
+        iosNeedsFullPlaceSync(
+          localVersion: 11,
+          remoteVersion: 11,
+          completedFullVersion: null,
+        ),
+        isTrue,
+      );
+      expect(
+        iosNeedsFullPlaceSync(
+          localVersion: 11,
+          remoteVersion: 11,
+          completedFullVersion: 11,
+        ),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'a short local catalog is downloaded again even when the version matches',
+    () {
+      final plan = planIosPlaceSync(
         localVersion: 11,
         remoteVersion: 11,
         completedFullVersion: 11,
-      ),
-      isFalse,
-    );
-  });
-
-  test('a short local catalog is downloaded again even when the version matches', () {
-    final plan = planIosPlaceSync(
-      localVersion: 11,
-      remoteVersion: 11,
-      completedFullVersion: 11,
-      localCount: 12,
-      expectedCount: 268,
-    );
-    expect(plan.fullReplace, isTrue);
-    expect(plan.mergeChanges, isTrue);
-  });
+        localCount: 12,
+        expectedCount: 268,
+      );
+      expect(plan.fullReplace, isTrue);
+      expect(plan.mergeChanges, isTrue);
+    },
+  );
 
   test('a complete catalog does not download again', () {
     final plan = planIosPlaceSync(

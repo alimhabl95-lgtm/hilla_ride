@@ -72,9 +72,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   ll.LatLng? _lockedPoint;
   var _labelRequest = 0;
   BitmapDescriptor? _keptPin;
+  BitmapDescriptor? _iosSelectionPin;
   var _iosMoving = false;
-  var _iosRestoring = false;
   var _iosProgrammatic = false;
+  var _iosZoomedDuringMove = false;
   var _iosZoomAtStart = 16.0;
   ll.LatLng? _iosSelectedAtStart;
   Size _mapSize = Size.zero;
@@ -93,7 +94,14 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     _selectedPoint =
         widget.initialPoint ?? widget.region.searchCenter;
     _cameraTarget = LatLng(_selectedPoint.latitude, _selectedPoint.longitude);
-    if (_iosMap) unawaited(_enableIosCenterZoom());
+    if (_iosMap) {
+      unawaited(_enableIosCenterZoom());
+      unawaited(MapMarkerIcons.selectionPin(isPickup: widget.isPickup).then(
+        (icon) {
+          if (mounted) setState(() => _iosSelectionPin = icon);
+        },
+      ));
+    }
     if (widget.keptMarker != null) {
       unawaited(MapMarkerIcons.selectionPin(isPickup: true).then((icon) {
         if (mounted) setState(() => _keptPin = icon);
@@ -351,12 +359,13 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       RegExp(r'^-?\d+\.\d{4,6},\s*-?\d+\.\d{4,6}$').hasMatch(value.trim());
 
   void _confirm() async {
-    if (_confirming) return;
+    if (_confirming || (_iosMap && _iosMoving && !_iosProgrammatic)) return;
     setState(() => _confirming = true);
     final l10n = AppLocalizations.of(context)!;
     final geocoding = context.read<AppState>().geocodingService;
-    final near = geocoding.isNearSelectedArea(widget.region, _selectedPoint);
-    final inBox = BabilRegions.isInBabilServiceBox(_selectedPoint);
+    final confirmed = _selectedPoint;
+    final near = geocoding.isNearSelectedArea(widget.region, confirmed);
+    final inBox = BabilRegions.isInBabilServiceBox(confirmed);
     if (!near && !inBox) {
       if (mounted) setState(() => _confirming = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -365,21 +374,35 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       return;
     }
 
-    final lookedUp = await _resolveStreetLabel();
+    String? lookedUp;
+    try {
+      lookedUp = _iosMap
+          ? (_keepsLockedName(confirmed)
+              ? _lockedLabel.trim()
+              : await _localPinLabel(confirmed))
+          : await _resolveStreetLabel();
+    } catch (_) {
+      // The exact coordinate is still useful if an offline label is missing.
+    }
     if (!mounted) return;
+    if (_selectedPoint != confirmed ||
+        (_iosMap && _iosMoving && !_iosProgrammatic)) {
+      setState(() => _confirming = false);
+      return;
+    }
     final isArabic = l10n.localeName.startsWith('ar');
     final label = PlaceSearchPolicy.pinBookingLabel(
       lookedUp: lookedUp,
       areaLabel: widget.region.label(isArabic: isArabic),
-      latitude: _selectedPoint.latitude,
-      longitude: _selectedPoint.longitude,
+      latitude: confirmed.latitude,
+      longitude: confirmed.longitude,
     );
 
     Navigator.of(context).pop(
       PlaceResult(
         label: label,
-        latitude: _selectedPoint.latitude,
-        longitude: _selectedPoint.longitude,
+        latitude: confirmed.latitude,
+        longitude: confirmed.longitude,
       ),
     );
     if (mounted) setState(() => _confirming = false);
@@ -450,9 +473,10 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   void _beginIosProgrammaticMove(LatLng target, double zoom) {
-    if (!_iosMap) return;
-    _iosProgrammatic = true;
-    _iosRestoring = false;
+    if (!_iosMap || _mapController == null) return;
+    final current = _cameraTarget;
+    _iosProgrammatic = current != target ||
+        (_cameraZoom - zoom).abs() > iosPinZoomEpsilon;
   }
 
   Future<void> _enableIosCenterZoom() async {
@@ -463,6 +487,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   void _onIosMoveStarted() {
     if (_iosMoving) return;
     _iosMoving = true;
+    _iosZoomedDuringMove = false;
     _iosZoomAtStart = _cameraZoom;
     _iosSelectedAtStart = _selectedPoint;
   }
@@ -470,6 +495,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   void _onCameraMove(CameraPosition position) {
     if (_iosMap) {
       if (!_iosMoving) _onIosMoveStarted();
+      _iosZoomedDuringMove |=
+          (position.zoom - _iosZoomAtStart).abs() > iosPinZoomEpsilon;
       _cameraTarget = position.target;
       _cameraZoom = position.zoom;
       return;
@@ -537,7 +564,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
 
   Future<void> _updateCenterFromMapIos() async {
     final target = _cameraTarget;
-    if (target == null || !mounted) return;
+    if (target == null || !mounted || !_iosMoving) return;
     final before = _iosSelectedAtStart ?? _selectedPoint;
     final zoomStart = _iosZoomAtStart;
     final decision = decideIosPinIdle(
@@ -547,12 +574,11 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       targetLng: target.longitude,
       zoomAtStart: zoomStart,
       zoomAtIdle: _cameraZoom,
-      restoring: _iosRestoring,
+      zoomedDuringMove: _iosZoomedDuringMove,
       programmatic: _iosProgrammatic,
     );
     _iosMoving = false;
     _iosSelectedAtStart = null;
-    _iosRestoring = false;
     _iosProgrammatic = false;
     switch (decision.action) {
       case IosPinIdleAction.keep:
@@ -562,52 +588,53 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
           _selectedPoint = ll.LatLng(decision.latitude, decision.longitude);
         });
         _scheduleLabelRefresh();
-      case IosPinIdleAction.restore:
-        _iosRestoring = true;
-        _cameraTarget = LatLng(decision.latitude, decision.longitude);
-        await _mapController?.moveCamera(
-          CameraUpdate.newLatLngZoom(_cameraTarget!, _cameraZoom),
-        );
     }
-    await _logIosIdle(
-      action: decision.action,
-      before: before,
-      target: target,
-      zoomStart: zoomStart,
-    );
+    if (_showDiagnostics || kDebugMode) {
+      await _logIosIdle(
+        action: decision.action,
+        before: before,
+        after: _selectedPoint,
+        target: target,
+        zoomStart: zoomStart,
+        zoomEnd: _cameraZoom,
+      );
+    }
   }
 
   Future<void> _logIosIdle({
     required IosPinIdleAction action,
     required ll.LatLng before,
+    required ll.LatLng after,
     required LatLng target,
     required double zoomStart,
+    required double zoomEnd,
   }) async {
     var tip = '';
     final controller = _mapController;
     if (controller != null && _mapSize != Size.zero) {
       try {
         final screen = await controller.getScreenCoordinate(
-          LatLng(_selectedPoint.latitude, _selectedPoint.longitude),
+          LatLng(after.latitude, after.longitude),
         );
         final dx = screen.x - _mapSize.width / 2;
         final dy = screen.y - _mapSize.height / 2;
-        tip = ' tip(${dx.toStringAsFixed(1)},${dy.toStringAsFixed(1)})pt';
+        tip = ' selectedOffset(${dx.toStringAsFixed(1)},${dy.toStringAsFixed(1)})pt';
       } catch (_) {}
     }
     final moved = pinDistanceMeters(
       before.latitude,
       before.longitude,
-      _selectedPoint.latitude,
-      _selectedPoint.longitude,
+      after.latitude,
+      after.longitude,
     );
     final line = '${action.name} z${zoomStart.toStringAsFixed(2)}'
-        '→${_cameraZoom.toStringAsFixed(2)} '
+        '→${zoomEnd.toStringAsFixed(2)} '
         'before ${_coord(before.latitude, before.longitude)} '
-        'after ${_coord(_selectedPoint.latitude, _selectedPoint.longitude)} '
+        'after ${_coord(after.latitude, after.longitude)} '
         'camera ${_coord(target.latitude, target.longitude)} '
         'moved ${moved.toStringAsFixed(2)}m$tip';
     _pinLog.insert(0, line);
+    if (kDebugMode) debugPrint('HILLA_PIN $line');
     if (_pinLog.length > 12) _pinLog.removeLast();
     if (mounted && _showDiagnostics) setState(() {});
   }
@@ -695,7 +722,21 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     );
   }
 
-  Set<Marker> _mapMarkers() => _keptMarkers();
+  Set<Marker> _mapMarkers() => {
+    ..._keptMarkers(),
+    if (_iosMap)
+      Marker(
+        markerId: const MarkerId('selected-location'),
+        position: LatLng(_selectedPoint.latitude, _selectedPoint.longitude),
+        icon: _iosSelectionPin ??
+            BitmapDescriptor.defaultMarkerWithHue(
+              widget.isPickup ? BitmapDescriptor.hueOrange : BitmapDescriptor.hueBlue,
+            ),
+        anchor: Offset(0.5, _iosSelectionPin == null ? 1 : 87.5 / 88),
+        consumeTapEvents: true,
+        zIndexInt: 2,
+      ),
+  };
 
   Set<Marker> _keptMarkers() {
     final kept = widget.keptMarker;
@@ -750,7 +791,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                 builder: (context, constraints) {
                   _mapSize = constraints.biggest;
                   return Center(
-                    child: SelectionMapPin(isPickup: widget.isPickup),
+                    child: _iosMap ? null : SelectionMapPin(isPickup: widget.isPickup),
                   );
                 },
               ),
