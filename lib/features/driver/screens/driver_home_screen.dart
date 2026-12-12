@@ -255,13 +255,22 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
       if (!mounted) return;
       final l10n = AppLocalizations.of(context)!;
       final isAr = l10n.localeName.startsWith('ar');
-      final message = error is StateError && error.message == 'work_area_required'
-          ? l10n.driverWorkDistrictRequired
-          : error is StateError && error.message == 'wallet_blocked'
+      final message = error is StateError &&
+              error.message == 'location_disclosure_declined'
+          ? (isAr
+              ? 'يلزم الموافقة على إذن الموقع لبدء العمل.'
+              : 'Location permission is required to go online.')
+          : error is StateError && error.message == 'location_permission_denied'
               ? (isAr
-                  ? 'رصيد المحفظة غير كافٍ — اشحن المحفظة أولاً'
-                  : 'Wallet balance too low — recharge first')
-              : l10n.accountBlockedTitle;
+                  ? 'لم يتم منح إذن الموقع. يمكنك تفعيله من إعدادات الهاتف.'
+                  : 'Location permission was not granted. Enable it in settings.')
+          : error is StateError && error.message == 'work_area_required'
+              ? l10n.driverWorkDistrictRequired
+              : error is StateError && error.message == 'wallet_blocked'
+                  ? (isAr
+                      ? 'رصيد المحفظة غير كافٍ — اشحن المحفظة أولاً'
+                      : 'Wallet balance too low — recharge first')
+                  : l10n.accountBlockedTitle;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );

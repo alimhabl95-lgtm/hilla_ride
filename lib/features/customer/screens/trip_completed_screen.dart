@@ -22,6 +22,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
   int _selectedRating = 0;
   final _feedbackController = TextEditingController();
   bool _submitting = false;
+  bool _ratingSavedLocally = false;
 
   @override
   void initState() {
@@ -47,8 +48,15 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
 
     setState(() => _submitting = true);
     try {
+      final functions =
+          FirebaseFunctions.instanceFor(region: 'us-central1');
       try {
-        await FirebaseFunctions.instance.httpsCallable('submitRideFeedback').call({
+        await functions
+            .httpsCallable(
+              'submitRideFeedback',
+              options: HttpsCallableOptions(timeout: Duration(seconds: 60)),
+            )
+            .call({
           'feedbackId': '${ride.id}_post_ride',
           'rating': _selectedRating,
           'comment': _feedbackController.text,
@@ -61,6 +69,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
           feedback: _feedbackController.text,
         );
       }
+      if (mounted) setState(() => _ratingSavedLocally = true);
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -83,7 +92,9 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
             return const AppLoadingState();
           }
 
-          final alreadyRated = ride.driverRating != null;
+          final ratedStars =
+              ride.driverRating ?? (_ratingSavedLocally ? _selectedRating : 0);
+          final alreadyRated = ratedStars > 0;
 
           return Align(
             alignment: Alignment.bottomCenter,
@@ -191,7 +202,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                         children: List.generate(
                           5,
                           (index) => Icon(
-                            index < ride.driverRating!
+                            index < ratedStars
                                 ? Icons.star
                                 : Icons.star_border,
                             color: AppBrandAssets.brandGold,
@@ -277,7 +288,7 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
                     AppSecondaryButton(
                       label: l10n.doneButton,
                       onPressed: () {
-                        FirebaseFunctions.instance
+                        FirebaseFunctions.instanceFor(region: 'us-central1')
                             .httpsCallable('dismissRideFeedback')
                             .call({'feedbackId': '${widget.rideId}_post_ride'});
                         Navigator.of(context)

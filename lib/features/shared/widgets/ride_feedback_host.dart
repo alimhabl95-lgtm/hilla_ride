@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:provider/provider.dart';
 
 /// The completed-ride screen already asks for a rating. Skip a second prompt
 /// for that same ride until the screen closes.
@@ -82,6 +84,7 @@ class _RideFeedbackHostState extends State<RideFeedbackHost> {
       showDragHandle: true,
       builder: (context) => _FeedbackSheet(
         feedbackId: id,
+        rideId: '${data['rideId'] ?? ''}',
         kind: kind,
         campaign: campaign,
       ),
@@ -117,11 +120,13 @@ class _RideFeedbackHostState extends State<RideFeedbackHost> {
 class _FeedbackSheet extends StatefulWidget {
   const _FeedbackSheet({
     required this.feedbackId,
+    required this.rideId,
     required this.kind,
     required this.campaign,
   });
 
   final String feedbackId;
+  final String rideId;
   final String kind;
   final Map<String, dynamic> campaign;
 
@@ -136,11 +141,14 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
   var _busy = false;
   var _sent = false;
 
+  FirebaseFunctions get _functions =>
+      FirebaseFunctions.instanceFor(region: 'us-central1');
+
   @override
   void dispose() {
     if (!_sent) {
       unawaited(
-        FirebaseFunctions.instance.httpsCallable('dismissRideFeedback').call({
+        _functions.httpsCallable('dismissRideFeedback').call({
           'feedbackId': widget.feedbackId,
         }),
       );
@@ -173,18 +181,45 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     ].where((item) => item.id.isNotEmpty && item.label.isNotEmpty).toList();
   }
 
-  Future<void> _submit() async {
-    if (widget.kind == 'post_ride' && _rating < 1) return;
-    setState(() => _busy = true);
-    _sent = true;
+  Future<bool> _persistFeedback() async {
+    final callable = _functions.httpsCallable(
+      'submitRideFeedback',
+      options: HttpsCallableOptions(timeout: Duration(seconds: 60)),
+    );
     try {
-      await FirebaseFunctions.instance.httpsCallable('submitRideFeedback').call({
+      await callable.call({
         'feedbackId': widget.feedbackId,
         'rating': _rating,
         'reasonId': _reasonId,
         'comment': _comment.text,
       });
-      if (mounted) Navigator.of(context).pop();
+      return true;
+    } catch (_) {
+      if (widget.kind != 'post_ride' || _rating < 1) return false;
+      final rideId = widget.rideId.trim().isNotEmpty
+          ? widget.rideId.trim()
+          : widget.feedbackId.replaceFirst(RegExp(r'_post_ride$'), '');
+      final customerId = FirebaseAuth.instance.currentUser?.uid;
+      if (rideId.isEmpty || customerId == null || !mounted) return false;
+      final rideService = context.read<AppState>().rideService;
+      await rideService.submitDriverRating(
+            rideId: rideId,
+            customerId: customerId,
+            rating: _rating,
+            feedback: _comment.text,
+          );
+      return true;
+    }
+  }
+
+  Future<void> _submit() async {
+    if (widget.kind == 'post_ride' && _rating < 1) return;
+    setState(() => _busy = true);
+    _sent = true;
+    try {
+      final saved = await _persistFeedback();
+      if (!saved) _sent = false;
+      if (mounted && saved) Navigator.of(context).pop();
     } catch (_) {
       _sent = false;
     } finally {
@@ -196,7 +231,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     setState(() => _busy = true);
     _sent = true;
     try {
-      await FirebaseFunctions.instance.httpsCallable('dismissRideFeedback').call({
+      await _functions.httpsCallable('dismissRideFeedback').call({
         'feedbackId': widget.feedbackId,
       });
     } catch (_) {}
@@ -273,7 +308,13 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
               const SizedBox(height: 12),
               FilledButton(
                 onPressed: _busy || (postRide && _rating < 1) ? null : _submit,
-                child: Text(_arabic ? 'إرسال' : 'Send'),
+                child: _busy
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(_arabic ? 'إرسال' : 'Send'),
               ),
               TextButton(
                 onPressed: _busy ? null : _dismiss,

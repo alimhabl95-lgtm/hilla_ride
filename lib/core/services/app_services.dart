@@ -12,6 +12,7 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/map_presence_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
+import 'package:hilla_ride/core/utils/android_location_disclosure.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
@@ -779,14 +780,26 @@ class DriverService {
       _workAreaCenter = sub.center;
       _workAreaMaxGpsDriftKm = sub.searchRadiusKm + 12;
 
-      await _firestore.collection('drivers').doc(driverId).update({
-        'isOnline': true,
-        'hasActiveRide': false,
-        'operationalStatus': DriverOperationalStatus.available.value,
-        'onlineSince': FieldValue.serverTimestamp(),
-      });
-
-      await _startLocationUpdates(driverId);
+      try {
+        await _ensureDriverLocationPermissionGranted();
+        await _firestore.collection('drivers').doc(driverId).update({
+          'isOnline': true,
+          'hasActiveRide': false,
+          'operationalStatus': DriverOperationalStatus.available.value,
+          'onlineSince': FieldValue.serverTimestamp(),
+        });
+        await _startLocationUpdates(driverId);
+      } catch (error) {
+        await _firestore.collection('drivers').doc(driverId).update({
+          'isOnline': false,
+          'operationalStatus': DriverOperationalStatus.offline.value,
+          'onlineSince': null,
+        });
+        await _stopLocationUpdates();
+        rethrow;
+      } finally {
+        AndroidLocationDisclosure.clearPendingConsent();
+      }
       return;
     }
 
@@ -948,15 +961,40 @@ class DriverService {
     }
   }
 
+  Future<void> _ensureDriverLocationPermissionGranted() async {
+    if (!AndroidLocationDisclosure.applies) return;
+
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.always) return;
+
+    if (!await AndroidLocationDisclosure.ensureUserConsent()) {
+      throw StateError('location_disclosure_declined');
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      await Geolocator.requestPermission();
+      permission = await Geolocator.checkPermission();
+    }
+    if (permission == LocationPermission.whileInUse) {
+      await Geolocator.requestPermission();
+      permission = await Geolocator.checkPermission();
+    }
+    if (permission == LocationPermission.denied ||
+        permission == LocationPermission.deniedForever) {
+      throw StateError('location_permission_denied');
+    }
+  }
+
   Future<void> _startLocationUpdates(String driverId) async {
     _trackingDriverId = driverId;
     await _cancelListen();
     _lastLocationWriteAt = null;
     _lastWrittenPosition = null;
 
-    final permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      await Geolocator.requestPermission();
+    try {
+      await _ensureDriverLocationPermissionGranted();
+    } finally {
+      AndroidLocationDisclosure.clearPendingConsent();
     }
 
     try {
