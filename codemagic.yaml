@@ -15,7 +15,8 @@ definitions:
         mkdir -p /tmp/ios_sim_test
         flutter pub get
         flutter test --reporter expanded \
-          test/ios_firebase_config_test.dart test/pin_camera_ios_test.dart
+          test/ios_firebase_config_test.dart test/pin_camera_ios_test.dart \
+          test/ios_places_snapshot_test.dart test/ios_places_local_search_test.dart
         python3 -B -m unittest discover -s scripts -p test_select_ios_simulator.py
         SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
         SIMULATOR="$(xcrun simctl list -j | python3 scripts/select_ios_simulator.py \
@@ -27,8 +28,9 @@ definitions:
           trap 'xcrun simctl shutdown "$UDID" || true' EXIT
         fi
         xcrun simctl bootstatus "$UDID" -b
-        flutter test --reporter expanded \
-          integration_test/ios_pin_places_test.dart -d "$UDID" 2>&1 \
+        flutter test --reporter expanded --concurrency=1 \
+          integration_test/ios_pin_places_test.dart \
+          integration_test/ios_places_store_test.dart -d "$UDID" 2>&1 \
           | tee /tmp/ios_sim_test/ios_sim_test.log
         echo "iOS simulator integration tests passed"
 
@@ -163,8 +165,8 @@ workflows:
             iphoneos2[7-9]*|iphoneos[3-9][0-9]*) ;;
             *) echo "ERROR: IPA SDK ${DT_SDK} does not meet the iOS 27 SDK requirement."; exit 1 ;;
           esac
-          if [ "$BUILD" != "$BUILD_NUMBER" ]; then
-            echo "ERROR: IPA build number ${BUILD} does not match ${BUILD_NUMBER}."
+          if [ "$BUILD" != "$BUILD_NUMBER" ] || [ "$VERSION" != "$BUILD_NAME" ]; then
+            echo "ERROR: IPA version ${VERSION} (${BUILD}) does not match ${BUILD_NAME} (${BUILD_NUMBER})."
             exit 1
           fi
     artifacts:
