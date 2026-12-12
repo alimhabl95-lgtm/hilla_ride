@@ -2,6 +2,7 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/admin/admin_main_nav.dart';
+import 'package:hilla_ride/features/admin/referral/admin_referral_programme_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_broadcast_actions.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_console_pages.dart';
@@ -93,6 +94,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminRideFeedbackScreen();
       case AdminMainNav.rewards:
         return const AdminSimpleRewardsPage();
+      case AdminMainNav.referralRewards:
+        return _nav.visibleFor(user)
+            ? const AdminReferralProgrammeScreen()
+            : const SizedBox.shrink();
       case AdminMainNav.finance:
         return const AdminSimpleFinancePage();
       case AdminMainNav.driverWallets:

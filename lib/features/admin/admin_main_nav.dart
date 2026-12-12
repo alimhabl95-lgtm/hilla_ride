@@ -12,6 +12,7 @@ enum AdminMainNav {
   failedBookings,
   rideFeedback,
   rewards,
+  referralRewards,
   finance,
   driverWallets,
   platformRevenue,
@@ -44,6 +45,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.drivers:
         return 'people';
       case AdminMainNav.rewards:
+      case AdminMainNav.referralRewards:
       case AdminMainNav.announcements:
       case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
@@ -100,6 +102,10 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'آراء الزبائن وأسباب الإلغاء' : 'Customer feedback';
       case AdminMainNav.rewards:
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
+      case AdminMainNav.referralRewards:
+        return isAr
+            ? 'إدارة الإحالات والمكافآت'
+            : 'Referral & Rewards Management';
       case AdminMainNav.finance:
         return isAr ? 'المالية' : 'Finance';
       case AdminMainNav.driverWallets:
@@ -155,6 +161,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.reviews_outlined;
       case AdminMainNav.rewards:
         return Icons.card_giftcard_outlined;
+      case AdminMainNav.referralRewards:
+        return Icons.group_add_outlined;
       case AdminMainNav.finance:
         return Icons.account_balance_wallet_outlined;
       case AdminMainNav.driverWallets:
@@ -216,6 +224,8 @@ extension AdminMainNavX on AdminMainNav {
             can(AdminPermissions.promoCodes) ||
             can(AdminPermissions.notifications) ||
             can(AdminPermissions.appSettings);
+      case AdminMainNav.referralRewards:
+        return can(AdminPermissions.rewards);
       case AdminMainNav.notifications:
         return can(AdminPermissions.notifications);
       case AdminMainNav.announcements:
