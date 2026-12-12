@@ -49,14 +49,18 @@ All use the authenticated caller; clients never supply a customer ID.
 ## Admin callables
 
 The existing manager or assistant `rewards` permission applies. Both
-`adminGetReferralProgramme({})` and `adminSaveReferralProgramme({ config,
+`adminGetReferralProgramme({ afterId? })` and `adminSaveReferralProgramme({ config,
 previewOnly })` return `{ config, stats, transactions }`. A save accepts a
 strict patch (including partial reward objects). With `previewOnly: true` it
 writes nothing and also returns `preview` with a 3,000 IQD example for each
-reward and proposed budget availability. `stats` includes invite counters and
-current Baghdad buckets with `key`, `period`, `reservedIqd`, `spentIqd`.
-`transactions` is a recent 50-event list (`earned`, `reserved`, `released`,
-`redeemed`, `config_saved`) with ISO timestamps.
+reward, a projected cost for both grants and proposed budget availability.
+`stats` includes invite and financial totals, area performance, liability
+breakdown and current Baghdad budget limits, reservations and spend. Uncapped
+percentage uses are reported separately from the known maximum liability.
+`transactions` includes up to 50 events with ISO timestamps; use
+`nextTransactionId` to fetch older rows. Redeemed events include original
+fare, customer payment, compensation, commission and driver net. Admin exports
+contain the history pages currently loaded in the dashboard.
 
 Config fields:
 
@@ -104,7 +108,8 @@ release using their snapshotted values, even after expiry or budget cuts.
 
 The driver collects 1,500 on a 3,000 IQD ride with a 50% referral benefit. A
 10% commission is calculated from 3,000 (300 IQD); the driver wallet receives
-a distinct 1,500 compensation credit and a 300 commission debit, so cash plus
+a distinct 1,500 compensation credit with immutable ride financial detail
+and a 300 commission debit, so cash plus
 wallet movement is 2,700 IQD. Any existing driver commission benefit still
 applies to the gross commission. The ride, compensation ledger entry,
 commission ledger entry (if nonzero), driver wallet, reward use and budget
@@ -115,8 +120,9 @@ legacy cash debt is not cleared or incremented by referral settlement.
 
 ## Activation and limitations
 
-No deploy is part of this change. Before enabling, verify end to end using
-Firebase staging, including rules/IAM, Firestore conflicts and retrying triggers.
+Before enabling, verify rules/IAM and the live trigger wiring in staging.
+For local transaction verification use
+`firebase emulators:exec --project demo-hello-tuktuk-referral --only firestore "node functions/referral_emulator_check.cjs"`.
 The deployment set must include the updated `confirmCashCollected`,
 `applyPendingRideEarnings`, `cancelRide`, `acceptRide`, `rejectRide`, `assignNearestDriver`,
 `onRideDispatchSync`, `onRideUpdated`, both existing expiry jobs, and the new
@@ -125,3 +131,11 @@ settlement handlers must not run for active referral bookings. The referral
 booking transaction serializes its own attempts and updates the same cooldown
 as GPS-aware regular booking; it cannot retrofit that protection into an
 unchanged old client booking without GPS that races from another session.
+
+To roll back after an activation, first pause the programme in Referral &
+Rewards Management. Keep the referral-aware settlement and cancellation
+handlers deployed until all existing reserved rides have settled or been
+cancelled. Do not delete the balances, ledger rows, reward grants or budgets.
+The existing booking callable stays in place. The reward notification trigger
+can be rolled back separately; already earned rewards remain visible on the
+customer's referral dashboard.

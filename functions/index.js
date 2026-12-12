@@ -52,6 +52,7 @@ const {
 } = require("./wallet_ride_suspend");
 const { assertAdminCustomerPassword } = require("./admin_customer_password");
 const { createReferralProgramme, VERSION: REFERRAL_VERSION } = require("./referrals");
+const { createReferralRewardNotifier } = require("./referral_notifications");
 const {
   normalizePlatformPercent,
   resolveStoredPlatformPercent,
@@ -6563,6 +6564,9 @@ exports.registerReferral = referralsRuntime.registerReferral;
 exports.quoteReferralDiscount = referralsRuntime.quoteReferralDiscount;
 exports.adminGetReferralProgramme = referralsRuntime.adminGetReferralProgramme;
 exports.adminSaveReferralProgramme = referralsRuntime.adminSaveReferralProgramme;
+exports.onCustomerReferralRewardAvailable = createReferralRewardNotifier({
+  admin, functions, sendToToken,
+});
 exports.onCustomerReferralRideTerminal = functions.runWith({ failurePolicy: true }).firestore
   .document("rides/{rideId}")
   .onWrite(async (change, context) => {

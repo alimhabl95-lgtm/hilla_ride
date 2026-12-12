@@ -47,6 +47,14 @@ async function prepareReferralSettlement({
     driverId: ride.driverId, rideId, status: "posted", createdBy: "system",
     createdAt: values.serverTimestamp(), source: "customer_referral",
   };
+  const financial = {
+    originalFareIqd: booking.originalFareIqd,
+    customerPaymentIqd: booking.fareAmountIqd,
+    discountIqd: booking.discountIqd,
+    compensationIqd: amounts.compensationIqd,
+    commissionIqd: commission,
+    netDriverEarningsIqd: booking.originalFareIqd - commission,
+  };
   return {
     ridePatch: {
       referralSettlement: "redeemed",
@@ -59,7 +67,7 @@ async function prepareReferralSettlement({
       referralCommissionPromotionId: reward?.promotionId || null,
     },
     write() {
-      reservation.write();
+      reservation.write({ ...financial, driverId: ride.driverId });
       reward?.write?.();
       tx.create(creditRef, {
         ...common,
@@ -67,6 +75,7 @@ async function prepareReferralSettlement({
         balanceBeforeIqd: balance, balanceAfterIqd: amounts.afterCredit,
         referenceId: `REFERRAL-COMP-${rideId}`,
         description: "Customer referral discount compensation",
+        referralCompensation: financial,
       });
       if (commission > 0) {
         tx.create(debitRef, {

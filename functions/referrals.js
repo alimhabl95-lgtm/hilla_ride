@@ -1,4 +1,5 @@
 const { createHash, randomBytes } = require("node:crypto");
+const { summarizeRewards } = require("./referral_reporting");
 const {
   DEFAULT_CONFIG, ID, MAX_IQD, normalizeConfig, withinAreas, budgetPeriods,
   discountFor, budgetFits, millis, integer, qualifyingRide,
@@ -27,6 +28,11 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
   const budgetRef = (period) => coll("Budgets").doc(period);
   const bookingRef = (rideId) => coll("Bookings").doc(rideId);
   const activityRef = (id) => coll("Transactions").doc(id);
+  const recordArea = (tx, districtId, subDistrictId, counters) => {
+    if (!districtId || !subDistrictId) return;
+    const ref = coll("AreaStats").doc(scheme(`${districtId}/${subDistrictId}`));
+    tx.set(ref, { districtId, subDistrictId, ...counters }, { merge: true });
+  };
   const readConfig = (doc) => snapshotData(doc).config || DEFAULT_CONFIG;
   const authCallable = authAdminCallable || functions.https.onCall;
 
@@ -270,7 +276,11 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
           earnedAt: stamp(), expiresAt: time(now + terms.validDays * DAY_MS),
         });
       }
-      tx.create(activityRef(`earned_${customerId}`), { type: "earned", rideId, createdAt: stamp() });
+      recordArea(tx, ride.districtId, ride.subDistrictId, { successfulReferrals: fv.increment(1) });
+      tx.create(activityRef(`earned_${customerId}`), {
+        type: "earned", rideId, districtId: ride.districtId || "",
+        subDistrictId: ride.subDistrictId || "", createdAt: stamp(),
+      });
     });
   }
 
@@ -336,7 +346,7 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
     if (fareAmountIqd !== originalFareIqd - discountIqd) fail("failed-precondition", "referral_quote_changed");
     if (!budgetFits(config, budgets, discountIqd)) fail("resource-exhausted", "referral_budget_exhausted");
     const booking = {
-      customerId, rewardId, originalFareIqd, fareAmountIqd, discountIqd, fingerprint,
+      customerId, rewardId, originalFareIqd, fareAmountIqd, discountIqd, fingerprint, districtId, subDistrictId,
       state: "reserved", periods: budgets.map(({ period }) => period), createdAt: stamp(),
     };
     return {
@@ -347,7 +357,11 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
         for (const { period } of budgets) {
           tx.set(budgetRef(period), { reservedIqd: fv.increment(discountIqd) }, { merge: true });
         }
-        tx.create(activityRef(`reserved_${rideId}`), { type: "reserved", rideId, discountIqd, createdAt: stamp() });
+        tx.set(statsRef(), { currentReservedIqd: fv.increment(discountIqd) }, { merge: true });
+        tx.create(activityRef(`reserved_${rideId}`), {
+          type: "reserved", rideId, rewardId, districtId, subDistrictId,
+          originalFareIqd, customerPaymentIqd: fareAmountIqd, discountIqd, createdAt: stamp(),
+        });
       },
     };
   }
@@ -371,7 +385,10 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
     const spend = target === "redeemed";
     return {
       booking,
-      write() {
+      write(financial) {
+        if (spend && (!financial || financial.compensationIqd !== discountIqd)) {
+          fail("internal", "referral_accounting_inconsistent");
+        }
         tx.update(ref, { state: target, resolvedAt: stamp() });
         tx.update(reward, {
           reservedRides: fv.increment(-1),
@@ -383,7 +400,23 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
             ...(spend ? { spentIqd: fv.increment(discountIqd) } : {}),
           });
         }
-        tx.create(activityRef(`${target}_${rideId}`), { type: target, rideId, discountIqd, createdAt: stamp() });
+        tx.set(statsRef(), {
+          currentReservedIqd: fv.increment(-discountIqd),
+          ...(spend ? {
+            totalDiscountsIqd: fv.increment(discountIqd),
+            totalDriverCompensationIqd: fv.increment(financial.compensationIqd),
+          } : {}),
+        }, { merge: true });
+        if (spend) recordArea(tx, booking.districtId, booking.subDistrictId, {
+          redeemedRides: fv.increment(1), totalDiscountsIqd: fv.increment(discountIqd),
+          totalDriverCompensationIqd: fv.increment(financial.compensationIqd),
+        });
+        tx.create(activityRef(`${target}_${rideId}`), {
+          type: target, rideId, rewardId, discountIqd,
+          districtId: booking.districtId || "", subDistrictId: booking.subDistrictId || "",
+          originalFareIqd: booking.originalFareIqd, customerPaymentIqd: booking.fareAmountIqd,
+          ...financial, createdAt: stamp(),
+        });
       },
     };
   }
@@ -400,30 +433,60 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
     });
   }
 
-  async function programmeView() {
-    const [settings, totals, budgets, transactions] = await Promise.all([
-      configRef().get(), statsRef().get(), readBudget(clock(), (ref) => ref.get()),
-      coll("Transactions").orderBy("createdAt", "desc").limit(50).get(),
+  async function programmeView({ afterId, includeLiabilities = true } = {}) {
+    const now = clock();
+    const journal = coll("Transactions");
+    const after = afterId ? await journal.doc(afterId).get() : null;
+    if (after && !after.exists) fail("invalid-argument", "referral_invalid_report_cursor");
+    let history = journal.orderBy("createdAt", "desc");
+    if (after) history = history.startAfter(after);
+    const [settings, totals, budgets, transactions, areas, grants] = await Promise.all([
+      configRef().get(), statsRef().get(), readBudget(now, (ref) => ref.get()),
+      history.limit(51).get(), coll("AreaStats").get(),
+      includeLiabilities ? db().collectionGroup("rewards")
+        .select("terms", "remainingRides", "reservedRides", "expiresAt").get() : null,
     ]);
+    const config = readConfig(settings);
+    const counters = snapshotData(totals);
+    const list = transactions.docs.slice(0, 50);
     return {
-      config: readConfig(settings),
+      config,
       stats: {
-        invitedCount: 0, pendingCount: 0, successfulCount: 0, cappedCount: 0,
-        ...snapshotData(totals),
-        budgets: budgets.map(({ key, period, reservedIqd = 0, spentIqd = 0 }) => ({
-          key, period, reservedIqd, spentIqd,
-        })),
+        totals: {
+          invitedCount: 0, pendingCount: 0, successfulCount: 0, cappedCount: 0,
+          totalDiscountsIqd: 0, totalDriverCompensationIqd: 0, ...counters,
+          registeredCount: counters.invitedCount || 0,
+        },
+        liabilities: grants ? summarizeRewards(
+          grants.docs
+            .filter((doc) => doc.ref.parent.parent?.parent.id === "customerReferralMembers")
+            .map((doc) => doc.data()),
+          now, counters.currentReservedIqd || 0,
+        ) : null,
+        serviceAreas: areas.docs.map((doc) => doc.data()),
+        budgets: budgets.map(({ key, period, reservedIqd = 0, spentIqd = 0 }) => {
+          const limitIqd = config[key];
+          return {
+            key, period, reservedIqd, spentIqd, limitIqd,
+            availableIqd: limitIqd === null ? null : Math.max(0, limitIqd - reservedIqd - spentIqd),
+          };
+        }),
       },
-      transactions: transactions.docs.map((doc) => {
+      transactions: list.map((doc) => {
         const { createdAt, ...data } = doc.data();
         return { id: doc.id, ...data, createdAt: new Date(millis(createdAt)).toISOString() };
       }),
+      nextTransactionId: transactions.docs.length > list.length ? list.at(-1).id : null,
     };
   }
 
-  const adminGetReferralProgramme = functions.https.onCall(async (_, context) => {
+  const adminGetReferralProgramme = functions.https.onCall(async (data, context) => {
     await assertAdminPermission(context, "rewards");
-    return programmeView();
+    const afterId = data?.afterId;
+    if (afterId !== undefined && (typeof afterId !== "string" || !ID.test(afterId))) {
+      fail("invalid-argument", "referral_invalid_report_cursor");
+    }
+    return programmeView({ afterId, includeLiabilities: !afterId });
   });
 
   const adminSaveReferralProgramme = functions.https.onCall(async (data, context) => {
@@ -450,13 +513,15 @@ function createReferralProgramme({ admin, functions, assertAdminPermission, auth
       }
       return config;
     });
-    const view = await programmeView();
+    const view = await programmeView({ includeLiabilities: false });
     return {
       ...view, config,
       ...(data.previewOnly === true ? { preview: {
         sampleFareIqd: 3000,
         referrerDiscountIqd: discountFor(config.referrerReward, 3000),
         referredDiscountIqd: discountFor(config.referredReward, 3000),
+        projectedAwardCostIqd: discountFor(config.referrerReward, 3000) * config.referrerReward.discountedRides +
+          discountFor(config.referredReward, 3000) * config.referredReward.discountedRides,
         budgets: view.stats.budgets.map((bucket) => ({
           ...bucket, limitIqd: config[bucket.key],
           availableIqd: config[bucket.key] === null ? null :

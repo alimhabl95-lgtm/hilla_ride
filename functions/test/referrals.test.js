@@ -29,26 +29,37 @@ function fixture() {
   };
   class Ref {
     constructor(path) { this.path = path; this.id = path.split("/").at(-1); }
+    get parent() { return new Query(this.path.split("/").slice(0, -1).join("/")); }
     collection(name) { return new Query(`${this.path}/${name}`); }
     async get() { return snapshot(this, store.get(this.path)); }
     async set(data, opts) { await db.runTransaction((tx) => tx.set(this, data, opts)); }
   }
   class Query {
-    constructor(path, filters = [], max = Infinity, order = null) {
+    constructor(path, filters = [], max = Infinity, order = null, after = null, group = false) {
       this.path = path; this.filters = filters; this.max = max; this.order = order;
+      this.after = after; this.group = group;
+    }
+    get id() { return this.path.split("/").at(-1); }
+    get parent() {
+      return this.path.includes("/") ? new Ref(this.path.split("/").slice(0, -1).join("/")) : null;
     }
     doc(id = `auto${++generated}`) { return new Ref(`${this.path}/${id}`); }
     where(field, op, value) { return new Query(this.path, [...this.filters, { field, op, value }], this.max, this.order); }
-    limit(max) { return new Query(this.path, this.filters, max, this.order); }
-    orderBy(field, dir) { return new Query(this.path, this.filters, this.max, { field, dir }); }
+    limit(max) { return new Query(this.path, this.filters, max, this.order, this.after, this.group); }
+    orderBy(field, dir) { return new Query(this.path, this.filters, this.max, { field, dir }, this.after, this.group); }
+    startAfter(doc) { return new Query(this.path, this.filters, this.max, this.order, doc.id, this.group); }
+    select() { return this; }
     read(view) {
-      const docs = [...view].filter(([key, data]) => key.startsWith(`${this.path}/`) &&
-        !key.slice(this.path.length + 1).includes("/") && this.filters.every(({ field, op, value }) =>
+      const docs = [...view].filter(([key, data]) => (this.group
+        ? key.split("/").at(-2) === this.path
+        : key.startsWith(`${this.path}/`) && !key.slice(this.path.length + 1).includes("/")) &&
+        this.filters.every(({ field, op, value }) =>
           op === "in" ? value.includes(data[field]) : data[field] === value))
         .map(([key, data]) => snapshot(new Ref(key), data));
       if (this.order) docs.sort((a, b) => (a.get(this.order.field) - b.get(this.order.field)) *
         (this.order.dir === "desc" ? -1 : 1));
-      const sliced = docs.slice(0, this.max);
+      const offset = this.after ? docs.findIndex((doc) => doc.id === this.after) + 1 : 0;
+      const sliced = docs.slice(offset, offset + this.max);
       return { docs: sliced, empty: !sliced.length, size: sliced.length, forEach: (fn) => sliced.forEach(fn) };
     }
     async get() { return this.read(store); }
@@ -70,6 +81,7 @@ function fixture() {
   }
   const db = {
     collection: (name) => new Query(name),
+    collectionGroup: (name) => new Query(name, [], Infinity, null, null, true),
     async runTransaction(handler) {
       for (let attempt = 0; attempt < 30; attempt++) {
         const view = store;
@@ -368,6 +380,29 @@ test("cash settlement races with repeat/admin calls and still posts gross commis
     assert.equal(budget.spentIqd, 1500);
   }
   assert.equal(f.get("customerReferralMembers/customer/rewards/reward").remainingRides, 0);
+  const credit = f.get("walletLedger/idem_REFERRAL-COMP-ride");
+  assert.deepEqual(credit.referralCompensation, {
+    originalFareIqd: 3000, customerPaymentIqd: 1500, discountIqd: 1500,
+    compensationIqd: 1500, commissionIqd: 300, netDriverEarningsIqd: 2700,
+  });
+  const report = await f.programme.adminGetReferralProgramme({}, context("manager"));
+  assert.equal(report.stats.liabilities.redeemedRewards, 1);
+  assert.equal(report.stats.liabilities.reservedIqd, 0);
+  assert.equal(report.stats.totals.totalDriverCompensationIqd, 1500);
+  assert.equal(report.transactions.find((t) => t.type === "redeemed").netDriverEarningsIqd, 2700);
+});
+
+test("settlement history pages without losing or repeating transaction rows", async () => {
+  const f = fixture();
+  for (let i = 1; i <= 55; i++) {
+    f.put(`customerReferralTransactions/row_${i}`, { createdAt: start + i, type: "test" });
+  }
+  const page = await f.programme.adminGetReferralProgramme({}, context("manager"));
+  assert.equal(page.transactions.length, 50);
+  assert.equal(page.nextTransactionId, "row_6");
+  const rest = await f.programme.adminGetReferralProgramme({ afterId: page.nextTransactionId }, context("manager"));
+  assert.deepEqual(rest.transactions.map(({ id }) => id), ["row_5", "row_4", "row_3", "row_2", "row_1"]);
+  assert.equal(rest.nextTransactionId, null);
 });
 
 test("referral ride acceptance requires server-audited driver approval", async () => {
