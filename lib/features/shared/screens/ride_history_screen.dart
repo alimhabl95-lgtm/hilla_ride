@@ -16,12 +16,14 @@ class RideHistoryScreen extends StatefulWidget {
     this.driverId,
     required this.title,
     this.statusFilter,
+    this.driverOverview,
   }) : assert(customerId != null || driverId != null);
 
   final String? customerId;
   final String? driverId;
   final String title;
   final RideStatus? statusFilter;
+  final Widget Function(List<Ride> rides)? driverOverview;
 
   @override
   State<RideHistoryScreen> createState() => _RideHistoryScreenState();
@@ -29,8 +31,21 @@ class RideHistoryScreen extends StatefulWidget {
 
 class _RideHistoryScreenState extends State<RideHistoryScreen> {
   String? _monthFilterKey;
+  Stream<List<Ride>>? _driverHistory;
 
-  DateTime? _rideWhen(Ride ride) => ride.completedAt ?? ride.createdAt;
+  @override
+  void didUpdateWidget(covariant RideHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.driverId != oldWidget.driverId ||
+        widget.statusFilter != oldWidget.statusFilter) {
+      _driverHistory = null;
+      _monthFilterKey = null;
+    }
+  }
+
+  DateTime? _rideWhen(Ride ride) => widget.driverOverview != null
+      ? driverHistoryRideDate(ride)
+      : ride.completedAt ?? ride.createdAt;
 
   String _monthKey(DateTime date) =>
       '${date.year}-${date.month.toString().padLeft(2, '0')}';
@@ -50,8 +65,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
       final when = _rideWhen(ride);
       if (when != null) keys.add(_monthKey(when));
     }
-    final sorted = keys.toList()
-      ..sort((a, b) => b.compareTo(a));
+    final sorted = keys.toList()..sort((a, b) => b.compareTo(a));
     return sorted;
   }
 
@@ -91,7 +105,7 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
             widget.customerId!,
             statusFilter: widget.statusFilter,
           )
-        : rideService.watchRideHistoryForDriver(
+        : _driverHistory ??= rideService.watchRideHistoryForDriver(
             widget.driverId!,
             statusFilter: widget.statusFilter,
           );
@@ -101,7 +115,19 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
       body: StreamBuilder<List<Ride>>(
         stream: stream,
         builder: (context, snapshot) {
+          if (widget.driverOverview != null && !snapshot.hasData) {
+            if (snapshot.hasError) {
+              return AppEmptyState(
+                title: l10n.localeName.startsWith('ar')
+                    ? 'تعذر تحميل سجل الرحلات'
+                    : 'Could not load trip history',
+                icon: Icons.error_outline,
+              );
+            }
+            return const Center(child: CircularProgressIndicator());
+          }
           final allRides = snapshot.data ?? const [];
+          final overview = widget.driverOverview?.call(allRides);
           final monthKeys = _monthKeysFromRides(allRides);
           final rides = _filterByMonth(allRides);
           final completedCount = widget.statusFilter == RideStatus.completed
@@ -109,10 +135,16 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
               : rides.where((r) => r.status == RideStatus.completed).length;
 
           if (allRides.isEmpty) {
-            return AppEmptyState(
+            final empty = AppEmptyState(
               title: l10n.noRideHistory,
               icon: Icons.history,
             );
+            return overview == null
+                ? empty
+                : ListView(
+                    padding: const EdgeInsets.all(16),
+                    children: [overview, const SizedBox(height: 16), empty],
+                  );
           }
 
           final grouped = _groupByMonth(rides);
@@ -122,8 +154,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (overview != null) ...[overview, const SizedBox(height: 16)],
               DropdownButtonFormField<String?>(
-                value: _monthFilterKey,
+                initialValue: _monthFilterKey,
                 decoration: InputDecoration(
                   labelText: l10n.filterByMonth,
                   prefixIcon: const Icon(Icons.calendar_month_outlined),
@@ -180,9 +213,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                     final when = _rideWhen(ride);
                     final dateLabel = when == null
                         ? '—'
-                        : DateFormat.yMMMd(l10n.localeName)
-                            .add_jm()
-                            .format(when);
+                        : DateFormat.yMMMd(
+                            l10n.localeName,
+                          ).add_jm().format(when);
 
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
@@ -217,11 +250,15 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
                                   const SizedBox(height: 4),
                                   Text(
                                     '${l10n.tripDateTime}: $dateLabel',
-                                    style: Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                   Text(
                                     '${l10n.statusLabel}: ${ride.status.name} • ${fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}',
-                                    style: Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                   if (widget.driverId != null &&
                                       ride.status == RideStatus.completed)
@@ -247,3 +284,9 @@ class _RideHistoryScreenState extends State<RideHistoryScreen> {
     );
   }
 }
+
+DateTime? driverHistoryRideDate(Ride ride) =>
+    (ride.status == RideStatus.cancelled
+            ? ride.cancelledAt ?? ride.createdAt
+            : ride.completedAt ?? ride.createdAt)
+        ?.toLocal();

@@ -1,48 +1,44 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:hilla_ride/core/utils/native_mobile_platform.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
-import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
+import 'package:hilla_ride/features/driver/screens/driver_rewards_screen.dart';
+import 'package:hilla_ride/features/driver/screens/driver_trip_history_screen.dart';
 import 'package:hilla_ride/features/shared/screens/announcements_screen.dart';
 import 'package:hilla_ride/features/shared/screens/help_support_screen.dart';
 import 'package:hilla_ride/core/config/legal_config.dart';
 import 'package:hilla_ride/features/shared/screens/legal_content_screen.dart';
-import 'package:hilla_ride/features/shared/screens/ride_history_screen.dart';
 import 'package:hilla_ride/features/shared/screens/user_profile_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-/// Android driver dashboard — RTL-friendly side menu (customer menu styling).
+/// Driver dashboard menu on mobile and web.
 class DriverAndroidSideMenu extends StatelessWidget {
-  const DriverAndroidSideMenu({
-    super.key,
-    required this.driver,
-  });
+  const DriverAndroidSideMenu({super.key, required this.driver});
 
   final DriverProfile driver;
-
-  static bool get isSupported => isNativeMobileApp;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
     final uid = driver.uid;
+    final navigator = Navigator.of(context);
 
-    Future<void> closeAnd(VoidCallback action) async {
-      Navigator.of(context).pop();
+    void closeAnd(VoidCallback action) {
+      navigator.pop();
       action();
     }
 
     Future<void> logout() async {
       await context.read<AppState>().authService.signOut();
-      if (context.mounted) {
-        context.read<AppModeProvider>().clearMode();
+      if (navigator.mounted) {
+        navigator.context.read<AppModeProvider>().clearMode();
       }
     }
 
@@ -53,12 +49,12 @@ class DriverAndroidSideMenu extends StatelessWidget {
       Color? color,
     }) {
       return ListTile(
-        leading: Icon(icon, color: color ?? AppBrandAssets.brandTealDark),
+        leading: Icon(icon, color: color ?? CustomerPalette.orangeDark),
         title: Text(
           label,
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: color ?? AppBrandAssets.brandNavy,
+            color: color ?? CustomerPalette.navy,
           ),
         ),
         onTap: () => closeAnd(onTap),
@@ -80,21 +76,18 @@ class DriverAndroidSideMenu extends StatelessWidget {
                 child: Text(
                   l10n.language,
                   style: Theme.of(sheetContext).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: AppBrandAssets.brandNavy,
-                      ),
+                    fontWeight: FontWeight.w800,
+                    color: CustomerPalette.navy,
+                  ),
                 ),
               ),
-              for (final option in const [
-                ('ar', 'العربية'),
-                ('en', 'English'),
-              ])
+              for (final option in const [('ar', 'العربية'), ('en', 'English')])
                 ListTile(
                   leading: Icon(
                     option.$1 == current
                         ? Icons.radio_button_checked
                         : Icons.radio_button_off,
-                    color: AppBrandAssets.brandTealDark,
+                    color: CustomerPalette.orangeDark,
                   ),
                   title: Text(
                     option.$2,
@@ -115,7 +108,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
     }
 
     return Drawer(
-      backgroundColor: Colors.white,
+      backgroundColor: CustomerPalette.background,
       child: Directionality(
         textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
         child: SafeArea(
@@ -143,18 +136,17 @@ class DriverAndroidSideMenu extends StatelessWidget {
                                 : driver.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleMedium
+                            style: Theme.of(context).textTheme.titleMedium
                                 ?.copyWith(
                                   fontWeight: FontWeight.w800,
-                                  color: AppBrandAssets.brandNavy,
+                                  color: CustomerPalette.navy,
                                 ),
                           ),
                           Text(
                             isAr ? 'لوحة السائق' : 'Driver dashboard',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  color: AppBrandAssets.brandMuted,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: CustomerPalette.textSecondary,
                                 ),
                           ),
                         ],
@@ -162,7 +154,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
                     ),
                     IconButton(
                       icon: const Icon(Icons.close),
-                      color: AppBrandAssets.brandMuted,
+                      color: CustomerPalette.textSecondary,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ],
@@ -177,7 +169,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
                       icon: Icons.person_outline,
                       label: l10n.myProfileTitle,
                       onTap: () {
-                        Navigator.of(context).push(
+                        navigator.push(
                           MaterialPageRoute(
                             builder: (_) =>
                                 const UserProfileScreen(role: UserRole.driver),
@@ -188,22 +180,14 @@ class DriverAndroidSideMenu extends StatelessWidget {
                     item(
                       icon: Icons.receipt_long_outlined,
                       label: l10n.myTripsTitle,
-                      onTap: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => RideHistoryScreen(
-                              driverId: uid,
-                              title: l10n.myTripsTitle,
-                            ),
-                          ),
-                        );
-                      },
+                      onTap: () =>
+                          DriverTripHistoryScreen.open(navigator.context, uid),
                     ),
                     item(
                       icon: Icons.notifications_none,
                       label: l10n.announcementsTitle,
                       onTap: () {
-                        Navigator.of(context).push(
+                        navigator.push(
                           MaterialPageRoute(
                             builder: (_) =>
                                 const AnnouncementsScreen(audience: 'drivers'),
@@ -212,12 +196,12 @@ class DriverAndroidSideMenu extends StatelessWidget {
                       },
                     ),
                     item(
-                      icon: Icons.account_balance_wallet_outlined,
-                      label: isAr ? 'المحفظة' : 'Wallet',
+                      icon: Icons.emoji_events_outlined,
+                      label: isAr ? 'المكافآت' : 'Rewards',
                       onTap: () {
-                        Navigator.of(context).push(
+                        navigator.push(
                           MaterialPageRoute(
-                            builder: (_) => DriverWalletScreen(driver: driver),
+                            builder: (_) => DriverRewardsScreen(driver: driver),
                           ),
                         );
                       },
@@ -226,7 +210,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
                       icon: Icons.headset_mic_outlined,
                       label: l10n.supportTitle,
                       onTap: () {
-                        Navigator.of(context).push(
+                        navigator.push(
                           MaterialPageRoute(
                             builder: (_) => const HelpSupportScreen(),
                           ),
@@ -236,19 +220,19 @@ class DriverAndroidSideMenu extends StatelessWidget {
                     ListTile(
                       leading: const Icon(
                         Icons.language,
-                        color: AppBrandAssets.brandTealDark,
+                        color: CustomerPalette.orangeDark,
                       ),
                       title: Text(
                         l10n.language,
                         style: const TextStyle(
                           fontWeight: FontWeight.w600,
-                          color: AppBrandAssets.brandNavy,
+                          color: CustomerPalette.navy,
                         ),
                       ),
                       trailing: Text(
                         isAr ? 'العربية' : 'English',
                         style: const TextStyle(
-                          color: AppBrandAssets.brandMuted,
+                          color: CustomerPalette.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -259,7 +243,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
                       icon: Icons.settings_outlined,
                       label: l10n.settingsTitle,
                       onTap: () {
-                        Navigator.of(context).push(
+                        navigator.push(
                           MaterialPageRoute(
                             builder: (_) =>
                                 const UserProfileScreen(role: UserRole.driver),
@@ -275,9 +259,9 @@ class DriverAndroidSideMenu extends StatelessWidget {
                             .read<AppState>()
                             .appConfigService
                             .getConfig();
-                        if (!context.mounted) return;
+                        if (!navigator.mounted) return;
                         await LegalContentScreen.open(
-                          context: context,
+                          context: navigator.context,
                           kind: LegalContentKind.privacy,
                           config: config,
                           languageCode: isAr ? 'ar' : 'en',
@@ -293,9 +277,9 @@ class DriverAndroidSideMenu extends StatelessWidget {
                               .read<AppState>()
                               .appConfigService
                               .getConfig();
-                          if (!context.mounted) return;
+                          if (!navigator.mounted) return;
                           await LegalContentScreen.open(
-                            context: context,
+                            context: navigator.context,
                             kind: LegalContentKind.terms,
                             config: config,
                             languageCode: isAr ? 'ar' : 'en',

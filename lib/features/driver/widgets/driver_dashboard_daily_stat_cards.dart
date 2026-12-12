@@ -1,65 +1,58 @@
 import 'package:flutter/material.dart';
-import 'package:hilla_ride/core/utils/native_mobile_platform.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
-import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/driver_monthly_ride_stats_service.dart';
-import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-/// Android driver dashboard — completed/cancelled counts for today (local day).
+/// Completed/cancelled counts for today (local day).
 class DriverDashboardDailyStatCards extends StatelessWidget {
-  const DriverDashboardDailyStatCards({
-    super.key,
-    required this.driver,
-  });
+  const DriverDashboardDailyStatCards({super.key, required this.driverId});
 
-  final DriverProfile driver;
-
-  static bool get isSupported => isNativeMobileApp;
+  final String driverId;
 
   @override
   Widget build(BuildContext context) {
-    if (!isSupported) return const SizedBox.shrink();
-
-    final l10n = AppLocalizations.of(context)!;
-    final isAr = l10n.localeName.startsWith('ar');
-    final statsService =
-        context.read<AppState>().driverMonthlyRideStatsService;
+    final statsService = context.read<AppState>().driverMonthlyRideStatsService;
 
     return StreamBuilder<DriverCalendarDayStats>(
-      stream: statsService.watchTodayStats(driver.uid),
-      builder: (context, snapshot) {
-        final stats = snapshot.data ?? DriverCalendarDayStats.zero;
-        return Row(
-          children: [
-            Expanded(
-              child: _DashboardDayStatCard(
-                value: '${stats.completed}',
-                label: isAr
-                    ? 'رحلات اليوم المكتملة'
-                    : 'Completed rides today',
-                tint: const Color(0xFFE8F8F6),
-                iconBackground: AppBrandAssets.brandSuccess,
-                icon: Icons.check,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: _DashboardDayStatCard(
-                value: '${stats.cancelled}',
-                label: isAr
-                    ? 'رحلات اليوم الملغاة'
-                    : 'Cancelled rides today',
-                tint: const Color(0xFFFDECEC),
-                iconBackground: AppBrandAssets.brandDanger,
-                icon: Icons.close,
-              ),
-            ),
-          ],
-        );
-      },
+      stream: statsService.watchTodayStats(driverId),
+      builder: (context, snapshot) => DriverDailyCounts(stats: snapshot.data),
+    );
+  }
+}
+
+class DriverDailyCounts extends StatelessWidget {
+  const DriverDailyCounts({super.key, required this.stats});
+
+  final DriverCalendarDayStats? stats;
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = AppLocalizations.of(context)!.localeName.startsWith('ar');
+    return Row(
+      children: [
+        Expanded(
+          child: _DashboardDayStatCard(
+            value: stats == null ? '—' : '${stats!.completed}',
+            label: isAr ? 'رحلات اليوم المكتملة' : 'Completed rides today',
+            tint: const Color(0xFFF0FDF4),
+            iconBackground: const Color(0xFF166534),
+            icon: Icons.check,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(
+          child: _DashboardDayStatCard(
+            value: stats == null ? '—' : '${stats!.cancelled}',
+            label: isAr ? 'رحلات اليوم الملغاة' : 'Cancelled rides today',
+            tint: const Color(0xFFFDECEC),
+            iconBackground: AppBrandAssets.brandDanger,
+            icon: Icons.close,
+          ),
+        ),
+      ],
     );
   }
 }
@@ -86,7 +79,6 @@ class _DashboardDayStatCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tint,
         borderRadius: BorderRadius.circular(AppRadii.lg),
-        boxShadow: AppShadows.card,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,24 +92,24 @@ class _DashboardDayStatCard extends StatelessWidget {
             ),
             child: Icon(icon, color: Colors.white, size: 20),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
           Text(
             value,
             style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                  color: AppBrandAssets.brandNavy,
-                  height: 1,
-                ),
+              fontWeight: FontWeight.w800,
+              color: CustomerPalette.navy,
+              height: 1,
+            ),
           ),
           const SizedBox(height: 6),
           Text(
             label,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppBrandAssets.brandNavy.withValues(alpha: 0.75),
-                  fontWeight: FontWeight.w700,
-                  height: 1.25,
-                  fontSize: 12,
-                ),
+              color: CustomerPalette.textSecondary,
+              fontWeight: FontWeight.w700,
+              height: 1.25,
+              fontSize: 12,
+            ),
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),
