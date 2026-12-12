@@ -279,7 +279,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
             'referral_budget_exhausted',
             'referral_quote_changed',
             'referral_cannot_stack',
-            'fare_mismatch',
+            'invalid_fare',
           }.contains(error.message);
       if (referralChanged) setState(() => _referralNeedsRefresh = true);
       final message = referralChanged

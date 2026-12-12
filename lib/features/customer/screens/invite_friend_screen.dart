@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -57,11 +56,13 @@ class _InviteFriendScreenState extends State<InviteFriendScreen> {
     try {
       await _share.invokeMethod<void>('shareText', message);
     } on PlatformException {
-      if (mounted)
+      if (mounted) {
         await _copy(message, _text('تم نسخ الدعوة', 'Invitation copied'));
+      }
     } on MissingPluginException {
-      if (mounted)
+      if (mounted) {
         await _copy(message, _text('تم نسخ الدعوة', 'Invitation copied'));
+      }
     }
   }
 
@@ -216,13 +217,13 @@ class _InviteFriendScreenState extends State<InviteFriendScreen> {
     dense: true,
     title: Text(label),
     trailing: Text(
-      NumberFormat.decimalPattern(_ar ? 'ar' : 'en').format(value),
+      MaterialLocalizations.of(context).formatDecimal(value),
     ),
   );
 
   Widget _rewardTile(ReferralReward reward) {
-    final locale = _ar ? 'ar' : 'en';
-    final value = NumberFormat.decimalPattern(locale).format(reward.value);
+    final material = MaterialLocalizations.of(context);
+    final value = material.formatDecimal(reward.value);
     final type = reward.isFixed ? '$value ${_text('د.ع', 'IQD')}' : '$value%';
     final status = switch (reward.status) {
       ReferralRewardStatus.available => _text('متاحة', 'Available'),
@@ -234,7 +235,7 @@ class _InviteFriendScreenState extends State<InviteFriendScreen> {
     final expiry = reward.expiresAt;
     final date = expiry == null
         ? null
-        : DateFormat.yMMMd(locale).format(expiry.toLocal());
+        : material.formatMediumDate(expiry.toLocal());
     final used = reward.discountedRides - reward.remainingRides;
     final usable = reward.remainingRides - reward.reservedRides;
     return ListTile(

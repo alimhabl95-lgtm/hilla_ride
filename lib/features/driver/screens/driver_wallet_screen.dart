@@ -10,7 +10,6 @@ import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/shared/widgets/wallet_receipt_sheet.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -295,7 +294,7 @@ class _WalletLedgerTile extends StatelessWidget {
                 ),
                 if (compensation != null)
                   Text(
-                    _compensationDetails(compensation).join('\n'),
+                    _compensationDetails(context, compensation).join('\n'),
                     style: Theme.of(context).textTheme.bodySmall,
                   )
                 else if (entry.displayDescription.isNotEmpty ||
@@ -344,9 +343,13 @@ class _WalletLedgerTile extends StatelessWidget {
     );
   }
 
-  List<String> _compensationDetails(ReferralCompensationDetails data) {
+  List<String> _compensationDetails(
+    BuildContext context,
+    ReferralCompensationDetails data,
+  ) {
     String money(int amount) => _fare.formatIqd(amount, locale: locale);
     final date = entry.createdAt?.toLocal();
+    final material = MaterialLocalizations.of(context);
     final status = switch (entry.status) {
       WalletLedgerStatus.posted => isAr ? 'مكتمل' : 'Posted',
       WalletLedgerStatus.pending => isAr ? 'معلق' : 'Pending',
@@ -365,7 +368,8 @@ class _WalletLedgerTile extends StatelessWidget {
         '${isAr ? 'عمولة الشركة' : 'Platform commission'}: ${money(amount)}',
       if (data.netDriverEarningsIqd case final amount?)
         '${isAr ? 'صافي أرباح السائق' : 'Net driver earnings'}: ${money(amount)}',
-      if (date != null) DateFormat.yMMMd(locale).add_jm().format(date),
+      if (date != null)
+        '${material.formatMediumDate(date)} · ${material.formatTimeOfDay(TimeOfDay.fromDateTime(date))}',
       '${isAr ? 'الحالة' : 'Status'}: $status',
     ];
   }
