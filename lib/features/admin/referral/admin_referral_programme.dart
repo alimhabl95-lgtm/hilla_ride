@@ -180,6 +180,25 @@ class ReferralSettlement {
 
   bool get hasExportableRows =>
       sections.any((section) => section.rows?.isNotEmpty ?? false);
+
+  ReferralSettlement appendTransactions(ReferralSettlement page) {
+    final incoming = page.sections
+        .where((section) => section.id == 'transactions')
+        .firstOrNull
+        ?.rows;
+    if (incoming == null || incoming.isEmpty) return this;
+    return ReferralSettlement([
+      for (final section in sections)
+        if (section.id == 'transactions')
+          ReferralReportSection(section.id, [
+            ...{
+              for (final row in [...?section.rows, ...incoming]) row['id']: row,
+            }.values,
+          ])
+        else
+          section,
+    ]);
+  }
 }
 
 class ReferralProgrammeResponse {
@@ -187,6 +206,7 @@ class ReferralProgrammeResponse {
     required this.config,
     required this.settlement,
     this.preview,
+    this.nextTransactionId,
   });
 
   factory ReferralProgrammeResponse.fromWire(Object? data) {
@@ -202,12 +222,14 @@ class ReferralProgrammeResponse {
         map['stats'],
         map['transactions'],
       ),
+      nextTransactionId: map['nextTransactionId'] as String?,
     );
   }
 
   final ReferralProgrammeConfig config;
   final ReferralProgrammePreview? preview;
   final ReferralSettlement settlement;
+  final String? nextTransactionId;
 }
 
 class ReferralProgrammePreview {
@@ -231,6 +253,13 @@ class AdminReferralProgrammeApi {
     final result = await _functions
         .httpsCallable('adminGetReferralProgramme')
         .call<Object?>(<String, Object>{});
+    return ReferralProgrammeResponse.fromWire(result.data);
+  }
+
+  Future<ReferralProgrammeResponse> getTransactionPage(String afterId) async {
+    final result = await _functions
+        .httpsCallable('adminGetReferralProgramme')
+        .call<Object?>({'afterId': afterId});
     return ReferralProgrammeResponse.fromWire(result.data);
   }
 

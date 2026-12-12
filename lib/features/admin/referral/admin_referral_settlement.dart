@@ -80,11 +80,13 @@ class AdminReferralSettlementView extends StatelessWidget {
     required this.settlement,
     required this.isAr,
     required this.onRefresh,
+    this.onLoadMore,
   });
 
   final ReferralSettlement? settlement;
   final bool isAr;
   final VoidCallback? onRefresh;
+  final VoidCallback? onLoadMore;
 
   String _t(String en, String ar) => isAr ? ar : en;
 
@@ -185,6 +187,12 @@ class AdminReferralSettlementView extends StatelessWidget {
               'transactions' => _t('Transactions', 'المعاملات'),
               _ => _t('Report details', 'تفاصيل التقرير'),
             },
+          ),
+        if (onLoadMore != null)
+          OutlinedButton.icon(
+            onPressed: onLoadMore,
+            icon: const Icon(Icons.expand_more),
+            label: Text(_t('Load more transactions', 'تحميل المزيد من المعاملات')),
           ),
       ],
     );

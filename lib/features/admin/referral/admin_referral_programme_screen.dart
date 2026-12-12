@@ -5,7 +5,7 @@ import 'admin_referral_programme.dart';
 import 'admin_referral_programme_editor.dart';
 import 'admin_referral_settlement.dart';
 
-enum _Action { load, refresh, preview, save }
+enum _Action { load, refresh, loadMore, preview, save }
 
 class AdminReferralProgrammeScreen extends StatefulWidget {
   const AdminReferralProgrammeScreen({
@@ -24,6 +24,7 @@ class _AdminReferralProgrammeScreenState
     extends State<AdminReferralProgrammeScreen> {
   ReferralProgrammeConfig? _saved;
   ReferralSettlement? _settlement;
+  String? _nextTransactionId;
   ReferralProgrammePreview? _preview;
   final _previewKey = GlobalKey();
   _Action? _busy;
@@ -64,10 +65,12 @@ class _AdminReferralProgrammeScreenState
       _error = error;
       if (action == _Action.refresh || action == _Action.save) {
         _settlement = null;
+        _nextTransactionId = null;
       }
       if (code == 'permission-denied' || code == 'unauthenticated') {
         _saved = null;
         _settlement = null;
+        _nextTransactionId = null;
         _preview = null;
         _dirty = false;
       }
@@ -88,10 +91,27 @@ class _AdminReferralProgrammeScreenState
         }
         _saved = response.config;
         _settlement = response.settlement;
+        _nextTransactionId = response.nextTransactionId;
         _busy = null;
       });
     } catch (error) {
       if (mounted) _failure(action, error);
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final cursor = _nextTransactionId;
+    if (cursor == null || !_begin(_Action.loadMore)) return;
+    try {
+      final page = await widget.api.getTransactionPage(cursor);
+      if (!mounted) return;
+      setState(() {
+        _settlement = _settlement?.appendTransactions(page.settlement);
+        _nextTransactionId = page.nextTransactionId;
+        _busy = null;
+      });
+    } catch (error) {
+      if (mounted) _failure(_Action.loadMore, error);
     }
   }
 
@@ -117,6 +137,7 @@ class _AdminReferralProgrammeScreenState
         } else {
           _saved = response.config;
           _settlement = response.settlement;
+          _nextTransactionId = response.nextTransactionId;
           _editorRevision++;
           _savedNotice = true;
           _dirty = false;
@@ -160,6 +181,10 @@ class _AdminReferralProgrammeScreenState
       _Action.refresh => _t(
         'Could not refresh the settlement report.',
         'تعذّر تحديث تقرير التسوية.',
+      ),
+      _Action.loadMore => _t(
+        'Could not load more transactions.',
+        'تعذّر تحميل المزيد من المعاملات.',
       ),
       _Action.preview => _t(
         'Could not preview the draft.',
@@ -342,6 +367,9 @@ class _AdminReferralProgrammeScreenState
                     isAr: _isAr,
                     onRefresh: _busy == null
                         ? () => _read(refresh: true)
+                        : null,
+                    onLoadMore: _busy == null && _nextTransactionId != null
+                        ? _loadMore
                         : null,
                   ),
                 ),
