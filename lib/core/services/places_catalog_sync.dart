@@ -4,16 +4,12 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/services/ios_places_snapshot.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/places_local_store.dart';
-import 'package:hilla_ride/core/services/places_sync_plan.dart';
 
-/// Published places stay in local storage and update when the admin catalog
-/// changes. The first copy is a full read. Later changes read only places
-/// edited since the previous sync, plus removals recorded on the catalog.
-///
-/// A failed sync leaves the previous cached copy in place. Search keeps
-/// using that copy, or the file shipped with the app.
+/// iOS verifies and replaces complete snapshots; other platforms keep the
+/// existing incremental sync. In both cases search uses the local catalog.
 class PlacesCatalogSync {
   PlacesCatalogSync._();
 
@@ -22,14 +18,22 @@ class PlacesCatalogSync {
   static int pinMatchMeters = 300;
 
   static StreamSubscription<User?>? _authSub;
-  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _catalogSub;
+  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _catalogSub;
+  static StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>?
+  _iosCatalogSub;
   static Future<void>? _inFlight;
   static DateTime? _checkedAt;
+  static String? _iosUid;
 
-  /// One listener for the signed-in user. A publish, edit, delete, or
-  /// unpublish updates the catalog document and this pulls only that change.
+  /// One version listener for the signed-in user.
   static void start() {
     _authSub ??= FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (usesOfflineSearch) {
+        _setIosUser(user?.uid);
+        unawaited(_iosRefresh.request());
+        return;
+      }
       _listen(user != null);
     });
   }
@@ -38,6 +42,10 @@ class PlacesCatalogSync {
   /// A publish made while the phone was locked is pulled without a restart.
   static Future<void> resume() async {
     start();
+    if (usesOfflineSearch) {
+      _setIosUser(FirebaseAuth.instance.currentUser?.uid);
+      return _iosRefresh.request(restart: true);
+    }
     _listen(FirebaseAuth.instance.currentUser != null);
     await refresh(force: true);
   }
@@ -55,9 +63,79 @@ class PlacesCatalogSync {
         );
   }
 
+  static bool get usesOfflineSearch =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+  static DocumentReference<Map<String, dynamic>> get _manifestDoc =>
+      FirebaseFirestore.instance.doc('config/placesCatalog');
+
+  static void _setIosUser(String? uid) {
+    if (_iosUid != uid) {
+      _iosUid = uid;
+      _iosRefresh.setEnabled(false);
+      unawaited(_iosCatalogSub?.cancel());
+      _iosCatalogSub = null;
+      _iosRefresh.setEnabled(uid != null);
+    }
+    _ensureIosListener();
+  }
+
+  static void _ensureIosListener() {
+    final uid = _iosUid;
+    if (uid == null || _iosCatalogSub != null) return;
+    late final StreamSubscription<DocumentSnapshot<Map<String, dynamic>>> sub;
+    var awaitingServer = false;
+    void disconnected() {
+      if (!identical(_iosCatalogSub, sub)) return;
+      _iosCatalogSub = null;
+      // Share the bounded retry loop with server and disk failures.
+      unawaited(_iosRefresh.request());
+    }
+
+    sub = _manifestDoc
+        .snapshots(includeMetadataChanges: true)
+        .listen(
+          (snap) {
+            if (!identical(_iosCatalogSub, sub)) return;
+            if (snap.metadata.isFromCache) {
+              awaitingServer = true;
+              return;
+            }
+            if (snap.metadata.hasPendingWrites) return;
+            final reconnected = awaitingServer;
+            awaitingServer = false;
+            try {
+              unawaited(_iosRefresh.observe(_iosManifest(snap.data())));
+              if (reconnected) unawaited(_iosRefresh.request(restart: true));
+            } on FormatException catch (error) {
+              _lastError = '$error';
+            }
+          },
+          onError: (Object error) {
+            _lastError = _describeIosError(error);
+            disconnected();
+          },
+          onDone: disconnected,
+          cancelOnError: true,
+        );
+    _iosCatalogSub = sub;
+  }
+
   static Future<List<LocalPlace>?> readCache() async {
+    if (usesOfflineSearch) {
+      final revision = _iosCacheRevision;
+      try {
+        final stored = await PlacesLocalStore.readIosSnapshot();
+        if (revision == _iosCacheRevision && stored.rows != null) {
+          _rememberIosRows(stored);
+        }
+      } catch (error) {
+        _lastError = _describeIosError(error);
+      }
+      return _lastGoodIosRows?.map(LocalPlace.fromJson).toList();
+    }
     try {
-      final rows = _memoryRows ?? await PlacesLocalStore.readRows();
+      final rows = await PlacesLocalStore.readRows();
       if (rows == null || rows.isEmpty) return null;
       return rows
           .map((item) => LocalPlace.fromJson(Map<String, dynamic>.from(item)))
@@ -72,6 +150,10 @@ class PlacesCatalogSync {
     DocumentSnapshot<Map<String, dynamic>>? catalog,
     bool force = false,
   }) {
+    if (usesOfflineSearch) {
+      _setIosUser(FirebaseAuth.instance.currentUser?.uid);
+      return _iosRefresh.request(restart: force);
+    }
     final now = DateTime.now();
     if (!force &&
         catalog == null &&
@@ -79,7 +161,9 @@ class PlacesCatalogSync {
         now.difference(_checkedAt!) < const Duration(seconds: 20)) {
       return _inFlight ?? Future<void>.value();
     }
-    final run = (_inFlight ?? Future<void>.value()).then((_) => _refresh(catalog));
+    final run = (_inFlight ?? Future<void>.value()).then(
+      (_) => _refresh(catalog),
+    );
     late final Future<void> tracked;
     tracked = run.whenComplete(() {
       _checkedAt = DateTime.now();
@@ -94,7 +178,8 @@ class PlacesCatalogSync {
   ) async {
     if (FirebaseAuth.instance.currentUser == null) return;
     try {
-      final remote = catalog ??
+      final remote =
+          catalog ??
           await FirebaseFirestore.instance.doc('config/placesCatalog').get();
       final data = remote.data();
       if (data == null) return;
@@ -105,17 +190,6 @@ class PlacesCatalogSync {
       final version = (data['version'] as num?)?.toInt() ?? 0;
       if (version <= 0) return;
       final expected = (data['publishedCount'] as num?)?.toInt();
-      if (_ios) {
-        _remoteVersion = version;
-        _expectedCount = expected;
-        await _refreshIos(
-          version: version,
-          expected: expected,
-          local: await _safe(PlacesLocalStore.version, null),
-          data: data,
-        );
-        return;
-      }
       final local = await PlacesLocalStore.version();
       if (local == version) {
         await _repairCount(version, expected);
@@ -127,8 +201,11 @@ class PlacesCatalogSync {
       final changedIds = [
         for (final id in (data['changedIds'] as List?) ?? const []) '$id',
       ];
-      final syncedAt = DateTime.tryParse(await PlacesLocalStore.lastSyncIso() ?? '');
-      final stale = syncedAt == null ||
+      final syncedAt = DateTime.tryParse(
+        await PlacesLocalStore.lastSyncIso() ?? '',
+      );
+      final stale =
+          syncedAt == null ||
           DateTime.now().toUtc().difference(syncedAt.toUtc()) >
               const Duration(days: 7);
       if (local == null || stale || removed.length >= 80) {
@@ -150,34 +227,101 @@ class PlacesCatalogSync {
       );
       LocalPlacesService.invalidate();
       await _repairCount(version, expected);
-    } catch (error) {
-      if (_ios) _lastError = '$error';
-    }
+    } catch (_) {}
   }
 
-  static bool get _ios => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
-
-  /// Places downloaded on iOS when local storage cannot be written. Search
-  /// uses them instead of the copy shipped inside the app.
-  static List<Map<String, Object>>? _memoryRows;
+  static PlacesRows? _lastGoodIosRows;
+  static int? _loadedIosVersion;
+  static int _iosCacheRevision = 0;
   static int? _remoteVersion;
   static int? _expectedCount;
   static String _lastError = '';
-  static String _lastAction = '';
-  static int _lastDownloaded = 0;
-  static DateTime? _lastSyncAt;
 
-  static Future<T> _safe<T>(Future<T> Function() run, T fallback) async {
-    try {
-      return await run();
-    } catch (error) {
-      _lastError = '$error';
-      return fallback;
-    }
+  static final _iosRefresh = IosPlacesRefresh(
+    readManifest: _readIosManifest,
+    readPublished: _readIosPublished,
+    readStore: () async {
+      final stored = await PlacesLocalStore.readIosSnapshot();
+      if (_lastGoodIosRows == null && stored.rows != null) {
+        _rememberIosRows(stored);
+        LocalPlacesService.invalidate();
+      }
+      return stored;
+    },
+    replaceStore: PlacesLocalStore.replaceIosSnapshot,
+    onApplied: (stored, {required replaced}) {
+      final changed =
+          replaced ||
+          _lastGoodIosRows == null ||
+          _loadedIosVersion != stored.verifiedVersion ||
+          _lastGoodIosRows!.length != stored.rows!.length;
+      _rememberIosRows(stored);
+      _lastError = '';
+      if (changed) LocalPlacesService.invalidate();
+    },
+    onError: (error) => _lastError = _describeIosError(error),
+  );
+
+  static void _rememberIosRows(IosStoredPlaces stored) {
+    _iosCacheRevision++;
+    _lastGoodIosRows = stored.rows;
+    _loadedIosVersion = stored.verifiedVersion;
   }
 
-  static Future<int> _storedCount() async =>
-      (await _safe(PlacesLocalStore.readRows, null))?.length ?? 0;
+  static String _describeIosError(Object error) =>
+      error is FirebaseException ? '${error.plugin}/${error.code}' : '$error';
+
+  static IosPlacesManifest _iosManifest(Map<String, dynamic>? data) {
+    final meters = data?['pinMatchMeters'];
+    if (meters is num && meters >= 30 && meters <= 1000) {
+      pinMatchMeters = meters.round();
+    }
+    final manifest = IosPlacesManifest.fromData(
+      data,
+      updatedAt: _updatedAt(data),
+    );
+    _remoteVersion = manifest.version;
+    _expectedCount = manifest.count;
+    return manifest;
+  }
+
+  static DateTime? _updatedAt(Map<String, dynamic>? data) {
+    final raw = data?['updatedAt'];
+    return raw is Timestamp ? raw.toDate().toUtc() : null;
+  }
+
+  static const _fromServer = GetOptions(source: Source.server);
+  static const _serverTimeout = Duration(seconds: 15);
+
+  static Future<IosPlacesManifest> _readIosManifest() async {
+    _ensureIosListener();
+    final snap = await _manifestDoc.get(_fromServer).timeout(_serverTimeout);
+    if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) {
+      throw StateError('Places manifest is not from the server');
+    }
+    return _iosManifest(snap.data());
+  }
+
+  static Future<List<IosPublishedPlace>> _readIosPublished() async {
+    // Not ordered by updatedAt: that order excludes documents without it.
+    // Do not request individual IDs; they may now be private or deleted.
+    final snap = await FirebaseFirestore.instance
+        .collection('places')
+        .where('published', isEqualTo: true)
+        .get(_fromServer)
+        .timeout(_serverTimeout);
+    if (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) {
+      throw StateError('Published Places snapshot is not from the server');
+    }
+    return [
+      for (final doc in snap.docs)
+        IosPublishedPlace(
+          doc.id,
+          doc.data(),
+          updatedAt: _updatedAt(doc.data()),
+        ),
+    ];
+  }
 
   /// Text shown in the iOS pin screen diagnostics.
   static Future<String> diagnosticsReport(
@@ -185,18 +329,21 @@ class PlacesCatalogSync {
     bool forceSync = false,
   }) async {
     if (forceSync) await refresh(force: true);
-    final stored = await _storedCount();
     final searchable = await places.loadedCount();
+    final stored = usesOfflineSearch
+        ? _lastGoodIosRows?.length
+        : (await PlacesLocalStore.readRows())?.length;
     final saida = await places.search('شارع سعيدة', acceptLanguage: 'ar');
-    final test = await places.search('مكان اختبار المزامنة', acceptLanguage: 'ar');
+    final test = await places.search(
+      'مكان اختبار المزامنة',
+      acceptLanguage: 'ar',
+    );
     bool found(List<PlaceResult> results, String name) =>
         results.any((place) => place.label.trim() == name);
     return [
       'places remote v$_remoteVersion published $_expectedCount',
-      'stored $stored memory ${_memoryRows?.length ?? 0} '
+      'stored v$_loadedIosVersion count $stored '
           'searchable $searchable source ${LocalPlacesService.loadedSource}',
-      'last $_lastAction downloaded $_lastDownloaded '
-          'at ${_lastSyncAt?.toIso8601String() ?? '-'}',
       'شارع سعيدة ${found(saida, 'شارع سعيدة') ? 'FOUND' : 'MISSING'} · '
           'مكان اختبار المزامنة '
           '${found(test, 'مكان اختبار المزامنة') ? 'FOUND' : 'MISSING'}',
@@ -222,146 +369,6 @@ class PlacesCatalogSync {
     await _replaceAll(version);
   }
 
-  /// iOS must not stop after one failed ordered query. That failure used to
-  /// leave the bundled catalog in place, and شارع سعيدة is not in that file.
-  static Future<void> _refreshIos({
-    required int version,
-    required int? expected,
-    required int? local,
-    required Map<String, dynamic> data,
-  }) async {
-    final memory = _memoryRows;
-    final full = memory != null
-        ? _memoryFullVersion
-        : await _safe(PlacesLocalStore.fullSyncVersion, null);
-    final localVersion = memory != null ? _memoryVersion : local;
-    final localCount = memory?.length ?? await _storedCount();
-    final plan = planIosPlaceSync(
-      localVersion: localVersion,
-      remoteVersion: version,
-      completedFullVersion: full,
-      localCount: localCount,
-      expectedCount: expected,
-    );
-    if (!plan.fullReplace && !plan.mergeChanges) {
-      _lastAction = 'current';
-      return;
-    }
-
-    if (plan.fullReplace) {
-      final replaced = await _replaceFromServer(version);
-      if (replaced && await _iosCatalogComplete(expected)) {
-        await _iosMarkFull(version);
-        return;
-      }
-    }
-
-    final removed = [
-      for (final id in (data['removedIds'] as List?) ?? const []) '$id',
-    ];
-    final changedIds = [
-      for (final id in (data['changedIds'] as List?) ?? const []) '$id',
-    ];
-    final extra = await _rowsForChangedIds(changedIds, const {});
-    _lastAction = 'merge';
-    _lastDownloaded = extra.rows.length;
-    _lastSyncAt = DateTime.now();
-    await _iosMerge(version, extra.rows, [...removed, ...extra.missing]);
-    if (await _iosCatalogComplete(expected)) {
-      await _iosMarkFull(version);
-    }
-  }
-
-  static int? _memoryVersion;
-  static int? _memoryFullVersion;
-
-  static Future<void> _iosMerge(
-    int version,
-    List<Map<String, Object>> upserts,
-    List<String> removedIds,
-  ) async {
-    final memory = _memoryRows;
-    if (memory == null) {
-      try {
-        await PlacesLocalStore.merge(version, upserts, removedIds);
-        LocalPlacesService.invalidate();
-        return;
-      } catch (error) {
-        _lastError = '$error';
-        return;
-      }
-    }
-    final drop = {...removedIds, for (final row in upserts) '${row['id']}'};
-    _memoryRows = [
-      for (final row in memory)
-        if (!drop.contains('${row['id']}')) row,
-      ...upserts,
-    ];
-    _memoryVersion = version;
-    LocalPlacesService.invalidate();
-  }
-
-  static Future<void> _iosMarkFull(int version) async {
-    if (_memoryRows != null) {
-      _memoryFullVersion = version;
-      return;
-    }
-    await _safe(() => PlacesLocalStore.markFullSync(version), null);
-  }
-
-  static Future<bool> _iosCatalogComplete(int? expected) async {
-    if (expected == null || expected <= 0) return true;
-    final count = _memoryRows?.length ?? await _storedCount();
-    return count == expected;
-  }
-
-  /// Server read, without the ordered page cursor. When the phone cannot
-  /// write local storage the download is kept in memory, so search still
-  /// uses the server copy and not the file shipped inside the app.
-  static Future<bool> _replaceFromServer(int version) async {
-    final rows = await _iosPublishedRows();
-    _lastAction = 'full';
-    _lastDownloaded = rows.length;
-    _lastSyncAt = DateTime.now();
-    if (rows.isEmpty) return false;
-    try {
-      await PlacesLocalStore.replace(version, rows);
-      final stored = await _storedCount();
-      if (stored != rows.length) {
-        throw StateError('stored $stored of ${rows.length} places');
-      }
-      _memoryRows = null;
-    } catch (error) {
-      _lastError = '$error';
-      _memoryRows = rows;
-      _memoryVersion = version;
-    }
-    LocalPlacesService.invalidate();
-    return true;
-  }
-
-  static Future<List<Map<String, Object>>> _iosPublishedRows() async {
-    try {
-      final rows = await _allPublishedFromServer();
-      if (rows.isNotEmpty) return rows;
-    } catch (_) {}
-    try {
-      return await _publishedPlaces(fromServer: true);
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  static Future<List<Map<String, Object>>> _allPublishedFromServer() async {
-    final snap = await FirebaseFirestore.instance
-        .collection('places')
-        .where('published', isEqualTo: true)
-        .get(const GetOptions(source: Source.server));
-    return [
-      for (final doc in snap.docs) _row(doc.data(), doc.id),
-    ];
-  }
-
   static Future<bool> _replaceAll(int version) async {
     final rows = await _publishedPlaces();
     if (rows.isEmpty) return false;
@@ -370,9 +377,7 @@ class PlacesCatalogSync {
     return true;
   }
 
-  static Future<List<Map<String, Object>>> _publishedPlaces({
-    bool fromServer = false,
-  }) async {
+  static Future<List<Map<String, Object>>> _publishedPlaces() async {
     final rows = <Map<String, Object>>[];
     QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
     while (rows.length < 8000) {
@@ -382,9 +387,7 @@ class PlacesCatalogSync {
           .orderBy('updatedAt')
           .limit(500);
       if (cursor != null) query = query.startAfterDocument(cursor);
-      final snap = fromServer
-          ? await query.get(const GetOptions(source: Source.server))
-          : await query.get();
+      final snap = await query.get();
       for (final doc in snap.docs) {
         rows.add(_row(doc.data(), doc.id));
       }
@@ -397,12 +400,15 @@ class PlacesCatalogSync {
   /// Returns null when the incremental query cannot run, so the caller
   /// downloads the published catalog instead.
   static Future<({List<Map<String, Object>> rows, List<String> missing})>
-      _rowsForChangedIds(List<String> ids, Set<String> already) async {
+  _rowsForChangedIds(List<String> ids, Set<String> already) async {
     final rows = <Map<String, Object>>[];
     final missing = <String>[];
     for (final id in ids.take(80)) {
       if (id.isEmpty || already.contains(id)) continue;
-      final doc = await FirebaseFirestore.instance.collection('places').doc(id).get();
+      final doc = await FirebaseFirestore.instance
+          .collection('places')
+          .doc(id)
+          .get();
       final data = doc.data();
       if (!doc.exists || data == null || data['published'] != true) {
         missing.add(id);
@@ -413,7 +419,9 @@ class PlacesCatalogSync {
     return (rows: rows, missing: missing);
   }
 
-  static Future<List<Map<String, Object>>?> _placesChangedSince(DateTime since) async {
+  static Future<List<Map<String, Object>>?> _placesChangedSince(
+    DateTime since,
+  ) async {
     try {
       final rows = <Map<String, Object>>[];
       QueryDocumentSnapshot<Map<String, dynamic>>? cursor;
@@ -442,7 +450,8 @@ class PlacesCatalogSync {
   }
 
   static Map<String, Object> _row(Map<String, dynamic> data, String id) {
-    final aliases = (data['aliases'] as List?)?.map((item) => '$item') ?? const [];
+    final aliases =
+        (data['aliases'] as List?)?.map((item) => '$item') ?? const [];
     return {
       'id': id,
       'nameAr': '${data['nameAr'] ?? ''}',

@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hilla_ride/core/services/places_sync_plan.dart';
 import 'package:hilla_ride/core/utils/pin_camera_ios.dart';
 
 void main() {
@@ -63,7 +62,6 @@ void main() {
     expect(decision.action, IosPinIdleAction.keep);
     expect(decision.latitude, saidaLat);
   });
-
   test('pinch in and back out does not count as a drag at the same zoom', () {
     final decision = decideIosPinIdle(
       selectedLat: saidaLat,
@@ -79,71 +77,4 @@ void main() {
     expect(decision.longitude, saidaLng);
   });
 
-  test(
-    'iOS downloads the full published catalog until that version is stored',
-    () {
-      expect(
-        iosNeedsFullPlaceSync(
-          localVersion: 10,
-          remoteVersion: 11,
-          completedFullVersion: 10,
-        ),
-        isTrue,
-      );
-      expect(
-        iosNeedsFullPlaceSync(
-          localVersion: 11,
-          remoteVersion: 11,
-          completedFullVersion: null,
-        ),
-        isTrue,
-      );
-      expect(
-        iosNeedsFullPlaceSync(
-          localVersion: 11,
-          remoteVersion: 11,
-          completedFullVersion: 11,
-        ),
-        isFalse,
-      );
-    },
-  );
-
-  test(
-    'a short local catalog is downloaded again even when the version matches',
-    () {
-      final plan = planIosPlaceSync(
-        localVersion: 11,
-        remoteVersion: 11,
-        completedFullVersion: 11,
-        localCount: 12,
-        expectedCount: 268,
-      );
-      expect(plan.fullReplace, isTrue);
-      expect(plan.mergeChanges, isTrue);
-    },
-  );
-
-  test('a complete catalog does not download again', () {
-    final plan = planIosPlaceSync(
-      localVersion: 11,
-      remoteVersion: 11,
-      completedFullVersion: 11,
-      localCount: 268,
-      expectedCount: 268,
-    );
-    expect(plan.fullReplace, isFalse);
-    expect(plan.mergeChanges, isFalse);
-  });
-
-  test('a new catalog version replaces the local copy', () {
-    final plan = planIosPlaceSync(
-      localVersion: 10,
-      remoteVersion: 11,
-      completedFullVersion: 10,
-      localCount: 268,
-      expectedCount: 268,
-    );
-    expect(plan.fullReplace, isTrue);
-  });
 }

@@ -1,11 +1,11 @@
-import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
-import 'package:hilla_ride/core/utils/arabic_place_match.dart';
+import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/arabic_place_match.dart';
 import 'package:hilla_ride/core/utils/place_text_match.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -50,11 +50,21 @@ class LocalPlace {
 }
 
 class LocalPlacesService {
-  LocalPlacesService();
+  LocalPlacesService() : _fixtureCache = null;
+
+  @visibleForTesting
+  LocalPlacesService.iosFixture(Future<List<LocalPlace>?> Function() loader)
+    : _fixtureCache = loader;
+
+  final Future<List<LocalPlace>?> Function()? _fixtureCache;
+  Future<List<LocalPlace>>? _fixtureLoad;
+  bool get _offlineOnly =>
+      _fixtureCache != null || PlacesCatalogSync.usesOfflineSearch;
 
   static List<LocalPlace>? _places;
   static Future<List<LocalPlace>>? _loadFuture;
   static var _generation = 0;
+  static final _iosAreas = _IosPlaceAreas(ServiceAreaCatalog.instance);
 
   static void invalidate() {
     _generation += 1;
@@ -63,27 +73,73 @@ class LocalPlacesService {
   }
 
   Future<List<LocalPlace>> _ensureLoaded() {
+    final fixtureCache = _fixtureCache;
+    if (fixtureCache != null) {
+      return _fixtureLoad ??= _loadIosPlaces(fixtureCache).then((result) {
+        loadedSource = result.source;
+        return result.places;
+      });
+    }
     return _loadFuture ??= _loadPlaces();
   }
 
   Future<List<LocalPlace>> _ready() async {
-    await PlacesCatalogSync.refresh();
-    return _ensureLoaded();
+    if (!_offlineOnly) await PlacesCatalogSync.refresh();
+    return _inActiveServiceAreas(await _ensureLoaded());
   }
 
   Future<List<LocalPlace>> _loadPlaces() async {
     final generation = _generation;
-    final hillaRaw = await rootBundle.loadString('assets/data/hilla_places.json');
-    final publishedRaw =
-        await rootBundle.loadString('assets/data/published_places.json');
-    final hilla = _decodePlaces(hillaRaw).where((place) => place.areaId.isEmpty);
+    if (_offlineOnly) {
+      final result = await _loadIosPlaces(PlacesCatalogSync.readCache);
+      if (generation != _generation) return _places ?? _ensureLoaded();
+      loadedSource = result.source;
+      return _places = result.places;
+    }
+    final hillaRaw = await rootBundle.loadString(
+      'assets/data/hilla_places.json',
+    );
+    final publishedRaw = await rootBundle.loadString(
+      'assets/data/published_places.json',
+    );
+    final hilla = _decodePlaces(
+      hillaRaw,
+    ).where((place) => place.areaId.isEmpty);
     final cached = await PlacesCatalogSync.readCache();
     if (generation != _generation) return _places ?? _ensureLoaded();
     final synced = cached != null && cached.isNotEmpty;
     final published = synced ? cached : _decodePlaces(publishedRaw);
-    loadedSource = synced ? 'synced ${published.length}' : 'bundled ${published.length}';
+    loadedSource = synced
+        ? 'synced ${published.length}'
+        : 'bundled ${published.length}';
     _places = [...published, ...hilla];
     return _places!;
+  }
+
+  Future<({List<LocalPlace> places, String source})> _loadIosPlaces(
+    Future<List<LocalPlace>?> Function() readCache,
+  ) async {
+    final synced = await readCache();
+    if (synced != null) {
+      // An authoritative empty catalog is not a cache miss. Don't reintroduce
+      // removed places from either bundled file once a synced catalog exists.
+      return (places: synced, source: 'synced ${synced.length}');
+    }
+    final published = _decodePlaces(
+      await rootBundle.loadString('assets/data/published_places.json'),
+    );
+    final hilla = _decodePlaces(
+      await rootBundle.loadString('assets/data/hilla_places.json'),
+    ).where((place) => place.areaId.isEmpty);
+    return (
+      places: [...published, ...hilla],
+      source: 'bundled ${published.length}',
+    );
+  }
+
+  List<LocalPlace> _inActiveServiceAreas(List<LocalPlace> places) {
+    if (!_offlineOnly) return places;
+    return _iosAreas.filter(places);
   }
 
   /// Where the published places in search came from, for diagnostics.
@@ -95,7 +151,10 @@ class LocalPlacesService {
     final data = jsonDecode(raw) as List<dynamic>;
     return data
         .map((item) => LocalPlace.fromJson(item as Map<String, dynamic>))
-        .where((place) => place.lat != 0 && place.lon != 0 && place.nameAr.isNotEmpty)
+        .where(
+          (place) =>
+              place.lat != 0 && place.lon != 0 && place.nameAr.isNotEmpty,
+        )
         .toList();
   }
 
@@ -106,14 +165,17 @@ class LocalPlacesService {
   }
 
   Future<List<PlaceResult>> listAll({bool preferArabic = true}) async {
-    final places = await _ensureLoaded();
+    final places = _inActiveServiceAreas(await _ensureLoaded());
     return places
         .map((place) => place.toPlaceResult(preferArabic: preferArabic))
         .toList()
       ..sort((a, b) => a.label.compareTo(b.label));
   }
 
-  Future<List<PlaceResult>> filter(String query, {bool preferArabic = true}) async {
+  Future<List<PlaceResult>> filter(
+    String query, {
+    bool preferArabic = true,
+  }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) {
       return listAll(preferArabic: preferArabic);
@@ -216,4 +278,29 @@ class LocalPlacesService {
   bool isWithinServiceArea(double lat, double lon) {
     return ServiceAreaCatalog.instance.isWithinAnyActiveArea(LatLng(lat, lon));
   }
+}
+
+class _IosPlaceAreas {
+  _IosPlaceAreas(this._areas) {
+    _areas.addListener(_update);
+    _update();
+  }
+
+  final ServiceAreaCatalog _areas;
+  final _known = <String>{};
+  Set<String> _excluded = const {};
+
+  void _update() {
+    if (!_areas.hasSynced) return;
+    _known.addAll(_areas.subsForDistrict(null).map((area) => area.id));
+    _excluded = _known.difference({
+      for (final area in _areas.activeSubs) area.id,
+    });
+  }
+
+  List<LocalPlace> filter(List<LocalPlace> places) => _excluded.isEmpty
+      ? places
+      // Unknown area IDs can be legitimate when only the places DB is
+      // available offline. Known archived/deleted areas must not reappear.
+      : places.where((place) => !_excluded.contains(place.areaId)).toList();
 }
