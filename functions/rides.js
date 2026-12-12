@@ -8,6 +8,8 @@ const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
 const { createdAtMillis } = require("./ride_request_expiry");
 const { promoConfigFromDoc, promoDiscountFor } = require("./promo_math");
+const { VERSION: REFERRAL_VERSION, bookingKey, bookingFingerprint, parseReferralFare } = require("./referrals");
+const { prepareReferralSettlement } = require("./referral_settlement");
 const {
   campaignOwnsCustomerFreeRide,
   loyaltyCyclesOwed,
@@ -22,6 +24,9 @@ function createRidesModule({
   assertAdminPermissionAny,
   sendToToken,
   promotionsRuntime,
+  rewardsRuntime,
+  referrals,
+  referralWalletConfig,
 }) {
   const db = () => admin.firestore();
 
@@ -433,7 +438,8 @@ function createRidesModule({
     const districtId = String(ride.districtId || "");
     const pickupLat = Number(ride.pickupLat);
     const pickupLng = Number(ride.pickupLng);
-    let subDistrictId = await resolvePickupSubDistrictId(
+    const referralRide = ride.referralVersion === REFERRAL_VERSION;
+    let subDistrictId = referralRide ? ride.subDistrictId : await resolvePickupSubDistrictId(
       pickupLat,
       pickupLng,
       ride.subDistrictId,
@@ -487,6 +493,8 @@ function createRidesModule({
     for (const doc of driversSnap.docs) {
       if (exclude.has(doc.id)) continue;
       const d = doc.data() || {};
+      if (referralRide &&
+          (d.isFakeDriver === true || d.isRemoved === true || doc.id.startsWith("fake_") || doc.id === ride.customerId)) continue;
       if (d.isBlocked === true) continue;
       if (d.hasActiveRide === true) {
         // Repair stale busy flag so eligible drivers are not skipped forever.
@@ -529,6 +537,14 @@ function createRidesModule({
       });
     }
     if (candidates.length === 0) {
+      if (referralRide) {
+        await db().runTransaction(async (tx) => {
+          const current = (await tx.get(rideRef)).data();
+          if (!current || current.driverId || !["searching", "matched"].includes(current.status)) return;
+          tx.update(rideRef, { status: "searching", offeredDriverIds: [], notifyDrivers: false });
+        });
+        throw new functions.https.HttpsError("failed-precondition", "no_drivers");
+      }
       await rideRef.set(
         {
           status: "searching",
@@ -603,7 +619,7 @@ function createRidesModule({
     return "server";
   }
 
-  const createRide = functions.https.onCall(async (data, context) => {
+  async function createRideInternal(data, context, referralBooking = false) {
     if (!context.auth) {
       throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
     }
@@ -625,6 +641,33 @@ function createRidesModule({
       data.loyaltyFreeRide === true ||
       promoCode.toUpperCase() === "LOYALTY";
     let loyaltyCompensationIqd = 0;
+    let booking;
+    if (referralBooking) {
+      try {
+        parseReferralFare(data);
+      } catch (_) {
+        throw new functions.https.HttpsError("invalid-argument", "referral_invalid_booking");
+      }
+      if (loyaltyFreeRide || promoCode || promoDiscountIqd !== 0) {
+        throw new functions.https.HttpsError("failed-precondition", "referral_cannot_stack");
+      }
+      booking = {
+        rideId: bookingKey(customerId, data.requestId),
+        rewardId: data.referralRewardId,
+        fingerprint: bookingFingerprint([
+          data.referralRewardId, pickupLabel, destinationLabel, pickupLat, pickupLng,
+          destinationLat, destinationLng, districtId, subDistrictId, distanceKm,
+          originalFareIqd, fareAmountIqd,
+        ]),
+      };
+      const previous = await referrals.bookingRef(booking.rideId).get();
+      if (previous.exists) {
+        if (previous.get("fingerprint") !== booking.fingerprint) {
+          throw new functions.https.HttpsError("already-exists", "referral_request_id_reused");
+        }
+        return referralBookingResult(db().collection("rides").doc(booking.rideId), previous.data());
+      }
+    }
 
     if (promotionsRuntime && promotionsRuntime.mod && promotionsRuntime.mod.settleCustomerFreeRides) {
       try {
@@ -636,7 +679,7 @@ function createRidesModule({
         });
       }
     }
-    if (!loyaltyFreeRide) {
+    if (!loyaltyFreeRide && !referralBooking) {
       const earnedSnap = await db().collection("users").doc(customerId).get();
       const waiting = Math.trunc(
         Number(earnedSnap.data()?.loyaltyFreeRidesRemaining) || 0,
@@ -683,7 +726,7 @@ function createRidesModule({
         Math.trunc(Number(loyaltySnap.data()?.compensationIqd) || 0),
       );
       loyaltyCompensationIqd = configured > 0 ? configured : originalFareIqd;
-    } else if (fareAmountIqd <= 0) {
+    } else if (fareAmountIqd <= 0 && !referralBooking) {
       throw new functions.https.HttpsError("invalid-argument", "Invalid ride payload.");
     }
 
@@ -699,6 +742,20 @@ function createRidesModule({
 
     let areaGate;
     try {
+      if (referralBooking) {
+        const areaId = /^[A-Za-z0-9_-]{1,128}$/;
+        if (!areaId.test(districtId) || !areaId.test(subDistrictId) ||
+            Math.abs(pickupLat) > 90 || Math.abs(destinationLat) > 90 ||
+            Math.abs(pickupLng) > 180 || Math.abs(destinationLng) > 180) {
+          throw new functions.https.HttpsError("invalid-argument", "referral_invalid_area");
+        }
+        const selected = await db().collection("serviceSubDistricts").doc(subDistrictId).get();
+        const canonicalDistrict = selected.exists ? selected.get("districtId") :
+          ((bundledAreas.areas || []).some((area) => area.id === subDistrictId) ? "hashimiya" : "");
+        if (districtId !== canonicalDistrict) {
+          throw new functions.https.HttpsError("failed-precondition", "area_mismatch");
+        }
+      }
       await assertClientVersionAllowed(db(), data);
       areaGate = await assertCustomerCanBook({
         db: db(),
@@ -707,6 +764,7 @@ function createRidesModule({
         subDistrictId,
         pickup: { lat: pickupLat, lng: pickupLng },
         destination: { lat: destinationLat, lng: destinationLng },
+        referralBooking,
       });
 
       await assertWithinServiceArea({
@@ -725,7 +783,7 @@ function createRidesModule({
         destinationLat,
         destinationLng,
         distanceKm,
-        fareAmountIqd,
+        fareAmountIqd: referralBooking ? originalFareIqd : fareAmountIqd,
         originalFareIqd,
         promoDiscountIqd,
         loyaltyFreeRide,
@@ -739,7 +797,7 @@ function createRidesModule({
           userId: customerId,
           reason: code,
           errorCode: code,
-          functionName: "createRide",
+          functionName: referralBooking ? "createReferralRide" : "createRide",
           category: bookingFailureCategory(code),
           districtId,
           subDistrictId,
@@ -755,7 +813,7 @@ function createRidesModule({
       throw error;
     }
 
-    const matchedSubDistrictId = await resolvePickupSubDistrictId(
+    const matchedSubDistrictId = referralBooking ? subDistrictId : await resolvePickupSubDistrictId(
       pickupLat,
       pickupLng,
       subDistrictId,
@@ -763,7 +821,7 @@ function createRidesModule({
     const effectiveSubId = matchedSubDistrictId || subDistrictId;
     // Snapshot rate at request time so later admin % changes do not rewrite open rides.
     const commissionPercent = await resolveCommissionPercent(effectiveSubId);
-    const commissionSnap = commissionFromFare(fareAmountIqd, commissionPercent);
+    const commissionSnap = commissionFromFare(referralBooking ? originalFareIqd : fareAmountIqd, commissionPercent);
 
     const active = await db()
       .collection("rides")
@@ -775,20 +833,37 @@ function createRidesModule({
         "inProgress",
         "awaitingCashPayment",
       ])
-      .limit(1)
-      .get();
-    if (!active.empty) {
+      .limit(1);
+    if (!referralBooking && !(await active.get()).empty) {
       throw new functions.https.HttpsError(
         "failed-precondition",
         "active_ride_exists",
       );
     }
 
-    const rideRef = db().collection("rides").doc();
-    await db().runTransaction(async (tx) => {
+    const rideRef = referralBooking ? db().collection("rides").doc(booking.rideId) : db().collection("rides").doc();
+    const bookingResult = await db().runTransaction(async (tx) => {
       let loyaltyPromotionId = "";
       let loyaltyReservedIqd = 0;
       let promoRef = null;
+      let reservation;
+      if (referralBooking) {
+        const existing = await tx.get(referrals.bookingRef(rideRef.id));
+        if (existing.exists) {
+          if (existing.get("fingerprint") !== booking.fingerprint) {
+            throw new functions.https.HttpsError("already-exists", "referral_request_id_reused");
+          }
+          return { created: false, ...existing.data() };
+        }
+        const activeRides = await tx.get(active);
+        if (!activeRides.empty) throw new functions.https.HttpsError("failed-precondition", "active_ride_exists");
+        reservation = await referrals.readReservation(tx, {
+          ...booking, customerId, districtId, subDistrictId, originalFareIqd, fareAmountIqd,
+        });
+        if (reservation.lastRideRequestAt && Date.now() - reservation.lastRideRequestAt < 15000) {
+          throw new functions.https.HttpsError("failed-precondition", "duplicate_request");
+        }
+      }
       if (loyaltyFreeRide) {
         const queueSnap = await tx.get(db().collection("promotionFreeRideQueue").doc(customerId));
         const items = Array.isArray(queueSnap.data()?.items) ? queueSnap.data().items : [];
@@ -814,6 +889,12 @@ function createRidesModule({
         }
       }
       const rideNumber = await allocateRideNumber(tx);
+      if (reservation) {
+        reservation.write();
+        tx.update(db().collection("users").doc(customerId), {
+          lastRideRequestAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+      }
       if (promoRef && loyaltyReservedIqd > 0) {
         tx.set(
           promoRef,
@@ -860,21 +941,29 @@ function createRidesModule({
         ...(loyaltyPromotionId
           ? { loyaltyPromotionId, loyaltyReservedIqd }
           : {}),
+        ...(reservation ? {
+          referralVersion: REFERRAL_VERSION, referralRewardId: booking.rewardId,
+          referralDiscountIqd: reservation.discountIqd, referralSettlement: "reserved",
+        } : {}),
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
+      return reservation ? { created: true, originalFareIqd, fareAmountIqd, discountIqd: reservation.discountIqd } : null;
     });
 
-    try {
-      await noteCustomerRideRequested(admin, customerId, {
-        districtId,
-        subDistrictId: matchedSubDistrictId || subDistrictId,
-      });
-    } catch (error) {
-      functions.logger.warn("inactive followup stamp skipped", {
-        customerId,
-        message: error.message,
-      });
+    if (!referralBooking || bookingResult.created) {
+      try {
+        await noteCustomerRideRequested(admin, customerId, {
+          districtId,
+          subDistrictId: matchedSubDistrictId || subDistrictId,
+        });
+      } catch (error) {
+        functions.logger.warn("inactive followup stamp skipped", {
+          customerId,
+          message: error.message,
+        });
+      }
     }
+    if (referralBooking) return referralBookingResult(rideRef, bookingResult);
 
     // Matching runs in onRideDispatchSync. Waiting here made the callable
     // time out after the ride document already existed, so the app showed
@@ -886,7 +975,20 @@ function createRidesModule({
       rideId: rideRef.id,
       status: String(saved.status || "searching"),
     };
-  });
+  }
+
+  async function referralBookingResult(rideRef, booking) {
+    const ride = await rideRef.get();
+    return {
+      ok: true, rideId: rideRef.id, status: ride.exists ? ride.get("status") : "cancelled",
+      originalFareIqd: booking.originalFareIqd, discountIqd: booking.discountIqd,
+      finalFareIqd: booking.fareAmountIqd,
+    };
+  }
+
+  const createRide = functions.https.onCall((data, context) => createRideInternal(data, context));
+  const createReferralRide = functions.https.onCall((data, context) =>
+    createRideInternal(data || {}, context, data?.referralRewardId != null));
 
   const acceptRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
@@ -929,6 +1031,12 @@ function createRidesModule({
       const status = String(ride.status || "");
       if (status !== "matched" && status !== "searching") {
         throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      }
+      if (ride.referralVersion === REFERRAL_VERSION &&
+          (driver.isFakeDriver === true || driver.isRemoved === true || driver.isBlocked === true ||
+            driver.approvalStatus !== "approved" || driverId === ride.customerId ||
+            !await referrals.hasDriverApproval(tx, driverSnap))) {
+        throw new functions.https.HttpsError("permission-denied", "referral_driver_ineligible");
       }
       const assignedDriverId = String(ride.driverId || "");
       if (assignedDriverId && assignedDriverId !== driverId) {
@@ -1179,7 +1287,7 @@ function createRidesModule({
     return { ok: true };
   });
 
-  const confirmCashCollected = functions.https.onCall(async (data, context) => {
+  async function confirmCashInternal(data, context, referralAdminOnly = false) {
     if (!context.auth) {
       throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
     }
@@ -1200,7 +1308,7 @@ function createRidesModule({
     let grantedFreeRides = 0;
     let grantedCustomerId = "";
 
-    await db().runTransaction(async (tx) => {
+    const applied = await db().runTransaction(async (tx) => {
       grantedFreeRides = 0;
       grantedCustomerId = "";
       const snap = await tx.get(rideRef);
@@ -1208,7 +1316,10 @@ function createRidesModule({
         throw new functions.https.HttpsError("not-found", "ride_not_found");
       }
       const ride = snap.data() || {};
-      if (String(ride.driverId || "") !== context.auth.uid) {
+      const referralRide = ride.referralVersion === REFERRAL_VERSION;
+      if (referralAdminOnly) {
+        if (!referralRide || ride.cashCollectedByDriver !== true) return false;
+      } else if (String(ride.driverId || "") !== context.auth.uid) {
         throw new functions.https.HttpsError("permission-denied", "Not your ride.");
       }
       if (ride.earningsApplied === true) {
@@ -1218,6 +1329,10 @@ function createRidesModule({
       if (status === "cancelled") return;
       if (status !== "awaitingCashPayment" && status !== "completed") {
         throw new functions.https.HttpsError("failed-precondition", "ride_not_ready");
+      }
+      if (referralRide && (!ride.driverId || !ride.startedAt || !ride.endedAt ||
+          (status === "completed" && ride.cashCollectedByDriver !== true))) {
+        throw new functions.https.HttpsError("failed-precondition", "referral_cash_not_verified");
       }
 
       const fare = Math.trunc(Number(ride.fareAmountIqd) || 0);
@@ -1242,7 +1357,13 @@ function createRidesModule({
         platformCommissionIqd,
         driverEarningsIqd,
         commissionPercent: appliedPercent,
-      } = commissionFromFare(fare, commissionPercent);
+      } = commissionFromFare(referralRide ? ride.originalFareIqd : fare, commissionPercent);
+
+      const settlement = referralRide ? await prepareReferralSettlement({
+        tx, admin, functions, referrals, rewardsRuntime, ride, rideId,
+        driver: driverSnapForStats, baseCommissionIqd: platformCommissionIqd,
+        getWalletConfig: referralWalletConfig,
+      }) : null;
 
       tx.update(rideRef, {
         cashCollectedByDriver: true,
@@ -1252,7 +1373,9 @@ function createRidesModule({
         platformCommissionIqd,
         driverEarningsIqd,
         earningsApplied: true,
+        ...settlement?.ridePatch,
       });
+      settlement?.write();
 
       if (driverId) {
         tx.update(db().collection("drivers").doc(driverId), {
@@ -1344,6 +1467,7 @@ function createRidesModule({
           { merge: true },
         );
       }
+      return true;
     });
 
     if (grantedFreeRides > 0 && grantedCustomerId && typeof sendToToken === "function") {
@@ -1369,8 +1493,10 @@ function createRidesModule({
       }
     }
 
-    return { ok: true };
-  });
+    return referralAdminOnly ? applied === true : { ok: true };
+  }
+
+  const confirmCashCollected = functions.https.onCall((data, context) => confirmCashInternal(data, context));
 
   const cancelRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
@@ -1403,7 +1529,8 @@ function createRidesModule({
         );
       }
 
-      const role = isDriver ? "driver" : cancelledByRole || "customer";
+      const role = isDriver ? "driver" : ride.referralVersion === REFERRAL_VERSION
+        ? "customer" : cancelledByRole || "customer";
       const plan = isDriver ? planDriverCancel(ride, uid) : { action: "cancel" };
       if (plan.action === "reject") {
         throw new functions.https.HttpsError(
@@ -1436,6 +1563,9 @@ function createRidesModule({
           cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
         });
       } else if (plan.action !== "noop") {
+        const release = ride.referralVersion === REFERRAL_VERSION
+          ? await referrals.readTransition(tx, rideId, "released") : null;
+        release?.write();
         tx.update(rideRef, {
           status: "cancelled",
           cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1443,6 +1573,7 @@ function createRidesModule({
           offeredDriverIds: [],
           notifyDrivers: false,
           notifyCustomer: false,
+          ...(release ? { referralSettlement: "released" } : {}),
         });
       }
 
@@ -1564,6 +1695,10 @@ function createRidesModule({
 
     for (const doc of snapshot.docs) {
       const rideRef = doc.ref;
+      if (doc.data()?.referralVersion === REFERRAL_VERSION) {
+        if (await confirmCashInternal({ rideId: doc.id }, context, true)) applied += 1;
+        continue;
+      }
       let didApply = false;
       // eslint-disable-next-line no-await-in-loop
       await db().runTransaction(async (tx) => {
@@ -1571,6 +1706,7 @@ function createRidesModule({
         const snap = await tx.get(rideRef);
         if (!snap.exists) return;
         const ride = snap.data() || {};
+        if (ride.referralVersion === REFERRAL_VERSION) return;
         if (ride.earningsApplied === true) {
           if (String(ride.status || "") !== "completed") {
             tx.update(rideRef, {
@@ -1677,6 +1813,7 @@ function createRidesModule({
 
   return {
     createRide,
+    createReferralRide,
     acceptRide,
     rejectRide,
     startRide,

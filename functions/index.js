@@ -51,6 +51,7 @@ const {
   walletRideSuspendCopy,
 } = require("./wallet_ride_suspend");
 const { assertAdminCustomerPassword } = require("./admin_customer_password");
+const { createReferralProgramme, VERSION: REFERRAL_VERSION } = require("./referrals");
 const {
   normalizePlatformPercent,
   resolveStoredPlatformPercent,
@@ -1086,19 +1087,28 @@ exports.onRideUpdated = functions.firestore
     }
 
     // Debit prepaid wallet commission when earnings are first applied.
+    const referralRide = after.referralVersion === REFERRAL_VERSION;
     const earningsJustApplied =
       before.earningsApplied !== true &&
       after.earningsApplied === true &&
-      after.walletCommissionApplied !== true;
+      (referralRide ? after.referralSettlement === "redeemed" : after.walletCommissionApplied !== true);
     if (earningsJustApplied && after.driverId) {
       const baseCommission = Math.trunc(Number(after.platformCommissionIqd) || 0);
-      let commission = baseCommission;
-      let rewardMeta = {
+      let commission = referralRide ? after.walletCommissionChargedIqd : baseCommission;
+      let rewardMeta = referralRide ? {
+        freeTripUsed: after.rewardFreeTripUsed === true,
+        discountPercent: after.rewardCommissionDiscountPercent || 0,
+        activeRewardId: after.rewardActiveId || null,
+        promotionId: after.referralCommissionPromotionId || null,
+      } : {
         freeTripUsed: false,
         discountPercent: 0,
         activeRewardId: null,
       };
-      if (rewardsRuntime.mod && baseCommission > 0) {
+      // Referral ride money is already posted atomically by the cash callable.
+      // The usual promotions/campaign bookkeeping still runs for both paths.
+      let loyaltyCompIqd = null;
+      if (!referralRide && rewardsRuntime.mod && baseCommission > 0) {
         try {
           rewardMeta = await rewardsRuntime.mod.resolveEffectiveCommission(
             String(after.driverId),
@@ -1112,7 +1122,7 @@ exports.onRideUpdated = functions.firestore
           });
         }
       }
-      if (commission > 0) {
+      if (!referralRide && commission > 0) {
         try {
           await applyWalletDelta({
             driverId: String(after.driverId),
@@ -1199,7 +1209,7 @@ exports.onRideUpdated = functions.firestore
             failedCommission,
           });
         }
-      } else {
+      } else if (!referralRide) {
         await change.after.ref.set(
           {
             walletCommissionApplied: true,
@@ -1232,9 +1242,8 @@ exports.onRideUpdated = functions.firestore
       const isLoyaltyFree =
         after.loyaltyFreeRide === true ||
         String(after.promoCode || "").toUpperCase() === "LOYALTY";
-      let loyaltyCompIqd = null;
       if (
-        after.status === "completed" &&
+        !referralRide && after.status === "completed" &&
         isLoyaltyFree &&
         after.loyaltyCompApplied !== true &&
         after.driverId
@@ -4364,6 +4373,32 @@ exports.expireStaleActiveRides = functions.pubsub
 
       for (const doc of snapshot.docs) {
         const ride = doc.data() || {};
+        if (ride.referralVersion === REFERRAL_VERSION) {
+          const didExpire = await db.runTransaction(async (tx) => {
+            const fresh = await tx.get(doc.ref);
+            if (!fresh.exists || fresh.get("status") !== status ||
+                fresh.get("createdAt")?.toMillis() >= cutoff.toMillis() ||
+                fresh.get("earningsApplied") === true) return false;
+            const release = await referralsRuntime.readTransition(tx, doc.id, "released");
+            release?.write();
+            tx.update(doc.ref, {
+              status: "cancelled",
+              cancelReason: "expired_after_24h",
+              cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+              updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+              ...(release ? { referralSettlement: "released" } : {}),
+            });
+            const driverId = fresh.get("driverId");
+            if (driverId) {
+              tx.set(db.collection("drivers").doc(driverId), {
+                hasActiveRide: false, operationalStatus: "available",
+              }, { merge: true });
+            }
+            return true;
+          });
+          if (didExpire) expiredCount++;
+          continue;
+        }
         const driverId = String(ride.driverId || "").trim();
         const batch = db.batch();
         batch.update(doc.ref, {
@@ -4516,7 +4551,13 @@ exports.expireUnacceptedRideRequests = functions.pubsub
           const ride = freshSnap.data() || {};
           if (!shouldExpireUnacceptedRide(ride, Date.now())) return false;
 
-          tx.update(doc.ref, expireRideUpdateFields(admin.firestore.FieldValue));
+          const release = ride.referralVersion === REFERRAL_VERSION
+            ? await referralsRuntime.readTransition(tx, doc.id, "released") : null;
+          release?.write();
+          tx.update(doc.ref, {
+            ...expireRideUpdateFields(admin.firestore.FieldValue),
+            ...(release ? { referralSettlement: "released" } : {}),
+          });
 
           const driverId = String(ride.driverId || "").trim();
           if (driverId) {
@@ -4555,8 +4596,9 @@ function deriveWalletStatus(balanceIqd, minBalanceIqd, lowBalanceWarningIqd) {
   return "active";
 }
 
-async function getWalletConfig() {
-  const doc = await admin.firestore().collection("config").doc("wallet").get();
+async function getWalletConfig(tx) {
+  const ref = admin.firestore().collection("config").doc("wallet");
+  const doc = tx ? await tx.get(ref) : await ref.get();
   const data = doc.data() || {};
   return {
     minBalanceIqd: Math.max(1, Number(data.minBalanceIqd) || 1),
@@ -6515,6 +6557,29 @@ exports.seedServiceAreas = functions.https.onCall(async (data, context) => {
 });
 
 // --- Ride lifecycle (server-authoritative) ---
+const referralsRuntime = createReferralProgramme({ admin, functions, assertAdminPermission, authAdminCallable });
+exports.getReferralDashboard = referralsRuntime.getReferralDashboard;
+exports.registerReferral = referralsRuntime.registerReferral;
+exports.quoteReferralDiscount = referralsRuntime.quoteReferralDiscount;
+exports.adminGetReferralProgramme = referralsRuntime.adminGetReferralProgramme;
+exports.adminSaveReferralProgramme = referralsRuntime.adminSaveReferralProgramme;
+exports.onCustomerReferralRideTerminal = functions.runWith({ failurePolicy: true }).firestore
+  .document("rides/{rideId}")
+  .onWrite(async (change, context) => {
+    const before = change.before.data();
+    const after = change.after.data();
+    const { rideId } = context.params;
+    if ((!after || after.status === "cancelled") &&
+        before?.referralVersion === REFERRAL_VERSION && before.referralSettlement === "reserved" &&
+        after?.referralSettlement !== "released") {
+      await referralsRuntime.releaseCancelledOrDeleted(rideId);
+    }
+    if (after?.status === "completed" && after.earningsApplied === true && after.cashCollectedByDriver === true &&
+        (before?.status !== "completed" || before.earningsApplied !== true || before.cashCollectedByDriver !== true) &&
+        after.referralVersion !== REFERRAL_VERSION) {
+      await referralsRuntime.earnForRide(rideId, after.customerId);
+    }
+  });
 const { createRidesModule } = require("./rides");
 const ridesRuntime = createRidesModule({
   admin,
@@ -6522,8 +6587,12 @@ const ridesRuntime = createRidesModule({
   assertAdminPermissionAny,
   sendToToken,
   promotionsRuntime,
+  rewardsRuntime,
+  referrals: referralsRuntime,
+  referralWalletConfig: getWalletConfig,
 });
 exports.createRide = ridesRuntime.createRide;
+exports.createReferralRide = ridesRuntime.createReferralRide;
 const { createPlacesAdmin } = require("./places_admin");
 const placesAdmin = createPlacesAdmin({
   functions,

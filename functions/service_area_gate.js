@@ -130,6 +130,7 @@ async function assertCustomerCanBook({
   subDistrictId,
   pickup,
   destination,
+  referralBooking = false,
 }) {
   const lat = Number(data.customerLat);
   const lng = Number(data.customerLng);
@@ -138,6 +139,7 @@ async function assertCustomerCanBook({
   // Apps already installed do not send a customer GPS fix. Pickup and
   // destination are still checked against the selected service area.
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    if (referralBooking) reject("location_required");
     return { legacyClient: true };
   }
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 1000) {
@@ -157,6 +159,8 @@ async function assertCustomerCanBook({
   const destinationArea = resolveArea(destination.lat, destination.lng, areas);
   if (!destinationArea) reject("outside_area");
 
+  // The referral callable stamps the same throttle in the booking transaction.
+  if (referralBooking) return { legacyClient: false };
   const userRef = db.collection("users").doc(customerId);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(userRef);

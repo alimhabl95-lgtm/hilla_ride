@@ -739,7 +739,7 @@ function createRewardsModule({
    * Apply free-trip / commission-discount before wallet debit.
    * Returns { commissionIqd, freeTripUsed, discountPercent, activeRewardId }.
    */
-  async function resolveEffectiveCommission(driverId, baseCommissionIqd) {
+  async function resolveEffectiveCommission(driverId, baseCommissionIqd, { tx } = {}) {
     const base = Math.max(0, Math.trunc(toNumber(baseCommissionIqd, 0)));
     if (base <= 0) {
       return {
@@ -750,20 +750,20 @@ function createRewardsModule({
       };
     }
     const now = admin.firestore.Timestamp.now();
-    const snap = await db()
+    const query = db()
       .collection("drivers")
       .doc(driverId)
       .collection("activeRewards")
       .where("status", "==", "active")
-      .limit(40)
-      .get();
+      .limit(40);
+    const snap = tx ? await tx.get(query) : await query.get();
 
     let bestFree = null;
     let bestDiscount = null;
     for (const doc of snap.docs) {
       const data = doc.data() || {};
       if (data.expiresAt && data.expiresAt.toMillis && data.expiresAt.toMillis() < now.toMillis()) {
-        await doc.ref.set({ status: "expired" }, { merge: true });
+        if (!tx) await doc.ref.set({ status: "expired" }, { merge: true });
         continue;
       }
       if (data.type === "free_trips" && toNumber(data.freeTripsRemaining, 0) > 0) {
@@ -782,20 +782,19 @@ function createRewardsModule({
 
     if (bestFree) {
       const remaining = toNumber(bestFree.data.freeTripsRemaining, 0) - 1;
-      await bestFree.ref.set(
-        {
-          freeTripsRemaining: Math.max(0, remaining),
-          status: remaining <= 0 ? "consumed" : "active",
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        },
-        { merge: true },
-      );
+      const patch = {
+        freeTripsRemaining: Math.max(0, remaining),
+        status: remaining <= 0 ? "consumed" : "active",
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      };
+      if (!tx) await bestFree.ref.set(patch, { merge: true });
       return {
         commissionIqd: 0,
         freeTripUsed: true,
         discountPercent: 100,
         activeRewardId: bestFree.id,
         promotionId: bestFree.data.promotionId || null,
+        ...(tx ? { write: () => tx.set(bestFree.ref, patch, { merge: true }) } : {}),
       };
     }
 
