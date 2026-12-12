@@ -3,6 +3,7 @@ package com.hillaride.hilla_ride
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.os.Build
@@ -26,6 +27,26 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/share")
+            .setMethodCallHandler { call, result ->
+                val text = call.arguments as? String
+                if (call.method != "shareText") {
+                    result.notImplemented()
+                } else if (text.isNullOrBlank()) {
+                    result.error("invalid_text", null, null)
+                } else {
+                    try {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        startActivity(Intent.createChooser(intent, null))
+                        result.success(null)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        result.error("share_unavailable", null, null)
+                    }
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/ride_alert")
             .setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -191,7 +191,10 @@ class _SignupScreenState extends State<SignupScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final authService = context.read<AppState>().authService;
+      final appState = context.read<AppState>();
+      final authService = appState.authService;
+      final referralCode = _referralController.text.trim();
+      var referralFailed = false;
       await authService.signUpWithPhonePassword(
         phoneRaw: _phoneController.text,
         password: _passwordController.text,
@@ -199,14 +202,11 @@ class _SignupScreenState extends State<SignupScreen> {
         role: UserRole.customer,
         email: _emailController.text.trim(),
       );
-      final referralCode = _referralController.text.trim();
       if (referralCode.isNotEmpty) {
         try {
-          await context.read<AppState>().referralService.applyReferralCode(
-                code: referralCode,
-              );
+          await appState.referralService.registerReferral(referralCode);
         } catch (_) {
-          // Signup succeeded; referral is best-effort.
+          referralFailed = true;
         }
       }
       await authService.signOut();
@@ -214,7 +214,9 @@ class _SignupScreenState extends State<SignupScreen> {
 
       await _showSuccessDialog(
         title: l10n.signupSuccessTitle,
-        message: l10n.signupSuccessMessage,
+        message: referralFailed
+            ? '${l10n.signupSuccessMessage}\n\n${l10n.localeName.startsWith('ar') ? 'تم إنشاء الحساب، لكن لم نتمكن من تأكيد رمز الإحالة.' : 'Your account was created, but the referral code could not be confirmed.'}'
+            : l10n.signupSuccessMessage,
       );
 
       if (!mounted) return;

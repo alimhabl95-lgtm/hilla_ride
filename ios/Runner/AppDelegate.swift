@@ -48,5 +48,35 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     SafePluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HillaShare") {
+      let channel = FlutterMethodChannel(name: "hilla_ride/share", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "shareText" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        guard let text = call.arguments as? String, !text.isEmpty else {
+          result(FlutterError(code: "invalid_text", message: nil, details: nil))
+          return
+        }
+        let window = UIApplication.shared.connectedScenes
+          .compactMap { $0 as? UIWindowScene }
+          .filter { $0.activationState == .foregroundActive }
+          .flatMap { $0.windows }
+          .first { $0.isKeyWindow }
+        guard var presenter = window?.rootViewController else {
+          result(FlutterError(code: "share_unavailable", message: nil, details: nil))
+          return
+        }
+        while let next = presenter.presentedViewController { presenter = next }
+        let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        if let popover = sheet.popoverPresentationController {
+          popover.sourceView = presenter.view
+          popover.sourceRect = CGRect(x: presenter.view.bounds.midX, y: presenter.view.bounds.midY, width: 1, height: 1)
+        }
+        presenter.present(sheet, animated: true)
+        result(nil)
+      }
+    }
   }
 }

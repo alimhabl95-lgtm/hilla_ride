@@ -39,6 +39,9 @@ class _AdminDriverWalletScreenState extends State<AdminDriverWalletScreen> {
   }
 
   String _ledgerTypeLabel(WalletLedgerEntry e, bool isAr) {
+    if (e.referralCompensation != null) {
+      return isAr ? 'تعويض خصم من الشركة' : 'Company-funded discount compensation';
+    }
     if (e.isAdminManualTopUp) {
       return isAr ? 'شحن إداري' : 'Admin credit';
     }

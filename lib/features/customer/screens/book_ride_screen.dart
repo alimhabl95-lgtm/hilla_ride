@@ -6,12 +6,14 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 
 class BookRideScreen extends StatefulWidget {
   const BookRideScreen({
@@ -64,7 +66,11 @@ class _BookRideScreenState extends State<BookRideScreen> {
     if (!shown.approximate) return shown.distanceText;
     return '${l10n.approximateDistance}: ${shown.distanceText}';
   }
+
   PromoApplication? _promoApplication;
+  ReferralRideQuote? _referralQuote;
+  String? _referralRequestId;
+  var _referralNeedsRefresh = false;
   String? _quoteError;
   double _maxDistanceKm = PricingConfig.defaultMaxDistanceKm;
 
@@ -75,7 +81,9 @@ class _BookRideScreenState extends State<BookRideScreen> {
   }
 
   Future<void> _loadQuote() async {
-    final pricing = context.read<AppState>().pricingService;
+    if (!mounted || _isBooking) return;
+    final app = context.read<AppState>();
+    final pricing = app.pricingService;
     final pickup = LatLng(widget.pickup.latitude, widget.pickup.longitude);
     final destination = LatLng(
       widget.destination.latitude,
@@ -91,7 +99,10 @@ class _BookRideScreenState extends State<BookRideScreen> {
         subDistrictId: widget.subDistrictId,
       );
       _promoApplication = null;
-      _isLoadingQuote = false;
+      _referralQuote = null;
+      _referralRequestId = null;
+      _referralNeedsRefresh = false;
+      _isLoadingQuote = true;
     });
 
     try {
@@ -127,7 +138,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
           quote.fareIqd != null &&
           quote.fareIqd! > 0) {
         try {
-          final promoService = context.read<AppState>().promoService;
+          final promoService = app.promoService;
           final promoConfig = await promoService
               .getPromoCode(widget.user.promoCode)
               .timeout(const Duration(seconds: 5));
@@ -145,10 +156,17 @@ class _BookRideScreenState extends State<BookRideScreen> {
       }
 
       if (!mounted) return;
+      final referral =
+          promo?.hasDiscount == true ||
+              (widget.user.hasActivePromo && promo == null)
+          ? null
+          : await _quoteReferral(app.referralService, quote);
+      if (!mounted) return;
 
       setState(() {
         _quote = quote;
         _promoApplication = promo;
+        _referralQuote = referral;
         _maxDistanceKm = pricingConfig.maxDistanceKm;
       });
     } catch (error) {
@@ -157,6 +175,10 @@ class _BookRideScreenState extends State<BookRideScreen> {
         setState(() {
           _quoteError = error.toString();
         });
+      } else if (!widget.user.hasLoyaltyFreeRide &&
+          !widget.user.hasActivePromo) {
+        final referral = await _quoteReferral(app.referralService, _quote!);
+        if (mounted) setState(() => _referralQuote = referral);
       }
     } finally {
       if (mounted) {
@@ -165,112 +187,152 @@ class _BookRideScreenState extends State<BookRideScreen> {
     }
   }
 
-
+  Future<ReferralRideQuote?> _quoteReferral(
+    ReferralService service,
+    RideQuote quote,
+  ) async {
+    if (!quote.canBook || quote.fareIqd == null) return null;
+    try {
+      return await service.quoteDiscount(
+        originalFareIqd: quote.fareIqd!,
+        districtId: widget.districtId,
+        subDistrictId: widget.subDistrictId,
+      );
+    } catch (_) {
+      // Older backends and temporary referral failures must not break booking.
+      return null;
+    }
+  }
 
   Future<void> _book() async {
     final l10n = AppLocalizations.of(context)!;
     final quote = _quote;
 
-    if (quote == null || !quote.canBook || quote.fareIqd == null) return;
+    if (_isBooking ||
+        _isLoadingQuote ||
+        _referralNeedsRefresh ||
+        quote == null ||
+        !quote.canBook ||
+        quote.fareIqd == null) {
+      return;
+    }
 
     final promo = _promoApplication;
+    final referral = _referralQuote;
+    if (referral != null) _referralRequestId ??= const Uuid().v4();
     final baseFare = quote.fareIqd!;
     final isLoyalty = promo?.promoCode == 'LOYALTY';
-    final finalFare = promo?.hasDiscount == true ? promo!.finalFareIqd : baseFare;
+    final finalFare =
+        referral?.finalFareIqd ??
+        (promo?.hasDiscount == true ? promo!.finalFareIqd : baseFare);
 
     setState(() => _isBooking = true);
     HapticFeedback.lightImpact();
 
     try {
-
       await context.read<AppState>().rideService.bookRide(
+        customerId: widget.user.uid,
 
-            customerId: widget.user.uid,
+        pickupLabel: widget.pickup.label,
 
-            pickupLabel: widget.pickup.label,
+        destinationLabel: widget.destination.label,
 
-            destinationLabel: widget.destination.label,
+        pickup: LatLng(widget.pickup.latitude, widget.pickup.longitude),
 
-            pickup: LatLng(widget.pickup.latitude, widget.pickup.longitude),
+        destination: LatLng(
+          widget.destination.latitude,
 
-            destination: LatLng(
+          widget.destination.longitude,
+        ),
 
-              widget.destination.latitude,
+        districtId: widget.districtId,
 
-              widget.destination.longitude,
+        subDistrictId: widget.subDistrictId,
 
-            ),
+        fareAmountIqd: finalFare,
 
-            districtId: widget.districtId,
+        distanceKm: quote.distanceKm,
 
-            subDistrictId: widget.subDistrictId,
+        originalFareIqd: promo?.hasDiscount == true ? baseFare : 0,
 
-            fareAmountIqd: finalFare,
+        promoDiscountIqd: promo?.discountIqd ?? 0,
 
-            distanceKm: quote.distanceKm,
+        promoCode: promo?.promoCode ?? '',
 
-            originalFareIqd: promo?.hasDiscount == true ? baseFare : 0,
-
-            promoDiscountIqd: promo?.discountIqd ?? 0,
-
-            promoCode: promo?.promoCode ?? '',
-
-            loyaltyFreeRide: isLoyalty,
-
-          );
+        loyaltyFreeRide: isLoyalty,
+        referral: referral,
+        referralRequestId: _referralRequestId,
+      );
 
       if (!mounted) return;
 
       Navigator.of(context).popUntil((route) => route.isFirst);
-
     } catch (error) {
       if (!mounted) return;
       final isAr = l10n.localeName.startsWith('ar');
-      final message = error is StateError
+      final referralChanged =
+          referral != null &&
+          error is StateError &&
+          const {
+            'referral_disabled',
+            'referral_reward_unavailable',
+            'referral_budget_exhausted',
+            'referral_quote_changed',
+            'referral_cannot_stack',
+            'fare_mismatch',
+          }.contains(error.message);
+      if (referralChanged) setState(() => _referralNeedsRefresh = true);
+      final message = referralChanged
+          ? (isAr
+                ? 'تغير خصم الإحالة. تحقق من السعر قبل إعادة الحجز.'
+                : 'Your referral discount changed. Check the fare before booking again.')
+          : error is StateError
           ? switch (error.message) {
               'pickup_destination_same' => l10n.pickupDestinationMustDiffer,
               'active_ride_exists' => l10n.activeRideExists,
-              'area_inactive' => isAr
-                  ? 'هذه المنطقة غير متاحة حالياً للطلبات الجديدة'
-                  : 'This service area is not accepting new requests',
-              'area_closed' => isAr
-                  ? 'المنطقة خارج ساعات العمل الآن'
-                  : 'This area is outside operating hours',
+              'area_inactive' =>
+                isAr
+                    ? 'هذه المنطقة غير متاحة حالياً للطلبات الجديدة'
+                    : 'This service area is not accepting new requests',
+              'area_closed' =>
+                isAr
+                    ? 'المنطقة خارج ساعات العمل الآن'
+                    : 'This area is outside operating hours',
               'outside_area' => l10n.searchOutsideRegion,
-              'location_required' || 'location_stale' => isAr
-                  ? 'يلزم تحديد موقعك الحالي قبل إكمال الحجز'
-                  : 'Your current location is required before booking',
-              'location_inaccurate' => isAr
-                  ? 'الموقع غير دقيق بما يكفي. انتقل إلى مكان مفتوح ثم أعد المحاولة'
-                  : 'Your location is not accurate enough. Move to an open area and try again',
-              'area_mismatch' => isAr
-                  ? 'موقعك الحالي خارج المنطقة التي اخترتها'
-                  : 'Your current location is outside the selected area',
-              'duplicate_request' => isAr
-                  ? 'يرجى الانتظار قليلاً ثم المحاولة مرة أخرى'
-                  : 'Please wait a moment, then try again',
-              'request_timeout' => isAr
-                  ? 'انتهت مهلة الاتصال. تحقق من الإنترنت ثم أعد المحاولة'
-                  : 'The connection timed out. Check your internet and try again',
-              'update_required' => isAr
-                  ? 'يلزم تحديث التطبيق قبل إنشاء مشوار جديد'
-                  : 'Update the app before requesting a new ride',
+              'location_required' || 'location_stale' =>
+                isAr
+                    ? 'يلزم تحديد موقعك الحالي قبل إكمال الحجز'
+                    : 'Your current location is required before booking',
+              'location_inaccurate' =>
+                isAr
+                    ? 'الموقع غير دقيق بما يكفي. انتقل إلى مكان مفتوح ثم أعد المحاولة'
+                    : 'Your location is not accurate enough. Move to an open area and try again',
+              'area_mismatch' =>
+                isAr
+                    ? 'موقعك الحالي خارج المنطقة التي اخترتها'
+                    : 'Your current location is outside the selected area',
+              'duplicate_request' =>
+                isAr
+                    ? 'يرجى الانتظار قليلاً ثم المحاولة مرة أخرى'
+                    : 'Please wait a moment, then try again',
+              'request_timeout' =>
+                isAr
+                    ? 'انتهت مهلة الاتصال. تحقق من الإنترنت ثم أعد المحاولة'
+                    : 'The connection timed out. Check your internet and try again',
+              'update_required' =>
+                isAr
+                    ? 'يلزم تحديث التطبيق قبل إنشاء مشوار جديد'
+                    : 'Update the app before requesting a new ride',
               _ => l10n.bookRideFailed,
             }
           : l10n.bookRideFailed;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
-
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     } finally {
-
       if (mounted) setState(() => _isBooking = false);
-
     }
-
   }
-
-
 
   @override
   Widget build(BuildContext context) {
@@ -279,8 +341,11 @@ class _BookRideScreenState extends State<BookRideScreen> {
     final quote = _quote;
     final canBook = quote?.canBook ?? false;
     final promo = _promoApplication;
+    final referral = _referralQuote;
     final displayFare =
-        promo?.hasDiscount == true ? promo!.finalFareIqd : quote?.fareIqd;
+        referral?.finalFareIqd ??
+        (promo?.hasDiscount == true ? promo!.finalFareIqd : quote?.fareIqd);
+    final isAr = l10n.localeName.startsWith('ar');
 
     return Scaffold(
       backgroundColor: AppBrandAssets.brandSurface,
@@ -330,9 +395,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           children: [
                             Text(
                               l10n.fareCalculationFailed,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .titleMedium
+                              style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(color: AppBrandAssets.brandDanger),
                               textAlign: TextAlign.center,
                             ),
@@ -397,9 +460,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           children: [
                             Text(
                               l10n.bookRideTitle,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelLarge
+                              style: Theme.of(context).textTheme.labelLarge
                                   ?.copyWith(color: AppBrandAssets.brandMuted),
                             ),
                             const SizedBox(height: AppSpacing.sm),
@@ -409,24 +470,31 @@ class _BookRideScreenState extends State<BookRideScreen> {
                                     ? 'رحلتك الحالية مجانية'
                                     : 'Your current ride is free',
                                 textAlign: TextAlign.center,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
+                                style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(
                                       fontWeight: FontWeight.w800,
                                       color: AppBrandAssets.brandGold,
                                     ),
                               ),
                               const SizedBox(height: AppSpacing.sm),
+                            ] else if (referral != null) ...[
+                              Text(
+                                '${isAr ? 'الأجرة الأصلية' : 'Original fare'}: ${pricing.formatIqd(referral.originalFareIqd, locale: l10n.localeName)}',
+                                textAlign: TextAlign.center,
+                              ),
+                              Text(
+                                '${isAr ? 'خصم الإحالة' : 'Referral discount'}: ${pricing.formatIqd(referral.discountIqd, locale: l10n.localeName)}',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(isAr ? 'المبلغ المستحق' : 'Amount payable'),
                             ] else if (promo?.hasDiscount == true) ...[
                               Text(
                                 pricing.formatIqd(
                                   quote.fareIqd!,
                                   locale: l10n.localeName,
                                 ),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
+                                style: Theme.of(context).textTheme.titleLarge
                                     ?.copyWith(
                                       decoration: TextDecoration.lineThrough,
                                       color: AppBrandAssets.brandMuted,
@@ -442,9 +510,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                                     locale: l10n.localeName,
                                   ),
                                 ),
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
+                                style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(color: AppBrandAssets.brandGold),
                                 textAlign: TextAlign.center,
                               ),
@@ -455,9 +521,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                                 displayFare!,
                                 locale: l10n.localeName,
                               ),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .displaySmall
+                              style: Theme.of(context).textTheme.displaySmall
                                   ?.copyWith(
                                     fontWeight: FontWeight.w800,
                                     color: AppBrandAssets.brandTealDark,
@@ -474,7 +538,8 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           Expanded(
                             child: AppStatCard(
                               label: l10n.minutes,
-                              value: '~${_shownTrip(l10n, quote).durationMinutes}',
+                              value:
+                                  '~${_shownTrip(l10n, quote).durationMinutes}',
                               icon: Icons.access_time,
                             ),
                           ),
@@ -512,10 +577,16 @@ class _BookRideScreenState extends State<BookRideScreen> {
             Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: AppPrimaryButton(
-                label: l10n.bookNowButton,
+                label: _referralNeedsRefresh
+                    ? (isAr ? 'تحديث الأجرة' : 'Refresh fare')
+                    : l10n.bookNowButton,
                 icon: Icons.local_taxi,
                 isLoading: _isBooking,
-                onPressed: _isBooking || !canBook ? null : _book,
+                onPressed: _isBooking || _isLoadingQuote || !canBook
+                    ? null
+                    : _referralNeedsRefresh
+                    ? _loadQuote
+                    : _book,
               ),
             ),
           ],
@@ -552,15 +623,15 @@ class _RouteRow extends StatelessWidget {
               Text(
                 label,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: AppBrandAssets.brandMuted,
-                    ),
+                  color: AppBrandAssets.brandMuted,
+                ),
               ),
               Text(
                 value,
                 style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: AppBrandAssets.brandNavy,
-                    ),
+                  fontWeight: FontWeight.w600,
+                  color: AppBrandAssets.brandNavy,
+                ),
               ),
             ],
           ),
@@ -591,9 +662,9 @@ class _ErrorState extends StatelessWidget {
           Text(
             message,
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: AppBrandAssets.brandDanger,
-                  fontWeight: FontWeight.w700,
-                ),
+              color: AppBrandAssets.brandDanger,
+              fontWeight: FontWeight.w700,
+            ),
             textAlign: TextAlign.center,
           ),
           for (final detail in details) ...[

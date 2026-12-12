@@ -22,6 +22,7 @@ import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/pricing_service.dart';
 import 'package:hilla_ride/core/services/promo_service.dart';
+import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/services/session_service.dart';
 import 'package:hilla_ride/core/utils/geohash.dart';
@@ -1432,7 +1433,18 @@ class RideService {
     int promoDiscountIqd = 0,
     String promoCode = '',
     bool loyaltyFreeRide = false,
+    ReferralRideQuote? referral,
+    String? referralRequestId,
   }) async {
+    if (referral != null &&
+        (referralRequestId == null ||
+            fareAmountIqd != referral.finalFareIqd ||
+            originalFareIqd != 0 ||
+            promoDiscountIqd != 0 ||
+            promoCode.isNotEmpty ||
+            loyaltyFreeRide)) {
+      throw StateError('invalid_referral_quote');
+    }
     if (!RideLocationRules.areDistinct(pickup, destination)) {
       throw StateError('pickup_destination_same');
     }
@@ -1492,7 +1504,7 @@ class RideService {
     try {
       final result = await _functions
           .httpsCallable(
-            'createRide',
+            referral == null ? 'createRide' : 'createReferralRide',
             options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
           )
           .call({
@@ -1513,7 +1525,12 @@ class RideService {
         ...await appClientVersionPayload(),
         'fareAmountIqd': fareAmountIqd,
         'distanceKm': distanceKm,
-        if (originalFareIqd > 0) 'originalFareIqd': originalFareIqd,
+        if (referral != null) ...{
+          'referralRewardId': referral.rewardId,
+          'requestId': referralRequestId,
+        },
+        if (referral != null || originalFareIqd > 0)
+          'originalFareIqd': referral?.originalFareIqd ?? originalFareIqd,
         if (promoDiscountIqd > 0) 'promoDiscountIqd': promoDiscountIqd,
         if (promoCode.isNotEmpty) 'promoCode': promoCode,
         if (loyaltyFreeRide) 'loyaltyFreeRide': true,

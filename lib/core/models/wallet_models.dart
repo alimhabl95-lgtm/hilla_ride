@@ -350,6 +350,34 @@ class WalletConfig {
       ];
 }
 
+class ReferralCompensationDetails {
+  const ReferralCompensationDetails.fromAmounts({
+    this.originalFareIqd,
+    this.customerPaymentIqd,
+    this.discountIqd,
+    this.compensationIqd,
+    this.commissionIqd,
+    this.netDriverEarningsIqd,
+  });
+
+  factory ReferralCompensationDetails.fromMap(Map data) =>
+      ReferralCompensationDetails.fromAmounts(
+        originalFareIqd: (data['originalFareIqd'] as num?)?.toInt(),
+        customerPaymentIqd: (data['customerPaymentIqd'] as num?)?.toInt(),
+        discountIqd: (data['discountIqd'] as num?)?.toInt(),
+        compensationIqd: (data['compensationIqd'] as num?)?.toInt(),
+        commissionIqd: (data['commissionIqd'] as num?)?.toInt(),
+        netDriverEarningsIqd: (data['netDriverEarningsIqd'] as num?)?.toInt(),
+      );
+
+  final int? originalFareIqd;
+  final int? customerPaymentIqd;
+  final int? discountIqd;
+  final int? compensationIqd;
+  final int? commissionIqd;
+  final int? netDriverEarningsIqd;
+}
+
 class WalletLedgerEntry {
   const WalletLedgerEntry({
     required this.id,
@@ -370,6 +398,7 @@ class WalletLedgerEntry {
     this.paymentMethod = '',
     this.completedByName = '',
     this.source = '',
+    this.referralCompensation,
     this.createdAt,
   });
 
@@ -392,6 +421,7 @@ class WalletLedgerEntry {
   final String completedByName;
   /// e.g. admin_manual_topup vs driver payment recharge.
   final String source;
+  final ReferralCompensationDetails? referralCompensation;
   final DateTime? createdAt;
 
   String get displayDescription =>
@@ -419,6 +449,8 @@ class WalletLedgerEntry {
                 : (rideId.isNotEmpty
                     ? rideId
                     : rewardGrantId)));
+    final isCompensation = data['source'] == 'customer_referral' &&
+        referenceId.startsWith('REFERRAL-COMP-');
     return WalletLedgerEntry(
       id: id,
       driverId: data['driverId'] as String? ?? '',
@@ -438,6 +470,11 @@ class WalletLedgerEntry {
       paymentMethod: data['paymentMethod'] as String? ?? '',
       completedByName: data['completedByName'] as String? ?? '',
       source: data['source'] as String? ?? '',
+      referralCompensation: isCompensation
+          ? ReferralCompensationDetails.fromMap(
+            (data['referralCompensation'] as Map?) ?? const {},
+          )
+          : null,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),
     );
   }

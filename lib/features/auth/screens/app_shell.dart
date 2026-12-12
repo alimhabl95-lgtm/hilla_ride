@@ -24,6 +24,7 @@ import 'package:hilla_ride/features/customer/widgets/customer_app_entry.dart';
 import 'package:hilla_ride/features/customer/screens/customer_profile_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_rewards_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_saved_places_screen.dart';
+import 'package:hilla_ride/features/customer/screens/invite_friend_screen.dart';
 import 'package:hilla_ride/core/config/legal_config.dart';
 import 'package:hilla_ride/features/shared/screens/legal_content_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_home_screen.dart';
@@ -716,7 +717,7 @@ class MobileFloatingChrome extends StatelessWidget {
           return Directionality(
             textDirection: isAr ? TextDirection.rtl : TextDirection.ltr,
             child: SafeArea(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(8, 10, 8, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -791,6 +792,17 @@ class MobileFloatingChrome extends StatelessWidget {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => CustomerRewardsRoute(uid: uid),
+                          ),
+                        );
+                      },
+                    ),
+                    item(
+                      icon: Icons.person_add_alt_outlined,
+                      label: InviteFriendScreen.title(context),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const InviteFriendScreen(),
                           ),
                         );
                       },

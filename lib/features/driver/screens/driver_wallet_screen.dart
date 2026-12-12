@@ -10,6 +10,7 @@ import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/shared/widgets/wallet_receipt_sheet.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -250,6 +251,7 @@ class _WalletLedgerTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final credit = entry.amountIqd >= 0;
+    final compensation = entry.referralCompensation;
     final icon = switch (entry.type) {
       WalletLedgerType.commission => Icons.percent,
       WalletLedgerType.recharge => Icons.add_card,
@@ -291,7 +293,12 @@ class _WalletLedgerTile extends StatelessWidget {
                         color: AppBrandAssets.brandNavy,
                       ),
                 ),
-                if (entry.displayDescription.isNotEmpty ||
+                if (compensation != null)
+                  Text(
+                    _compensationDetails(compensation).join('\n'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  )
+                else if (entry.displayDescription.isNotEmpty ||
                     entry.referenceId.isNotEmpty ||
                     entry.paymentMethod.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -337,6 +344,32 @@ class _WalletLedgerTile extends StatelessWidget {
     );
   }
 
+  List<String> _compensationDetails(ReferralCompensationDetails data) {
+    String money(int amount) => _fare.formatIqd(amount, locale: locale);
+    final date = entry.createdAt?.toLocal();
+    final status = switch (entry.status) {
+      WalletLedgerStatus.posted => isAr ? 'مكتمل' : 'Posted',
+      WalletLedgerStatus.pending => isAr ? 'معلق' : 'Pending',
+      WalletLedgerStatus.reversed => isAr ? 'معكوس' : 'Reversed',
+    };
+    return [
+      '${isAr ? 'رقم المشوار' : 'Ride ID'}: ${entry.rideId}',
+      if (data.originalFareIqd case final amount?)
+        '${isAr ? 'الأجرة الأصلية' : 'Original fare'}: ${money(amount)}',
+      if (data.customerPaymentIqd case final amount?)
+        '${isAr ? 'دفع الزبون' : 'Customer payment'}: ${money(amount)}',
+      if (data.discountIqd case final amount?)
+        '${isAr ? 'الخصم' : 'Discount'}: ${money(amount)}',
+      '${isAr ? 'تعويض الشركة' : 'Company compensation'}: ${money(data.compensationIqd ?? entry.amountIqd)}',
+      if (data.commissionIqd case final amount?)
+        '${isAr ? 'عمولة الشركة' : 'Platform commission'}: ${money(amount)}',
+      if (data.netDriverEarningsIqd case final amount?)
+        '${isAr ? 'صافي أرباح السائق' : 'Net driver earnings'}: ${money(amount)}',
+      if (date != null) DateFormat.yMMMd(locale).add_jm().format(date),
+      '${isAr ? 'الحالة' : 'Status'}: $status',
+    ];
+  }
+
   String _formatLedgerAmount(int amountIqd, String locale) {
     if (amountIqd < 0) {
       return '-${_fare.formatIqd(-amountIqd, locale: locale)}';
@@ -357,6 +390,9 @@ String _paymentMethodLabel(String method, bool isAr) {
 }
 
 String _ledgerTitle(WalletLedgerEntry entry, bool isAr) {
+  if (entry.referralCompensation != null) {
+    return isAr ? 'تعويض خصم من الشركة' : 'Company-funded discount compensation';
+  }
   final ref = entry.referenceId;
   if (ref.startsWith('LOYALTY-COMP')) {
     return isAr ? 'تعويض مشوار مجاني' : 'Free Ride Compensation';
