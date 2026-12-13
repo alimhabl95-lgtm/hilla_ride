@@ -825,6 +825,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get openChat => 'محادثة';
 
   @override
+  String get callDriver => 'اتصال';
+
+  @override
   String get supportTitle => 'الدعم';
 
   @override

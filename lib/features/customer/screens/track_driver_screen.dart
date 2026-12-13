@@ -17,7 +17,9 @@ import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
+import 'package:hilla_ride/core/utils/driver_phone_call.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
@@ -490,6 +492,9 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                         snap: true,
                         snapSizes: const [0.24, 0.56],
                         builder: (context, scrollController) {
+                          final dialUri = customerMayCallAssignedDriver(ride.status)
+                              ? driverDialUri(driver?.phone ?? '')
+                              : null;
                           return _CompactTrackingSheet(
                             scrollController: scrollController,
                             driver: driver,
@@ -502,6 +507,17 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                             fareLabel: fareLabel,
                             isArabic: isArabic,
                             canCancel: canCancel,
+                            onCall: dialUri == null
+                                ? null
+                                : () {
+                                    HapticFeedback.lightImpact();
+                                    unawaited(
+                                      launchUrl(
+                                        dialUri,
+                                        mode: LaunchMode.externalApplication,
+                                      ),
+                                    );
+                                  },
                             onChat: currentUser == null
                                 ? null
                                 : () {
@@ -564,6 +580,7 @@ class _CompactTrackingSheet extends StatelessWidget {
     required this.fareLabel,
     required this.isArabic,
     required this.canCancel,
+    required this.onCall,
     required this.onChat,
     required this.onCancel,
     required this.details,
@@ -580,6 +597,7 @@ class _CompactTrackingSheet extends StatelessWidget {
   final String fareLabel;
   final bool isArabic;
   final bool canCancel;
+  final VoidCallback? onCall;
   final VoidCallback? onChat;
   final VoidCallback onCancel;
   final Widget details;
@@ -676,6 +694,26 @@ class _CompactTrackingSheet extends StatelessWidget {
           const SizedBox(height: 6),
           Row(
             children: [
+              if (onCall != null) ...[
+                Semantics(
+                  button: true,
+                  label: l10n.callDriver,
+                  child: SizedBox(
+                    width: 40,
+                    height: 36,
+                    child: OutlinedButton(
+                      onPressed: onCall,
+                      style: OutlinedButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Icon(Icons.phone, size: 16),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: OutlinedButton.icon(
                   onPressed: onChat,

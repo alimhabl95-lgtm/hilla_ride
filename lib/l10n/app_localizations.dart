@@ -1604,6 +1604,12 @@ abstract class AppLocalizations {
   /// **'Chat'**
   String get openChat;
 
+  /// No description provided for @callDriver.
+  ///
+  /// In en, this message translates to:
+  /// **'Call'**
+  String get callDriver;
+
   /// No description provided for @supportTitle.
   ///
   /// In en, this message translates to:

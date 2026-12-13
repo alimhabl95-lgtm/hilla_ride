@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:hilla_ride/core/constants/hilla_constants.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
@@ -6,7 +9,9 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/widgets/animated_tuk_tuk.dart';
 import 'package:hilla_ride/core/widgets/app_map.dart';
+import 'package:hilla_ride/core/utils/driver_phone_call.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
@@ -147,6 +152,31 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                           Text(l10n.paymentMethodCash),
                           if (driver != null) ...[
                             const SizedBox(height: 8),
+                            if (customerMayCallAssignedDriver(ride.status) &&
+                                driverDialUri(driver.phone) != null)
+                              Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Semantics(
+                                  button: true,
+                                  label: l10n.callDriver,
+                                  child: IconButton.outlined(
+                                    visualDensity: VisualDensity.compact,
+                                    tooltip: l10n.callDriver,
+                                    onPressed: () {
+                                      final uri = driverDialUri(driver.phone);
+                                      if (uri == null) return;
+                                      HapticFeedback.lightImpact();
+                                      unawaited(
+                                        launchUrl(
+                                          uri,
+                                          mode: LaunchMode.externalApplication,
+                                        ),
+                                      );
+                                    },
+                                    icon: const Icon(Icons.phone, size: 18),
+                                  ),
+                                ),
+                              ),
                             AssignedTukTukDetails(
                               driver: driver,
                               onContact: () {

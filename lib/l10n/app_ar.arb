@@ -285,6 +285,7 @@
   "saveDriverWorkDistrict": "حفظ مدينة العمل",
   "noDriversInDistrict": "لا يوجد سائقون متصلون في هذه المنطقة حالياً. سنواصل البحث.",
   "openChat": "محادثة",
+  "callDriver": "اتصال",
   "supportTitle": "الدعم",
   "contactManagement": "التواصل مع الإدارة",
   "supportMessageHint": "صف مشكلتك أو سؤالك…",

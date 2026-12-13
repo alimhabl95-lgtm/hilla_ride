@@ -833,6 +833,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get openChat => 'Chat';
 
   @override
+  String get callDriver => 'Call';
+
+  @override
   String get supportTitle => 'Support';
 
   @override

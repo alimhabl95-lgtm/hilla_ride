@@ -285,6 +285,7 @@
   "saveDriverWorkDistrict": "Save work city",
   "noDriversInDistrict": "No drivers are online in this area right now. We will keep searching.",
   "openChat": "Chat",
+  "callDriver": "Call",
   "supportTitle": "Support",
   "contactManagement": "Contact management",
   "supportMessageHint": "Describe your issue or question…",
