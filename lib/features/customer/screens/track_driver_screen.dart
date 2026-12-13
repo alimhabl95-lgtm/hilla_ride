@@ -18,10 +18,12 @@ import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
 import 'package:hilla_ride/core/utils/driver_phone_call.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
+import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -495,12 +497,14 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                           final dialUri = customerMayCallAssignedDriver(ride.status)
                               ? driverDialUri(driver?.phone ?? '')
                               : null;
+                          final showIdentity =
+                              customerMayCallAssignedDriver(ride.status);
                           return _CompactTrackingSheet(
                             scrollController: scrollController,
-                            driver: driver,
-                            colorLabel: colorLabel,
-                            plate: plate,
-                            rating: driver?.rating ?? 5,
+                            driver: showIdentity ? driver : null,
+                            colorLabel: showIdentity ? colorLabel : '',
+                            plate: showIdentity ? plate : '',
+                            rating: showIdentity ? (driver?.rating ?? 5) : 0,
                             etaMinutes: _etaMinutes,
                             distanceKm: _distanceKm,
                             approximate: _routeApproximate,
@@ -547,7 +551,7 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                               widget.rideId,
                             ),
                             details: AssignedTukTukDetails(
-                              driver: driver,
+                              driver: showIdentity ? driver : null,
                               showName: false,
                               showPlate: false,
                             ),
@@ -628,11 +632,24 @@ class _CompactTrackingSheet extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: ListView(
         controller: scrollController,
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        padding: EdgeInsets.fromLTRB(
+          12,
+          6,
+          12,
+          10 + SystemNavigationPadding.inset(context),
+        ),
         children: [
           const Center(child: AppSheetHandle()),
+          if (driver != null)
           Row(
             children: [
+              ProfileAvatarCircle.driver(
+                driverId: driver!.uid,
+                name: driver!.name,
+                profilePhotoUrl: driver!.profilePhotoUrl,
+                radius: 16,
+              ),
+              const SizedBox(width: 8),
               Container(
                 width: 12,
                 height: 12,

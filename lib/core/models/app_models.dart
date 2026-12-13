@@ -707,6 +707,8 @@ class Ride {
     this.promoCode = '',
     this.loyaltyFreeRide = false,
     this.loyaltyCompensationIqd = 0,
+    this.fareEscalationAmountIqd = 0,
+    this.fareEscalationBaseFareIqd = 0,
     this.offeredDriverIds = const [],
     this.rideNumber = '',
     this.cancelledBy = '',
@@ -747,6 +749,8 @@ class Ride {
   final String promoCode;
   final bool loyaltyFreeRide;
   final int loyaltyCompensationIqd;
+  final int fareEscalationAmountIqd;
+  final int fareEscalationBaseFareIqd;
   final String rideNumber;
   final String cancelledBy;
   final DateTime? cancelledAt;
@@ -841,6 +845,10 @@ class Ride {
       loyaltyFreeRide: data['loyaltyFreeRide'] as bool? ?? false,
       loyaltyCompensationIqd:
           (data['loyaltyCompensationIqd'] as num?)?.toInt() ?? 0,
+      fareEscalationAmountIqd:
+          (data['fareEscalationAmountIqd'] as num?)?.toInt() ?? 0,
+      fareEscalationBaseFareIqd:
+          (data['fareEscalationBaseFareIqd'] as num?)?.toInt() ?? 0,
       offeredDriverIds: (data['offeredDriverIds'] as List<dynamic>?)
               ?.map((value) => value.toString())
               .where((value) => value.isNotEmpty)
@@ -885,6 +893,10 @@ class Ride {
       if (loyaltyFreeRide) 'loyaltyFreeRide': true,
       if (loyaltyCompensationIqd > 0)
         'loyaltyCompensationIqd': loyaltyCompensationIqd,
+      if (fareEscalationAmountIqd > 0)
+        'fareEscalationAmountIqd': fareEscalationAmountIqd,
+      if (fareEscalationBaseFareIqd > 0)
+        'fareEscalationBaseFareIqd': fareEscalationBaseFareIqd,
       if (rideNumber.isNotEmpty) 'rideNumber': rideNumber,
       if (cancelledBy.isNotEmpty) 'cancelledBy': cancelledBy,
       if (cancelledAt != null) 'cancelledAt': cancelledAt,

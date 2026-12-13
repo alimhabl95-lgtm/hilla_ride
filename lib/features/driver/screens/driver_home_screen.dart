@@ -546,6 +546,7 @@ class _ActiveRidePanel extends StatelessWidget {
                                 await rideService.acceptRide(
                                   rideId: ride.id,
                                   driverId: driver.uid,
+                                  expectedFareIqd: ride.fareAmountIqd,
                                 );
                                 NotificationService.markAndroidDriverAccepted(
                                   ride.id,

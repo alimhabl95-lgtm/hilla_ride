@@ -18,6 +18,7 @@ enum AdminMainNav {
   platformRevenue,
   financialRequests,
   pricing,
+  fareEscalation,
   serviceAreas,
   places,
   notifications,
@@ -55,6 +56,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.platformRevenue:
       case AdminMainNav.financialRequests:
       case AdminMainNav.pricing:
+      case AdminMainNav.fareEscalation:
       case AdminMainNav.reports:
       case AdminMainNav.costs:
         return 'money';
@@ -116,6 +118,10 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الطلبات المالية' : 'Financial requests';
       case AdminMainNav.pricing:
         return isAr ? 'أسعار المشاوير' : 'Trip pricing';
+      case AdminMainNav.fareEscalation:
+        return isAr
+            ? 'الزيادة التلقائية لأجور المشاوير'
+            : 'Dynamic Fare Escalation';
       case AdminMainNav.serviceAreas:
         return isAr ? 'مناطق الخدمة' : 'Service areas';
       case AdminMainNav.places:
@@ -173,6 +179,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.payments_outlined;
       case AdminMainNav.pricing:
         return Icons.sell_outlined;
+      case AdminMainNav.fareEscalation:
+        return Icons.trending_up;
       case AdminMainNav.serviceAreas:
         return Icons.pin_drop_outlined;
       case AdminMainNav.places:
@@ -246,6 +254,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.financialRequests:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
       case AdminMainNav.pricing:
+      case AdminMainNav.fareEscalation:
         return can(AdminPermissions.pricing);
       case AdminMainNav.serviceAreas:
       case AdminMainNav.places:

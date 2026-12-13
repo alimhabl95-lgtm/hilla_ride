@@ -5,6 +5,7 @@ import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -99,7 +100,12 @@ class _TripCompletedScreenState extends State<TripCompletedScreen> {
           return Align(
             alignment: Alignment.bottomCenter,
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg + SystemNavigationPadding.inset(context),
+              ),
               child: AppFloatingPanel(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,

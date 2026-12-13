@@ -4,6 +4,13 @@ const { assertClientVersionAllowed } = require("./app_version_gate");
 const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
 const { planDriverCancel } = require("./ride_redistribute");
+const {
+  normalizeConfig: normalizeFareEscalation,
+  featureCanRun: fareEscalationCanRun,
+  consentDecision: fareEscalationConsent,
+  escalationDecision: fareEscalationDecision,
+  commissionSettlement: fareEscalationSettlement,
+} = require("./fare_escalation");
 const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
 const { createdAtMillis } = require("./ride_request_expiry");
@@ -61,6 +68,22 @@ function createRidesModule({
       commissionPercent: percent,
       platformCommissionIqd,
       driverEarningsIqd: Math.max(0, fare - platformCommissionIqd),
+    };
+  }
+
+  function rideCommissionSplit(ride, fare, commissionPercent, referralRide) {
+    const settled = fareEscalationSettlement(
+      ride,
+      commissionPercent,
+      commissionFromFare,
+    );
+    if (settled) return settled;
+    return {
+      blocked: false,
+      ...commissionFromFare(
+        referralRide ? ride.originalFareIqd : fare,
+        commissionPercent,
+      ),
     };
   }
 
@@ -420,7 +443,7 @@ function createRidesModule({
     return !snap.empty;
   }
 
-  async function assignNearestDriverInternal(rideId, excludeDriverIds = []) {
+  async function assignNearestDriverInternal(rideId, excludeDriverIds = [], options = {}) {
     const rideRef = db().collection("rides").doc(rideId);
     const rideSnap = await rideRef.get();
     if (!rideSnap.exists) {
@@ -455,7 +478,13 @@ function createRidesModule({
     const rideRejected = Array.isArray(ride.rejectedDriverIds)
       ? ride.rejectedDriverIds.map(String)
       : [];
-    rideRejected.forEach((id) => exclude.add(id));
+    const escalationStage = Math.trunc(Number(ride.fareEscalationStage) || 0);
+    const requireFareSupport =
+      options.requireFareEscalationSupport === true || escalationStage > 0;
+    const reconsiderRejected = options.reconsiderRejected === true;
+    if (!reconsiderRejected) {
+      rideRejected.forEach((id) => exclude.add(id));
+    }
 
     // Only drivers approved for this exact ناحية (service area).
     if (!subDistrictId) {
@@ -464,6 +493,7 @@ function createRidesModule({
           status: "searching",
           offeredDriverIds: [],
           notifyDrivers: false,
+          fareEscalationHoldDispatch: false,
         },
         { merge: true },
       );
@@ -493,6 +523,14 @@ function createRidesModule({
     for (const doc of driversSnap.docs) {
       if (exclude.has(doc.id)) continue;
       const d = doc.data() || {};
+      if (requireFareSupport && d.supportsFareEscalation !== true) continue;
+      if (
+        reconsiderRejected &&
+        rideRejected.includes(doc.id) &&
+        d.supportsFareEscalation !== true
+      ) {
+        continue;
+      }
       if (referralRide &&
           (d.isFakeDriver === true || d.isRemoved === true || doc.id.startsWith("fake_") || doc.id === ride.customerId)) continue;
       if (d.isBlocked === true) continue;
@@ -527,6 +565,7 @@ function createRidesModule({
       candidates.push({ id: doc.id, km });
     }
     candidates.sort((a, b) => a.km - b.km);
+    if (options.dryRun === true) return { count: candidates.length };
     if (candidates.length === 0) {
       functions.logger.info("assignNearestDriver no candidates", {
         rideId,
@@ -541,7 +580,12 @@ function createRidesModule({
         await db().runTransaction(async (tx) => {
           const current = (await tx.get(rideRef)).data();
           if (!current || current.driverId || !["searching", "matched"].includes(current.status)) return;
-          tx.update(rideRef, { status: "searching", offeredDriverIds: [], notifyDrivers: false });
+          tx.update(rideRef, {
+            status: "searching",
+            offeredDriverIds: [],
+            notifyDrivers: false,
+            fareEscalationHoldDispatch: false,
+          });
         });
         throw new functions.https.HttpsError("failed-precondition", "no_drivers");
       }
@@ -550,6 +594,7 @@ function createRidesModule({
           status: "searching",
           offeredDriverIds: [],
           notifyDrivers: false,
+          fareEscalationHoldDispatch: false,
         },
         { merge: true },
       );
@@ -568,8 +613,19 @@ function createRidesModule({
       const freshRejected = Array.isArray(fresh.rejectedDriverIds)
         ? fresh.rejectedDriverIds.map(String)
         : [];
-      freshRejected.forEach((id) => rejected.add(id));
+      if (!reconsiderRejected) {
+        freshRejected.forEach((id) => rejected.add(id));
+      }
       const safeOffered = offered.filter((id) => !rejected.has(id));
+      if (reconsiderRejected) {
+        const previousOffered = Array.isArray(fresh.offeredDriverIds)
+          ? fresh.offeredDriverIds.map(String)
+          : [];
+        previousOffered
+          .filter((id) => !safeOffered.includes(id))
+          .forEach((id) => rejected.add(id));
+        safeOffered.forEach((id) => rejected.delete(id));
+      }
       if (safeOffered.length === 0) {
         tx.set(
           rideRef,
@@ -578,6 +634,7 @@ function createRidesModule({
             offeredDriverIds: [],
             rejectedDriverIds: Array.from(rejected),
             notifyDrivers: false,
+            fareEscalationHoldDispatch: false,
           },
           { merge: true },
         );
@@ -590,6 +647,10 @@ function createRidesModule({
           offeredDriverIds: safeOffered,
           rejectedDriverIds: Array.from(rejected),
           notifyDrivers: true,
+          fareEscalationHoldDispatch: false,
+          ...(fresh.fareEscalationConsent === true
+            ? { fareEscalationHadOffers: true }
+            : {}),
           matchedAt: admin.firestore.FieldValue.serverTimestamp(),
         },
         { merge: true },
@@ -822,6 +883,25 @@ function createRidesModule({
     // Snapshot rate at request time so later admin % changes do not rewrite open rides.
     const commissionPercent = await resolveCommissionPercent(effectiveSubId);
     const commissionSnap = commissionFromFare(referralBooking ? originalFareIqd : fareAmountIqd, commissionPercent);
+    let fareEscalationFields = {};
+    if (data.fareEscalationConsent === true && !loyaltyFreeRide && !referralBooking) {
+      const escalationSnap = await db().collection("config").doc("pricing").get();
+      const decision = fareEscalationConsent({
+        config: (escalationSnap.data() || {}).fareEscalation,
+        distanceKm,
+        subDistrictId: effectiveSubId,
+        baseFareIqd: fareAmountIqd,
+        clientApprovedMaxIqd: data.fareEscalationMaxIqd,
+        nowMs: Date.now(),
+      });
+      if (decision.mismatch) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "fare_escalation_changed",
+        );
+      }
+      if (decision.apply) fareEscalationFields = decision.fields;
+    }
 
     const active = await db()
       .collection("rides")
@@ -941,6 +1021,7 @@ function createRidesModule({
         ...(loyaltyPromotionId
           ? { loyaltyPromotionId, loyaltyReservedIqd }
           : {}),
+        ...fareEscalationFields,
         ...(reservation ? {
           referralVersion: REFERRAL_VERSION, referralRewardId: booking.rewardId,
           referralDiscountIqd: reservation.discountIqd, referralSettlement: "reserved",
@@ -1032,6 +1113,17 @@ function createRidesModule({
       if (status !== "matched" && status !== "searching") {
         throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
       }
+      const escalationStage = Math.trunc(Number(ride.fareEscalationStage) || 0);
+      if (escalationStage > 0) {
+        if (driver.supportsFareEscalation !== true) {
+          throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+        }
+        const expectedFare = Math.trunc(Number(data.expectedFareIqd));
+        const currentFare = Math.trunc(Number(ride.fareAmountIqd) || 0);
+        if (!Number.isFinite(Number(data.expectedFareIqd)) || expectedFare !== currentFare) {
+          throw new functions.https.HttpsError("failed-precondition", "outdated_fare");
+        }
+      }
       if (ride.referralVersion === REFERRAL_VERSION &&
           (driver.isFakeDriver === true || driver.isRemoved === true || driver.isBlocked === true ||
             driver.approvalStatus !== "approved" || driverId === ride.customerId ||
@@ -1096,6 +1188,12 @@ function createRidesModule({
         acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
         offeredDriverIds: [],
         notifyDrivers: false,
+        ...(ride.fareEscalationConsent === true
+          ? {
+              fareEscalationLocked: true,
+              acceptedFareIqd: Math.trunc(Number(ride.fareAmountIqd) || 0),
+            }
+          : {}),
         notifyCustomer: true,
       });
       tx.update(driverRef, {
@@ -1353,11 +1451,18 @@ function createRidesModule({
       if (!Number.isFinite(commissionPercent)) {
         commissionPercent = await resolveCommissionPercent(subId, { tx });
       }
+      const split = rideCommissionSplit(ride, fare, commissionPercent, referralRide);
+      if (split.blocked) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "fare_escalation_commission_unapproved",
+        );
+      }
       const {
         platformCommissionIqd,
         driverEarningsIqd,
         commissionPercent: appliedPercent,
-      } = commissionFromFare(referralRide ? ride.originalFareIqd : fare, commissionPercent);
+      } = split;
 
       const settlement = referralRide ? await prepareReferralSettlement({
         tx, admin, functions, referrals, rewardsRuntime, ride, rideId,
@@ -1732,11 +1837,13 @@ function createRidesModule({
         if (!Number.isFinite(commissionPercent)) {
           commissionPercent = await resolveCommissionPercent(subId, { tx });
         }
+        const split = rideCommissionSplit(ride, fare, commissionPercent, false);
+        if (split.blocked) return;
         const {
           platformCommissionIqd,
           driverEarningsIqd,
           commissionPercent: appliedPercent,
-        } = commissionFromFare(fare, commissionPercent);
+        } = split;
 
         tx.update(rideRef, {
           status: "completed",
@@ -1785,6 +1892,7 @@ function createRidesModule({
         ? ride.offeredDriverIds
         : [];
       if (offered.length > 0) return;
+      if (ride.fareEscalationHoldDispatch === true) return;
 
       const beforeStatus = before ? String(before.status || "") : "";
       const isNewRide = before == null;
@@ -1811,6 +1919,90 @@ function createRidesModule({
       }
     });
 
+  async function runFareEscalationPass(nowMs = Date.now()) {
+    const cfgSnap = await db().collection("config").doc("pricing").get();
+    const config = (cfgSnap.data() || {}).fareEscalation;
+    if (!fareEscalationCanRun(normalizeFareEscalation(config))) {
+      return { checked: 0, increased: 0 };
+    }
+    let checked = 0;
+    let increased = 0;
+    for (const status of ["searching", "matched"]) {
+      const snap = await db()
+        .collection("rides")
+        .where("fareEscalationConsent", "==", true)
+        .where("status", "==", status)
+        .limit(20)
+        .get();
+      for (const doc of snap.docs) {
+        checked += 1;
+        const ride = doc.data() || {};
+        const due = fareEscalationDecision({
+          ride,
+          config,
+          nowMs,
+          eligibleDriverCount: 1,
+        });
+        if (due.action === "wait" || due.action === "ignore" || due.action === "stop") {
+          continue;
+        }
+        const counted = await assignNearestDriverInternal(doc.id, [], {
+          dryRun: true,
+          requireFareEscalationSupport: true,
+          reconsiderRejected: true,
+        });
+        const decision = fareEscalationDecision({
+          ride,
+          config,
+          nowMs,
+          eligibleDriverCount: counted.count,
+        });
+        if (decision.action === "defer") {
+          await doc.ref.set(
+            { fareEscalationNextAtMs: decision.nextAtMs },
+            { merge: true },
+          );
+          continue;
+        }
+        if (decision.action !== "increase") continue;
+        const applied = await db().runTransaction(async (tx) => {
+          const freshSnap = await tx.get(doc.ref);
+          const fresh = freshSnap.data() || {};
+          if (Math.trunc(Number(fresh.fareEscalationStage) || 0) !== decision.stage - 1) {
+            return false;
+          }
+          if (fresh.driverId || fresh.fareEscalationLocked === true) return false;
+          const freshStatus = String(fresh.status || "");
+          if (freshStatus !== "searching" && freshStatus !== "matched") return false;
+          tx.set(
+            doc.ref,
+            {
+              fareAmountIqd: decision.fareAmountIqd,
+              fareEscalationStage: decision.stage,
+              fareEscalationAmountIqd: decision.amount,
+              fareEscalationNextAtMs: decision.nextAtMs,
+              fareEscalationHoldDispatch: true,
+              notifyDrivers: false,
+            },
+            { merge: true },
+          );
+          return true;
+        });
+        if (!applied) continue;
+        increased += 1;
+        try {
+          await assignNearestDriverInternal(doc.id, [], {
+            requireFareEscalationSupport: true,
+            reconsiderRejected: true,
+          });
+        } catch (error) {
+          if (!error || error.code !== "failed-precondition") throw error;
+        }
+      }
+    }
+    return { checked, increased };
+  }
+
   return {
     createRide,
     createReferralRide,
@@ -1824,6 +2016,7 @@ function createRidesModule({
     onRideDispatchSync,
     submitDriverRating,
     applyPendingRideEarnings,
+    runFareEscalationPass,
   };
 }
 

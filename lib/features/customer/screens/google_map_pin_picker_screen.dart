@@ -21,6 +21,7 @@ import 'package:hilla_ride/core/utils/plus_code.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/selection_map_pin.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
@@ -899,10 +900,16 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(20)),
               child: SizedBox(
-                height: _bottomPanelHeight,
+                height: _bottomPanelHeight +
+                    SystemNavigationPadding.inset(context),
                 width: double.infinity,
                 child: Padding(
-                  padding: const EdgeInsets.all(20),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    20,
+                    20,
+                    20 + SystemNavigationPadding.inset(context),
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -922,6 +929,12 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                         child: Text(l10n.placeSaveAction),
                       ),
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: widget.isPickup
+                              ? MapMarkerIcons.pickupColor
+                              : MapMarkerIcons.destinationColor,
+                          foregroundColor: Colors.white,
+                        ),
                         onPressed: _confirming ? null : _confirm,
                         child: _confirming
                             ? const SizedBox(

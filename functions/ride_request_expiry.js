@@ -25,6 +25,10 @@ function createdAtMillis(createdAt) {
 function shouldExpireUnacceptedRide(ride, nowMs, maxAgeMs = UNACCEPTED_RIDE_MAX_AGE_MS) {
   const status = String((ride && ride.status) || "");
   if (status !== "searching" && status !== "matched") return false;
+  if (ride && ride.fareEscalationConsent === true) {
+    const deadline = createdAtMillis(ride.fareEscalationDeadlineMs);
+    if (deadline > 0) return nowMs >= deadline;
+  }
   const restartedMs = createdAtMillis(ride && ride.searchRestartedAt);
   const createdMs = restartedMs || createdAtMillis(ride && ride.createdAt);
   if (!createdMs) return false;

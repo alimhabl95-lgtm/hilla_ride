@@ -123,6 +123,7 @@ class _DriverIncomingRideScreenState extends State<DriverIncomingRideScreen> {
       await context.read<AppState>().rideService.acceptRide(
             rideId: ride.id,
             driverId: driverId,
+            expectedFareIqd: ride.fareAmountIqd,
           );
       if (!mounted) return;
       NotificationService.markAndroidDriverAccepted(ride.id);

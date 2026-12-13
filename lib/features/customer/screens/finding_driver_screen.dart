@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_ride_waiting_map_view.dart';
@@ -186,12 +187,13 @@ class _FindingDriverScreenState extends State<FindingDriverScreen>
           ),
           child: SafeArea(
             top: false,
+            bottom: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 AppSpacing.lg,
                 AppSpacing.sm,
                 AppSpacing.lg,
-                AppSpacing.lg,
+                AppSpacing.lg + SystemNavigationPadding.inset(context),
               ),
               child: AppFloatingPanel(
                 child: Column(
@@ -214,6 +216,20 @@ class _FindingDriverScreenState extends State<FindingDriverScreen>
                       _waitingForDrivers
                           ? l10n.noDriversInDistrict
                           : l10n.findingDriverSubtitle,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: AppBrandAssets.brandMuted,
+                          ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Text(
+                      ride.fareEscalationAmountIqd > 0
+                          ? (l10n.localeName.startsWith('ar')
+                              ? 'الأجرة الحالية ${context.read<AppState>().pricingService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'
+                              : 'Current fare ${context.read<AppState>().pricingService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}')
+                          : (l10n.localeName.startsWith('ar')
+                              ? 'الأجرة ${context.read<AppState>().pricingService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'
+                              : 'Fare ${context.read<AppState>().pricingService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'),
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                             color: AppBrandAssets.brandMuted,

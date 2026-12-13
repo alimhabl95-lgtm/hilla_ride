@@ -13,6 +13,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_live_map_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_main_side_nav.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_notifications_center_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_people_workspace.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_fare_escalation_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
@@ -108,6 +109,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminFinancialRequestsPage();
       case AdminMainNav.pricing:
         return const AdminPricingPanel();
+      case AdminMainNav.fareEscalation:
+        return const AdminFareEscalationPanel();
       case AdminMainNav.serviceAreas:
         return const AdminServiceAreaTree();
       case AdminMainNav.places:

@@ -91,6 +91,13 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
       return;
     }
     final data = snapshot.data();
+    if (data != null) {
+      final next = Ride.fromMap(snapshot.id, data);
+      if (next.fareAmountIqd != _ride?.fareAmountIqd ||
+          next.status != _ride?.status) {
+        setState(() => _ride = next);
+      }
+    }
     final status = data?['status'] as String? ?? '';
     if (status == RideStatus.cancelled.value) {
       NotificationService.clearDriverRideOffer(widget.rideId);
@@ -229,6 +236,7 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
       await context.read<AppState>().rideService.acceptRide(
             rideId: ride.id,
             driverId: driverId,
+            expectedFareIqd: ride.fareAmountIqd,
           );
       if (!mounted) return;
       NotificationService.markAndroidDriverAccepted(ride.id);

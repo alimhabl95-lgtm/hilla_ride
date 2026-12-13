@@ -1129,6 +1129,7 @@ class DriverService {
       'heading': heading,
       'geohash': Geohash.encode(position.latitude, position.longitude),
       'locationUpdatedAt': FieldValue.serverTimestamp(),
+      'supportsFareEscalation': true,
     });
   }
 
@@ -1473,6 +1474,8 @@ class RideService {
     bool loyaltyFreeRide = false,
     ReferralRideQuote? referral,
     String? referralRequestId,
+    bool fareEscalationConsent = false,
+    int fareEscalationMaxIqd = 0,
   }) async {
     if (referral != null &&
         (referralRequestId == null ||
@@ -1572,6 +1575,10 @@ class RideService {
         if (promoDiscountIqd > 0) 'promoDiscountIqd': promoDiscountIqd,
         if (promoCode.isNotEmpty) 'promoCode': promoCode,
         if (loyaltyFreeRide) 'loyaltyFreeRide': true,
+        if (fareEscalationConsent) ...{
+          'fareEscalationConsent': true,
+          'fareEscalationMaxIqd': fareEscalationMaxIqd,
+        },
       });
       final data = Map<String, dynamic>.from(result.data as Map? ?? {});
       final rideId = data['rideId'] as String? ?? '';
@@ -1998,6 +2005,7 @@ class RideService {
   Future<void> acceptRide({
     required String rideId,
     required String driverId,
+    int? expectedFareIqd,
   }) async {
     try {
       await _functions
@@ -2005,7 +2013,10 @@ class RideService {
             'acceptRide',
             options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
           )
-          .call({'rideId': rideId});
+          .call({
+            'rideId': rideId,
+            if (expectedFareIqd != null) 'expectedFareIqd': expectedFareIqd,
+          });
       NotificationService.clearDriverRideOffer(rideId);
     } catch (error) {
       _rethrowRideCallable(error);

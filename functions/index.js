@@ -4586,6 +4586,16 @@ exports.expireUnacceptedRideRequests = functions.pubsub
         maxAgeMs: UNACCEPTED_RIDE_MAX_AGE_MS,
       });
     }
+    try {
+      const escalation = await ridesRuntime.runFareEscalationPass(nowMs);
+      if (escalation.increased > 0) {
+        functions.logger.info("fare escalation pass", escalation);
+      }
+    } catch (error) {
+      functions.logger.warn("fare escalation pass failed", {
+        message: error && error.message ? error.message : String(error),
+      });
+    }
     return null;
   });
 

@@ -8,6 +8,7 @@ import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_ride_waiting_map_view.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -73,12 +74,13 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
               ),
               child: SafeArea(
                 top: false,
+                bottom: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     AppSpacing.lg,
                     AppSpacing.sm,
                     AppSpacing.lg,
-                    AppSpacing.lg,
+                    AppSpacing.lg + SystemNavigationPadding.inset(context),
                   ),
                   child: AppFloatingPanel(
                     child: Column(
@@ -105,6 +107,20 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                                     color: AppBrandAssets.brandNavy,
                                   ),
                           textAlign: TextAlign.center,
+                        ),
+                        const SizedBox(height: AppSpacing.sm),
+                        Text(
+                          ride.fareEscalationAmountIqd > 0
+                              ? (l10n.localeName.startsWith('ar')
+                                  ? 'الأجرة الحالية ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'
+                                  : 'Current fare ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}')
+                              : (l10n.localeName.startsWith('ar')
+                                  ? 'الأجرة ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'
+                                  : 'Fare ${_fareService.formatIqd(ride.fareAmountIqd, locale: l10n.localeName)}'),
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                color: AppBrandAssets.brandMuted,
+                              ),
                         ),
                         if (customerCanCancelRide(ride.status)) ...[
                           const SizedBox(height: AppSpacing.xxxl),

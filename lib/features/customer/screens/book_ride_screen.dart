@@ -1,8 +1,10 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/fare_escalation_config.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -10,6 +12,7 @@ import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
@@ -73,6 +76,18 @@ class _BookRideScreenState extends State<BookRideScreen> {
   var _referralNeedsRefresh = false;
   String? _quoteError;
   double _maxDistanceKm = PricingConfig.defaultMaxDistanceKm;
+  FareEscalationConfig _escalation = FareEscalationConfig.disabled;
+  var _approveEscalation = false;
+
+  bool _escalationApplies(RideQuote quote) {
+    final loyalty = _promoApplication?.promoCode == 'LOYALTY' ||
+        widget.user.hasLoyaltyFreeRide;
+    return _escalation.offersFor(
+      distanceKm: quote.distanceKm,
+      subDistrictId: widget.subDistrictId,
+      loyaltyOrReferral: loyalty || _referralQuote != null,
+    );
+  }
 
   @override
   void initState() {
@@ -162,12 +177,34 @@ class _BookRideScreenState extends State<BookRideScreen> {
           ? null
           : await _quoteReferral(app.referralService, quote);
       if (!mounted) return;
+      var escalation = FareEscalationConfig.disabled;
+      try {
+        final doc = await FirebaseFirestore.instance
+            .collection('config')
+            .doc('pricing')
+            .get();
+        final raw = doc.data()?['fareEscalation'];
+        escalation = FareEscalationConfig.fromMap(
+          raw is Map ? Map<String, dynamic>.from(raw) : null,
+        );
+      } catch (_) {}
+
+      if (!mounted) return;
+      final loyalty = promo?.promoCode == 'LOYALTY' ||
+          widget.user.hasLoyaltyFreeRide;
+      final canEscalate = escalation.offersFor(
+        distanceKm: quote.distanceKm,
+        subDistrictId: widget.subDistrictId,
+        loyaltyOrReferral: loyalty || referral != null,
+      );
 
       setState(() {
         _quote = quote;
         _promoApplication = promo;
         _referralQuote = referral;
         _maxDistanceKm = pricingConfig.maxDistanceKm;
+        _escalation = escalation;
+        if (!canEscalate) _approveEscalation = false;
       });
     } catch (error) {
       if (!mounted) return;
@@ -262,6 +299,9 @@ class _BookRideScreenState extends State<BookRideScreen> {
         loyaltyFreeRide: isLoyalty,
         referral: referral,
         referralRequestId: _referralRequestId,
+        fareEscalationConsent:
+            _approveEscalation && _escalationApplies(quote),
+        fareEscalationMaxIqd: _escalation.maxAdditionalIqd,
       );
 
       if (!mounted) return;
@@ -323,6 +363,10 @@ class _BookRideScreenState extends State<BookRideScreen> {
                 isAr
                     ? 'يلزم تحديث التطبيق قبل إنشاء مشوار جديد'
                     : 'Update the app before requesting a new ride',
+              'fare_escalation_changed' =>
+                isAr
+                    ? 'تغير حد زيادة الأجرة. راجع السعر ثم أعد الحجز'
+                    : 'The fare-increase limit changed. Review the fare and book again',
               _ => l10n.bookRideFailed,
             }
           : l10n.bookRideFailed;
@@ -351,6 +395,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
       backgroundColor: AppBrandAssets.brandSurface,
       appBar: AppBar(title: Text(l10n.bookRideTitle)),
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             Expanded(
@@ -532,6 +577,43 @@ class _BookRideScreenState extends State<BookRideScreen> {
                           ],
                         ),
                       ),
+                      if (_escalationApplies(quote)) ...[
+                        const SizedBox(height: AppSpacing.md),
+                        AppCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                isAr
+                                    ? 'في حال عدم قبول مشوارك، يمكن زيادة الأجرة تدريجياً بحد أقصى ${_escalation.maximumFareIncreaseIqd} دينار للحصول على كابتن.'
+                                    : 'If your ride is not accepted, the fare can rise gradually by up to ${_escalation.maximumFareIncreaseIqd} IQD to find a driver.',
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                isAr
+                                    ? 'الأجرة الأصلية ${pricing.formatIqd(displayFare!, locale: l10n.localeName)} • الحد الأقصى ${pricing.formatIqd(displayFare + _escalation.maximumFareIncreaseIqd, locale: l10n.localeName)}'
+                                    : 'Original fare ${pricing.formatIqd(displayFare, locale: l10n.localeName)} • Maximum ${pricing.formatIqd(displayFare + _escalation.maximumFareIncreaseIqd, locale: l10n.localeName)}',
+                              ),
+                              SwitchListTile(
+                                contentPadding: EdgeInsets.zero,
+                                value: _approveEscalation,
+                                title: Text(
+                                  isAr
+                                      ? 'الموافقة على الزيادة التلقائية'
+                                      : 'Approve automatic fare increase',
+                                ),
+                                subtitle: Text(
+                                  isAr
+                                      ? 'بدون الموافقة يستمر البحث بالأجرة الأصلية'
+                                      : 'Without approval, the search stays at the original fare',
+                                ),
+                                onChanged: (value) =>
+                                    setState(() => _approveEscalation = value),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: AppSpacing.md),
                       Row(
                         children: [
@@ -575,7 +657,12 @@ class _BookRideScreenState extends State<BookRideScreen> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.lg + SystemNavigationPadding.inset(context),
+              ),
               child: AppPrimaryButton(
                 label: _referralNeedsRefresh
                     ? (isAr ? 'تحديث الأجرة' : 'Refresh fare')

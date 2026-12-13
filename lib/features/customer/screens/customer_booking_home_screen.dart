@@ -14,11 +14,13 @@ import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
+import 'package:hilla_ride/features/customer/screens/customer_saved_places_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/commercial_ad_surfaces.dart';
 import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_daily_popup.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
@@ -57,6 +59,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    SavedPlaceNavigation.apply = _applySavedPlace;
     ServiceAreaCatalog.instance.addListener(_onAreas);
     WidgetsBinding.instance.addPostFrameCallback((_) => _refreshLocation());
   }
@@ -64,6 +67,9 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (SavedPlaceNavigation.apply == _applySavedPlace) {
+      SavedPlaceNavigation.apply = null;
+    }
     ServiceAreaCatalog.instance.removeListener(_onAreas);
     super.dispose();
   }
@@ -175,11 +181,10 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
       _subDistrictId = subId;
     });
 
-    try {
-      final region = RegionSearchContext(
-        districtId: districtId,
-        subDistrictId: subId,
-      );
+    final region = RegionSearchContext(
+      districtId: districtId,
+      subDistrictId: subId,
+    );
       final pickup = await Navigator.of(context).push<PlaceResult>(
         MaterialPageRoute(
           builder: (_) => GoogleMapPinPickerScreen(
@@ -234,6 +239,110 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     } finally {
       if (mounted) setState(() => _booking = false);
     }
+  }
+
+  void _applySavedPlace(SavedPlace place, {required bool asPickup}) {
+    unawaited(_bookFromSaved(place, asPickup: asPickup));
+  }
+
+  Future<void> _bookFromSaved(
+    SavedPlace place, {
+    required bool asPickup,
+  }) async {
+    if (_booking) return;
+    final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
+    final subId = _subDistrictId;
+    if (subId == null || subId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'اختر منطقة الانطلاق أولاً' : 'Choose a pickup area first',
+          ),
+        ),
+      );
+      return;
+    }
+    final saved = PlaceResult(
+      label: place.label,
+      latitude: place.latitude,
+      longitude: place.longitude,
+    );
+    final point = LatLng(place.latitude, place.longitude);
+    final districtId = _districtFor(subId);
+    final catalog = ServiceAreaCatalog.instance;
+    if (catalog.hasSynced) {
+      final error = asPickup
+          ? catalog.validateForNewRide(
+              districtId: districtId,
+              subDistrictId: subId,
+              pickup: point,
+            )
+          : (catalog.isWithinAnyActiveArea(point) ? null : 'outside_area');
+      if (error != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.searchOutsideRegion)),
+        );
+        return;
+      }
+    }
+    setState(() => _booking = true);
+    try {
+      final region = RegionSearchContext(
+        districtId: districtId,
+        subDistrictId: subId,
+      );
+      var pickup = asPickup ? saved : null;
+      var destination = asPickup ? null : saved;
+      if (pickup == null) {
+        pickup = await Navigator.of(context).push<PlaceResult>(
+          MaterialPageRoute(
+            builder: (_) => GoogleMapPinPickerScreen(
+              title: l10n.pickup,
+              confirmLabel: l10n.confirmPickupPoint,
+              region: region,
+              isPickup: true,
+              centerOnGps: true,
+              initialPoint: point,
+            ),
+          ),
+        );
+        if (pickup == null || !mounted) return;
+      }
+      if (destination == null) {
+        destination = await Navigator.of(context).push<PlaceResult>(
+          MaterialPageRoute(
+            builder: (_) => GoogleMapPinPickerScreen(
+              title: l10n.destination,
+              confirmLabel: l10n.confirmArrivalPoint,
+              region: region,
+              isPickup: false,
+              initialPoint: LatLng(pickup!.latitude, pickup.longitude),
+              keptMarker: LatLng(pickup.latitude, pickup.longitude),
+            ),
+          ),
+        );
+        if (destination == null || !mounted) return;
+      }
+      if (!RideLocationRules.areDistinctPlaces(pickup, destination)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.pickupDestinationMustDiffer)),
+        );
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => BookRideScreen(
+            user: widget.user,
+            pickup: pickup!,
+            destination: destination!,
+            districtId: districtId,
+            subDistrictId: subId,
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _booking = false);
     }
@@ -371,10 +480,13 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
               ],
             ),
           ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              8 + SystemNavigationPadding.inset(context),
+            ),
               child: SizedBox(
                 height: 56,
                 width: double.infinity,
@@ -405,7 +517,6 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                       : Text(l10n.bookRideConfirmButton),
                 ),
               ),
-            ),
           ),
         ],
       ),
