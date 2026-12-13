@@ -19,6 +19,7 @@ enum RideAlertType {
   driverRideRequest,
   customerRideAccepted,
   chatMessage,
+  driverRideReminder,
 }
 
 class RideAlertEvent {
@@ -480,6 +481,20 @@ class NotificationService {
   }
 
   static void notifyDriverRideIfNew(Ride ride) => _notifyDriverRideIfNew(ride);
+
+  static Future<void> notifyDriverRideReminder({
+    required String title,
+    required String body,
+    required String rideId,
+  }) {
+    return _triggerRideAlert(
+      type: RideAlertType.driverRideReminder,
+      title: title,
+      body: body,
+      rideId: rideId,
+      showInAppAlert: false,
+    );
+  }
 
   static bool wasDriverOfferSuppressed(String rideId) =>
       _suppressedDriverRideIds.contains(rideId);
@@ -1277,7 +1292,8 @@ class NotificationService {
     required String body,
     String? rideId,
   }) async {
-    final isDriver = type == RideAlertType.driverRideRequest;
+    final isDriver = type == RideAlertType.driverRideRequest ||
+        type == RideAlertType.driverRideReminder;
     final isChat = type == RideAlertType.chatMessage;
     final channelId = isDriver
         ? _driverChannelId

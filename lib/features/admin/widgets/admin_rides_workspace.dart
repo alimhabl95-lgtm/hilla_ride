@@ -3,6 +3,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/manager_permissions.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_live_map_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_cancelled_ride_monitor.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_operation_panels.dart';
 
 class AdminRidesWorkspace extends StatelessWidget {
@@ -33,11 +34,15 @@ class AdminRidesWorkspace extends StatelessWidget {
       tabs.add((isAr ? 'السجل' : 'History', const AdminRideHistoryPanel()));
       tabs.add((
         isAr ? 'ألغاها السائق' : 'Cancelled by drivers',
-        const AdminCancelledRidesPanel(cancelledByDriver: true),
+        const AdminCancelledRideMonitorPanel(cancelledByDriver: true),
       ));
       tabs.add((
         isAr ? 'ألغاها الزبون' : 'Cancelled by customers',
-        const AdminCancelledRidesPanel(cancelledByDriver: false),
+        const AdminCancelledRideMonitorPanel(cancelledByDriver: false),
+      ));
+      tabs.add((
+        isAr ? 'مراقبة الإلغاء' : 'Cancel monitoring',
+        const AdminCancelledRideMonitorPanel(),
       ));
     }
 

@@ -21,6 +21,7 @@ import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/driver_marker_cluster.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
@@ -852,7 +853,12 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
               clipBehavior: Clip.antiAlias,
               child: SafeArea(
                 top: false,
-                child: Column(
+                bottom: false,
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    bottom: SystemNavigationPadding.inset(context),
+                  ),
+                  child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     RideSearchPanel(
@@ -881,6 +887,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
                   bookRideLoading: _isOpeningBookRide,
                     ),
                   ],
+                ),
                 ),
               ),
             ),

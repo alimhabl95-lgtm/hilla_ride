@@ -11,6 +11,11 @@ const {
   escalationDecision: fareEscalationDecision,
   commissionSettlement: fareEscalationSettlement,
 } = require("./fare_escalation");
+const {
+  acceptanceMonitoringFields,
+  cancellationMonitoringFields,
+  customerBookingLocationFields,
+} = require("./ride_monitoring");
 const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
 const { createdAtMillis } = require("./ride_request_expiry");
@@ -1022,6 +1027,7 @@ function createRidesModule({
           ? { loyaltyPromotionId, loyaltyReservedIqd }
           : {}),
         ...fareEscalationFields,
+        ...customerBookingLocationFields(data),
         ...(reservation ? {
           referralVersion: REFERRAL_VERSION, referralRewardId: booking.rewardId,
           referralDiscountIqd: reservation.discountIqd, referralSettlement: "reserved",
@@ -1182,6 +1188,7 @@ function createRidesModule({
         }
       }
 
+      const monitoring = acceptanceMonitoringFields(driver, ride);
       tx.update(rideRef, {
         driverId,
         status: "accepted",
@@ -1195,6 +1202,7 @@ function createRidesModule({
             }
           : {}),
         notifyCustomer: true,
+        ...monitoring,
       });
       tx.update(driverRef, {
         hasActiveRide: true,
@@ -1207,9 +1215,42 @@ function createRidesModule({
         districtId: String(ride.districtId || ""),
         subDistrictId: String(ride.subDistrictId || ""),
         acceptedAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...monitoring,
       });
     });
 
+    return { ok: true };
+  });
+
+  const markArrivedAtPickup = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+    }
+    const rideId = String(data.rideId || "").trim();
+    if (!rideId) {
+      throw new functions.https.HttpsError("invalid-argument", "rideId required.");
+    }
+    const rideRef = db().collection("rides").doc(rideId);
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) {
+        throw new functions.https.HttpsError("not-found", "ride_not_found");
+      }
+      const ride = snap.data() || {};
+      if (String(ride.driverId || "") !== context.auth.uid) {
+        throw new functions.https.HttpsError("permission-denied", "Not your ride.");
+      }
+      if (String(ride.status || "") !== "accepted") {
+        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      }
+      if (ride.driverArrivedAtPickupAt) return;
+      tx.update(rideRef, {
+        driverArrivedAtPickupAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+      tx.update(db().collection("drivers").doc(context.auth.uid), {
+        operationalStatus: "atPickup",
+      });
+    });
     return { ok: true };
   });
 
@@ -1671,6 +1712,18 @@ function createRidesModule({
         const release = ride.referralVersion === REFERRAL_VERSION
           ? await referrals.readTransition(tx, rideId, "released") : null;
         release?.write();
+        let driverSnapForCancel = null;
+        if (assignedDriverId) {
+          driverSnapForCancel = await tx.get(
+            db().collection("drivers").doc(assignedDriverId),
+          );
+        }
+        const cancelReason = String(data.cancelReason || data.reason || "").trim();
+        const monitoring = cancellationMonitoringFields(
+          driverSnapForCancel ? driverSnapForCancel.data() || {} : {},
+          ride,
+          status,
+        );
         tx.update(rideRef, {
           status: "cancelled",
           cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -1678,6 +1731,8 @@ function createRidesModule({
           offeredDriverIds: [],
           notifyDrivers: false,
           notifyCustomer: false,
+          ...(cancelReason ? { cancelReason } : {}),
+          ...monitoring,
           ...(release ? { referralSettlement: "released" } : {}),
         });
       }
@@ -2007,6 +2062,7 @@ function createRidesModule({
     createRide,
     createReferralRide,
     acceptRide,
+    markArrivedAtPickup,
     rejectRide,
     startRide,
     endRideAwaitingCash,

@@ -6651,6 +6651,7 @@ const helpCenter = createHelpCenter({
 });
 exports.adminSaveHelpCenter = helpCenter.adminSaveHelpCenter;
 exports.acceptRide = ridesRuntime.acceptRide;
+exports.markArrivedAtPickup = ridesRuntime.markArrivedAtPickup;
 exports.rejectRide = ridesRuntime.rejectRide;
 exports.startRide = ridesRuntime.startRide;
 exports.endRideAwaitingCash = ridesRuntime.endRideAwaitingCash;

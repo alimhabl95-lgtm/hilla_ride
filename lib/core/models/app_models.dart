@@ -713,6 +713,21 @@ class Ride {
     this.rideNumber = '',
     this.cancelledBy = '',
     this.cancelledAt,
+    this.cancelReason = '',
+    this.statusBeforeCancel = '',
+    this.acceptedAt,
+    this.driverArrivedAtPickupAt,
+    this.startedAt,
+    this.distanceKm = 0,
+    this.acceptanceDistanceToPickupM,
+    this.acceptanceGpsAccuracyM,
+    this.acceptanceGpsAtMs,
+    this.cancelDistanceToPickupM,
+    this.cancelDistanceToDestinationM,
+    this.cancelDistanceToCustomerM,
+    this.cancelGpsAccuracyM,
+    this.cancelGpsAtMs,
+    this.cancelNearDestinationReview = false,
     this.pickupLabelAr = '',
     this.destinationLabelAr = '',
   });
@@ -754,8 +769,31 @@ class Ride {
   final String rideNumber;
   final String cancelledBy;
   final DateTime? cancelledAt;
+  final String cancelReason;
+  final String statusBeforeCancel;
+  final DateTime? acceptedAt;
+  final DateTime? driverArrivedAtPickupAt;
+  final DateTime? startedAt;
+  final double distanceKm;
+  final double? acceptanceDistanceToPickupM;
+  final double? acceptanceGpsAccuracyM;
+  final int? acceptanceGpsAtMs;
+  final double? cancelDistanceToPickupM;
+  final double? cancelDistanceToDestinationM;
+  final double? cancelDistanceToCustomerM;
+  final double? cancelGpsAccuracyM;
+  final int? cancelGpsAtMs;
+  final bool cancelNearDestinationReview;
 
   bool get isCashPaymentComplete => cashCollectedByDriver;
+
+  Duration? get acceptanceToCancelElapsed {
+    final accepted = acceptedAt;
+    final cancelled = cancelledAt;
+    if (accepted == null || cancelled == null) return null;
+    if (cancelled.isBefore(accepted)) return null;
+    return cancelled.difference(accepted);
+  }
 
   String localizedPickup({required bool isAr}) =>
       isAr && pickupLabelAr.trim().isNotEmpty ? pickupLabelAr : pickupLabel;
@@ -858,6 +896,28 @@ class Ride {
       rideNumber: asText(data['rideNumber']),
       cancelledBy: asText(data['cancelledBy']),
       cancelledAt: (data['cancelledAt'] as dynamic)?.toDate() as DateTime?,
+      cancelReason: asText(data['cancelReason']),
+      statusBeforeCancel: asText(data['statusBeforeCancel']),
+      acceptedAt: (data['acceptedAt'] as dynamic)?.toDate() as DateTime?,
+      driverArrivedAtPickupAt:
+          (data['driverArrivedAtPickupAt'] as dynamic)?.toDate() as DateTime?,
+      startedAt: (data['startedAt'] as dynamic)?.toDate() as DateTime?,
+      distanceKm: (data['distanceKm'] as num?)?.toDouble() ?? 0,
+      acceptanceDistanceToPickupM:
+          (data['acceptanceDistanceToPickupM'] as num?)?.toDouble(),
+      acceptanceGpsAccuracyM:
+          (data['acceptanceGpsAccuracyM'] as num?)?.toDouble(),
+      acceptanceGpsAtMs: (data['acceptanceGpsAtMs'] as num?)?.toInt(),
+      cancelDistanceToPickupM:
+          (data['cancelDistanceToPickupM'] as num?)?.toDouble(),
+      cancelDistanceToDestinationM:
+          (data['cancelDistanceToDestinationM'] as num?)?.toDouble(),
+      cancelDistanceToCustomerM:
+          (data['cancelDistanceToCustomerM'] as num?)?.toDouble(),
+      cancelGpsAccuracyM: (data['cancelGpsAccuracyM'] as num?)?.toDouble(),
+      cancelGpsAtMs: (data['cancelGpsAtMs'] as num?)?.toInt(),
+      cancelNearDestinationReview:
+          data['cancelNearDestinationReview'] == true,
     );
   }
 

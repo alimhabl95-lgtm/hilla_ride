@@ -14,6 +14,7 @@ import 'package:hilla_ride/core/utils/android_waze_navigation.dart';
 import 'package:hilla_ride/core/utils/driver_place_label.dart';
 import 'package:hilla_ride/core/utils/driver_accepted_ride_preview.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
+import 'package:hilla_ride/features/driver/driver_ride_reminder_host.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_android_side_menu.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_controls.dart';
@@ -387,7 +388,20 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                             }
                             if (activeRide != null) {
                               final panelRide = activeRide;
-                              return _ActiveRidePanel(
+                              final arrived = _arrivedAtPickupRideIds
+                                  .contains(panelRide.id);
+                              void markArrived() {
+                                setState(() {
+                                  _arrivedAtPickupRideIds.add(panelRide.id);
+                                });
+                                unawaited(
+                                  context
+                                      .read<AppState>()
+                                      .rideService
+                                      .markArrivedAtPickup(panelRide.id),
+                                );
+                              }
+                              final panel = _ActiveRidePanel(
                                 ride: panelRide,
                                 driver: driver,
                                 l10n: l10n,
@@ -396,14 +410,18 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                 runRideAction: _runRideAction,
                                 actionButton: _actionButton,
                                 onConfirmCash: _confirmCashCollected,
-                                arrivedAtPickup: _arrivedAtPickupRideIds
-                                    .contains(panelRide.id),
-                                onArrivedAtPickup: () {
-                                  setState(() {
-                                    _arrivedAtPickupRideIds.add(panelRide.id);
-                                  });
-                                },
+                                arrivedAtPickup: arrived,
+                                onArrivedAtPickup: markArrived,
                               );
+                              if (panelRide.status == RideStatus.accepted) {
+                                return DriverRideReminderHost(
+                                  ride: panelRide,
+                                  arrivedAtPickup: arrived,
+                                  onArrivedPressed: markArrived,
+                                  child: panel,
+                                );
+                              }
+                              return panel;
                             }
 
                             return DriverIdleDashboard(

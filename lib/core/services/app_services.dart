@@ -1129,6 +1129,7 @@ class DriverService {
       'heading': heading,
       'geohash': Geohash.encode(position.latitude, position.longitude),
       'locationUpdatedAt': FieldValue.serverTimestamp(),
+      if (position.accuracy.isFinite) 'accuracyM': position.accuracy,
       'supportsFareEscalation': true,
     });
   }
@@ -2033,6 +2034,16 @@ class RideService {
     } catch (error) {
       // Still clear local offer so the driver is not stuck on a dead request.
       NotificationService.clearDriverRideOffer(rideId);
+      _rethrowRideCallable(error);
+    }
+  }
+
+  Future<void> markArrivedAtPickup(String rideId) async {
+    try {
+      await _functions
+          .httpsCallable('markArrivedAtPickup')
+          .call({'rideId': rideId});
+    } catch (error) {
       _rethrowRideCallable(error);
     }
   }

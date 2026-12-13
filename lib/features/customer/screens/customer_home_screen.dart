@@ -12,6 +12,7 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/widgets/app_map.dart';
 import 'package:hilla_ride/core/widgets/place_picker_field.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/features/customer/screens/active_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/map_picker_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -324,8 +325,14 @@ class _CustomerHomeScreenState extends State<CustomerHomeScreen> {
               clipBehavior: Clip.antiAlias,
               child: SafeArea(
                 top: false,
+                bottom: false,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    12,
+                    20,
+                    20 + SystemNavigationPadding.inset(context),
+                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
