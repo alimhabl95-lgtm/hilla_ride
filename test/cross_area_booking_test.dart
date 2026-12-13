@@ -210,26 +210,67 @@ void main() {
     expect(overRoadDistance.block, RideQuoteBlock.distanceLimit);
   });
 
-  test('a remote 25 km maximum prices a 22 km trip without a rebuild', () {
-    const area = PricingConfig(
-      maxDistanceKm: 20,
-      brackets: [
-        PricingBracket(minKm: 0, maxKm: 20, priceIqd: 5000),
-      ],
+  test('a maximum above the fare brackets is rejected and is not priced', () {
+    const hashimiyahBrackets = [
+      PricingBracket(minKm: 0, maxKm: 20, priceIqd: 5000),
+    ];
+    const shomaliBrackets = [
+      PricingBracket(minKm: 0, maxKm: 15, priceIqd: 3500),
+    ];
+    final tables = {
+      'pricing_hashimiyah': hashimiyahBrackets,
+      'pricing_shomali': shomaliBrackets,
+    };
+
+    final tooHigh = uncoveredPricingTables(
+      maxTripDistanceKm: 25,
+      tables: tables,
+    );
+    expect(
+      tooHigh.map((gap) => gap.tableId),
+      containsAll(['pricing_hashimiyah', 'pricing_shomali']),
     );
 
-    expect(quoteForDistance(22, area).canBook, isFalse);
+    final atShortestCoverage = uncoveredPricingTables(
+      maxTripDistanceKm: 15,
+      tables: tables,
+    );
+    expect(atShortestCoverage, isEmpty);
 
-    final live = applyEffectiveMaxTripDistance(
+    final aboveOneTable = uncoveredPricingTables(
+      maxTripDistanceKm: 20,
+      tables: tables,
+    );
+    expect(aboveOneTable.single.tableId, 'pricing_shomali');
+    expect(aboveOneTable.single.coveredKm, 15);
+
+    const area = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: hashimiyahBrackets,
+    );
+    final raisedWithoutBrackets = applyEffectiveMaxTripDistance(
       area,
       globalMaxTripDistanceKm: 25,
     );
-    final quote = quoteForDistance(22, live);
-    expect(live.maxDistanceKm, 25);
-    expect(quote.canBook, isTrue);
-    expect(quote.fareIqd, 5000);
-    expect(quoteForDistance(25, live).canBook, isTrue);
-    expect(quoteForDistance(25.01, live).canBook, isFalse);
+    expect(quoteForDistance(22, raisedWithoutBrackets).canBook, isFalse);
+
+    const covered = PricingConfig(
+      maxDistanceKm: 25,
+      brackets: [
+        PricingBracket(minKm: 0, maxKm: 25, priceIqd: 6000),
+      ],
+    );
+    expect(
+      uncoveredPricingTables(
+        maxTripDistanceKm: 25,
+        tables: {'pricing_hashimiyah': covered.brackets},
+      ),
+      isEmpty,
+    );
+    expect(quoteForDistance(22, covered).canBook, isTrue);
+    expect(quoteForDistance(22, covered).fareIqd, 6000);
+    expect(quoteForDistance(25, covered).canBook, isTrue);
+    expect(quoteForDistance(25.01, covered).canBook, isFalse);
   });
 
   test('service-area coverage radius is not the trip maximum', () {

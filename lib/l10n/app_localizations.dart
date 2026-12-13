@@ -1412,6 +1412,12 @@ abstract class AppLocalizations {
   /// **'Save maximum trip distance'**
   String get saveMaxTripDistance;
 
+  /// No description provided for @maxTripDistanceNotCovered.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot set the maximum trip distance to {km} km. These pricing tables do not cover it: {areas}. Add fare brackets that reach {km} km first.'**
+  String maxTripDistanceNotCovered(String km, String areas);
+
   /// No description provided for @priceBracketsTitle.
   ///
   /// In en, this message translates to:

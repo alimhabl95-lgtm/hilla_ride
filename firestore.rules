@@ -592,13 +592,21 @@ service cloud.firestore {
 
           || configId.matches('promo_.+')
 
+          || configId == 'cross_area_pricing'
+
+          || configId.matches('cross_area_pricing_.+')
+
         );
 
       allow write: if (
 
         hasPermission('pricing')
 
-        && configId.matches('pricing_.+')
+        && (
+          configId.matches('pricing_.+')
+          || configId == 'cross_area_pricing'
+          || configId.matches('cross_area_pricing_.+')
+        )
 
       ) || (
 
@@ -611,6 +619,11 @@ service cloud.firestore {
     }
 
 
+
+    match /pricingHistory/{entryId} {
+      allow read, create: if hasPermission('pricing');
+      allow update, delete: if false;
+    }
 
     match /config/monthly_prize {
 

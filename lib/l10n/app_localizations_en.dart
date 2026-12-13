@@ -726,6 +726,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveMaxTripDistance => 'Save maximum trip distance';
 
   @override
+  String maxTripDistanceNotCovered(String km, String areas) {
+    return 'Cannot set the maximum trip distance to $km km. These pricing tables do not cover it: $areas. Add fare brackets that reach $km km first.';
+  }
+
+  @override
   String get priceBracketsTitle => 'Distance brackets';
 
   @override

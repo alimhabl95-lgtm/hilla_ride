@@ -77,7 +77,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   ll.LatLng? _lockedPoint;
   var _labelRequest = 0;
   BitmapDescriptor? _keptPin;
-  BitmapDescriptor? _iosSelectionPin;
   var _iosMoving = false;
   var _iosProgrammatic = false;
   var _iosZoomedDuringMove = false;
@@ -101,11 +100,6 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     _cameraTarget = LatLng(_selectedPoint.latitude, _selectedPoint.longitude);
     if (_iosMap) {
       unawaited(_enableIosCenterZoom());
-      unawaited(MapMarkerIcons.selectionPin(isPickup: widget.isPickup).then(
-        (icon) {
-          if (mounted) setState(() => _iosSelectionPin = icon);
-        },
-      ));
     }
     if (widget.keptMarker != null) {
       unawaited(MapMarkerIcons.selectionPin(isPickup: true).then((icon) {
@@ -741,21 +735,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     );
   }
 
-  Set<Marker> _mapMarkers() => {
-    ..._keptMarkers(),
-    if (_iosMap)
-      Marker(
-        markerId: const MarkerId('selected-location'),
-        position: LatLng(_selectedPoint.latitude, _selectedPoint.longitude),
-        icon: _iosSelectionPin ??
-            BitmapDescriptor.defaultMarkerWithHue(
-              widget.isPickup ? BitmapDescriptor.hueOrange : BitmapDescriptor.hueBlue,
-            ),
-        anchor: Offset(0.5, _iosSelectionPin == null ? 1 : 87.5 / 88),
-        consumeTapEvents: true,
-        zIndexInt: 2,
-      ),
-  };
+  Set<Marker> _mapMarkers() => _keptMarkers();
 
   Set<Marker> _keptMarkers() {
     final kept = widget.keptMarker;
@@ -875,9 +855,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               builder: (context, constraints) {
                 _mapSize = constraints.biggest;
                 return Center(
-                  child: _iosMap
-                      ? null
-                      : SelectionMapPin(isPickup: widget.isPickup),
+                  child: SelectionMapPin(isPickup: widget.isPickup),
                 );
               },
             ),

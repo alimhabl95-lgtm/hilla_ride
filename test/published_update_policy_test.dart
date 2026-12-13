@@ -123,4 +123,28 @@ void main() {
     );
     expect(unconfirmed.prompt, AppUpdatePrompt.none);
   });
+
+  test('builds 189 and 190 stay quiet when remote config is unavailable', () {
+    for (final build in [189, 190]) {
+      final decision = decideAppUpdate(
+        config: AppRemoteConfig.defaults,
+        ios: build == 189,
+        currentBuild: build,
+        tripActive: false,
+        storeListsVersion: null,
+      );
+      expect(decision.prompt, AppUpdatePrompt.none);
+    }
+  });
+
+  test('build 196 is not prompted when it is the minimum', () {
+    final decision = decideAppUpdate(
+      config: mandatoryRelease(minimum: 196),
+      ios: false,
+      currentBuild: 196,
+      tripActive: false,
+      storeListsVersion: true,
+    );
+    expect(decision.prompt, AppUpdatePrompt.none);
+  });
 }

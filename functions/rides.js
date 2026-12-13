@@ -20,6 +20,7 @@ const {
   quoteFareFromDistanceKm,
   quoteDistanceKm,
   resolveMaxTripDistanceKm,
+  pricingCategory,
   DEFAULT_MAX_TRIP_KM,
 } = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
@@ -193,6 +194,52 @@ function createRidesModule({
     ],
   };
 
+  async function resolveActiveAreaId(lat, lng) {
+    try {
+      const snap = await db()
+        .collection("serviceSubDistricts")
+        .where("status", "==", "active")
+        .limit(30)
+        .get();
+      for (const doc of snap.docs) {
+        if (pointInsideSub(doc.data() || {}, lat, lng)) return doc.id;
+      }
+    } catch (_) {
+      return "";
+    }
+    return "";
+  }
+
+  async function loadCrossAreaPricing(pickupSubDistrictId) {
+    const sub = String(pickupSubDistrictId || "").trim();
+    const ids = [];
+    if (sub) ids.push(`cross_area_pricing_${sub}`);
+    ids.push("cross_area_pricing");
+    for (const id of ids) {
+      const snap = await db().collection("config").doc(id).get();
+      if (!snap.exists) continue;
+      const data = snap.data() || {};
+      const brackets = Array.isArray(data.brackets) ? data.brackets : [];
+      if (brackets.length === 0) continue;
+      const globalMax = await loadGlobalMaxTripDistanceKm();
+      const maxDistanceKm = resolveMaxTripDistanceKm({
+        areaMaxDistanceKm: data.maxDistanceKm,
+        globalMaxTripDistanceKm: globalMax || data.maxTripDistanceKm,
+        fallback: DEFAULT_MAX_TRIP_KM,
+      });
+      return {
+        maxDistanceKm,
+        maxTripDistanceKm: maxDistanceKm,
+        brackets: brackets.map((bracket) => ({
+          minKm: Number(bracket.minKm) || 0,
+          maxKm: Number(bracket.maxKm) || 0,
+          priceIqd: Math.trunc(Number(bracket.priceIqd) || 0),
+        })).filter((bracket) => bracket.priceIqd > 0 && bracket.maxKm >= bracket.minKm),
+      };
+    }
+    return null;
+  }
+
   async function loadGlobalMaxTripDistanceKm() {
     const snap = await db().collection("config").doc("pricing").get();
     const data = snap.exists ? snap.data() || {} : {};
@@ -299,7 +346,16 @@ function createRidesModule({
       throw new functions.https.HttpsError("invalid-argument", "invalid_distance");
     }
 
-    const pricing = await loadPricingConfig(districtId, subDistrictId);
+    const localPricing = await loadPricingConfig(districtId, subDistrictId);
+    const destinationAreaId = await resolveActiveAreaId(destinationLat, destinationLng);
+    const category = pricingCategory({
+      pickupAreaId: subDistrictId,
+      destinationAreaId,
+    });
+    const crossArea = category === "cross_area"
+      ? await loadCrossAreaPricing(subDistrictId)
+      : null;
+    const pricing = crossArea || localPricing;
     const quote = quoteFareFromDistanceKm(quoteKm, pricing);
     if (!quote.ok) {
       throw new functions.https.HttpsError("failed-precondition", "out_of_service");

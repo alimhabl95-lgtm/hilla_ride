@@ -170,17 +170,6 @@ RideQuote quoteForDistance(
     );
   }
 
-  // A trip inside the remote maximum still has a fare when it is longer
-  // than the last configured bracket.
-  if (brackets.isNotEmpty && distanceKm > brackets.last.maxKm) {
-    return RideQuote(
-      distanceKm: distanceKm,
-      durationMinutes: durationMinutes,
-      fareIqd: brackets.last.priceIqd,
-      isEstimatedDistance: isEstimatedDistance,
-    );
-  }
-
   return RideQuote(
     distanceKm: distanceKm,
     durationMinutes: durationMinutes,
@@ -201,6 +190,52 @@ double resolveMaxTripDistanceKm({
   final area = areaMaxDistanceKm;
   if (area != null && area > 0) return area;
   return fallback;
+}
+
+/// Highest kilometre priced by a fare table.
+double fareBracketCoverageKm(Iterable<PricingBracket> brackets) {
+  var covered = 0.0;
+  for (final bracket in brackets) {
+    if (bracket.maxKm > covered) covered = bracket.maxKm;
+  }
+  return covered;
+}
+
+class PricingCoverageGap {
+  const PricingCoverageGap({required this.tableId, required this.coveredKm});
+
+  final String tableId;
+  final double coveredKm;
+}
+
+/// Tables whose brackets stop before [maxTripDistanceKm].
+/// An empty set of tables is itself a gap: the cap cannot be raised
+/// until at least one pricing table can be checked.
+List<PricingCoverageGap> uncoveredPricingTables({
+  required double maxTripDistanceKm,
+  required Map<String, List<PricingBracket>> tables,
+}) {
+  if (tables.isEmpty) {
+    return const [PricingCoverageGap(tableId: '', coveredKm: 0)];
+  }
+  final gaps = <PricingCoverageGap>[];
+  for (final entry in tables.entries) {
+    final covered = fareBracketCoverageKm(entry.value);
+    if (maxTripDistanceKm > covered + 1e-6) {
+      gaps.add(PricingCoverageGap(tableId: entry.key, coveredKm: covered));
+    }
+  }
+  return gaps;
+}
+
+class TripDistanceNotCovered implements Exception {
+  const TripDistanceNotCovered(this.gaps);
+
+  final List<PricingCoverageGap> gaps;
+
+  @override
+  String toString() =>
+      'TripDistanceNotCovered(${gaps.map((gap) => gap.tableId).join(',')})';
 }
 
 PricingConfig applyEffectiveMaxTripDistance(

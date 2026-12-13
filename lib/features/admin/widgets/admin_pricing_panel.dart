@@ -170,6 +170,37 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
     return PricingConfig(maxDistanceKm: maxDistanceKm, brackets: brackets);
   }
 
+  String _pricingDocId() {
+    final sub = _selectedSubDistrictId?.trim();
+    if (sub != null && sub.isNotEmpty) {
+      return 'pricing_${_selectedDistrictId}_$sub';
+    }
+    return 'pricing_$_selectedDistrictId';
+  }
+
+  void _showCoverageWarning(List<PricingCoverageGap> gaps) {
+    final l10n = AppLocalizations.of(context)!;
+    final areas = gaps
+        .map((gap) {
+          final name = gap.tableId.replaceFirst(RegExp(r'^pricing_'), '');
+          final label = name.isEmpty ? l10n.pricingRulesTitle : name;
+          return '$label (${gap.coveredKm.toStringAsFixed(2)} km)';
+        })
+        .join('، ');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          l10n.maxTripDistanceNotCovered(
+            parseDecimalInput(_maxDistanceController.text)?.toStringAsFixed(2) ??
+                '',
+            areas,
+          ),
+        ),
+        duration: const Duration(seconds: 8),
+      ),
+    );
+  }
+
   Future<void> _saveMaxTripDistance() async {
     final l10n = AppLocalizations.of(context)!;
     final maxDistanceKm = parseDecimalInput(_maxDistanceController.text);
@@ -188,6 +219,9 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.pricingSaved)),
       );
+    } on TripDistanceNotCovered catch (error) {
+      if (!mounted) return;
+      _showCoverageWarning(error.gaps);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -211,6 +245,16 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
     setState(() => _isSaving = true);
     try {
       final pricing = context.read<AppState>().pricingService;
+      final gaps = await pricing.coverageGaps(
+        config.maxDistanceKm,
+        replaceTableId: _pricingDocId(),
+        replacement: config.brackets,
+      );
+      if (gaps.isNotEmpty) {
+        if (!mounted) return;
+        _showCoverageWarning(gaps);
+        return;
+      }
       await pricing.saveConfig(
             districtId: _selectedDistrictId,
             subDistrictId: _selectedSubDistrictId,
@@ -218,6 +262,10 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
           );
       try {
         await pricing.saveMaxTripDistanceKm(config.maxDistanceKm);
+      } on TripDistanceNotCovered catch (error) {
+        if (!mounted) return;
+        _showCoverageWarning(error.gaps);
+        return;
       } catch (_) {
         // Area brackets were saved. The dedicated trip cap is retried from
         // its own button if the global write is unavailable.

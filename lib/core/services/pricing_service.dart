@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
+import 'package:hilla_ride/core/models/cross_area_pricing.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
@@ -354,6 +355,11 @@ class PricingService {
       final callable = _functions.httpsCallable('savePricingConfig');
       await callable.call(payload);
       _configCache[cacheKey] = config;
+      await _recordPricingHistory(
+        tableId: _pricingTableId(districtId, sub),
+        category: 'local',
+        config: config,
+      );
       return;
     } on FirebaseFunctionsException catch (error) {
       if (error.code == 'unauthenticated') {
@@ -400,6 +406,11 @@ class PricingService {
       }
 
       _configCache[cacheKey] = saved;
+      await _recordPricingHistory(
+        tableId: _pricingTableId(districtId, sub),
+        category: 'local',
+        config: saved,
+      );
     } on FirebaseException catch (error) {
       if (kDebugMode) {
         debugPrint('Pricing config save failed: ${error.code} ${error.message}');
@@ -415,10 +426,164 @@ class PricingService {
     );
   }
 
+  Future<Map<String, List<PricingBracket>>> loadPricingBracketTables({
+    String? replaceTableId,
+    List<PricingBracket>? replacement,
+  }) async {
+    final snap = await _firestore.collection('config').get();
+    final tables = <String, List<PricingBracket>>{};
+    for (final doc in snap.docs) {
+      final id = doc.id;
+      final isLocal = id == 'pricing' || id.startsWith('pricing_');
+      final isCrossArea =
+          id == crossAreaDocId || id.startsWith('${crossAreaDocId}_');
+      if (!isLocal && !isCrossArea) continue;
+      final raw = doc.data()['brackets'];
+      if (raw is! List || raw.isEmpty) continue;
+      final brackets = <PricingBracket>[];
+      for (final item in raw) {
+        if (item is! Map) continue;
+        brackets.add(
+          PricingBracket.fromMap(Map<String, dynamic>.from(item)),
+        );
+      }
+      if (brackets.isNotEmpty) tables[id] = brackets;
+    }
+    if (replaceTableId != null && replacement != null) {
+      tables[replaceTableId] = replacement;
+    }
+    return tables;
+  }
+
+  Future<List<PricingCoverageGap>> coverageGaps(
+    double maxTripDistanceKm, {
+    String? replaceTableId,
+    List<PricingBracket>? replacement,
+  }) async {
+    final tables = await loadPricingBracketTables(
+      replaceTableId: replaceTableId,
+      replacement: replacement,
+    );
+    return uncoveredPricingTables(
+      maxTripDistanceKm: maxTripDistanceKm,
+      tables: tables,
+    );
+  }
+
+  static const crossAreaDocId = 'cross_area_pricing';
+
+  String _crossAreaOverrideId(String subDistrictId) =>
+      'cross_area_pricing_${subDistrictId.trim()}';
+
+  Future<PricingConfig?> getCrossAreaConfig({
+    String? pickupSubDistrictId,
+  }) async {
+    final sub = pickupSubDistrictId?.trim();
+    final reads = <Future<PricingConfig?>>[
+      if (sub != null && sub.isNotEmpty)
+        _readDoc(_firestore.collection('config').doc(_crossAreaOverrideId(sub))),
+      _readDoc(_firestore.collection('config').doc(crossAreaDocId)),
+    ];
+    final results = await Future.wait(reads);
+    return selectCrossAreaPricing(
+      areaOverride: results.length == 2 ? results.first : null,
+      globalDefault: results.last,
+    );
+  }
+
+  Future<PricingConfig?> readCrossAreaDocument({
+    String? pickupSubDistrictId,
+  }) {
+    final sub = pickupSubDistrictId?.trim();
+    final docId = sub != null && sub.isNotEmpty
+        ? _crossAreaOverrideId(sub)
+        : crossAreaDocId;
+    return _readDoc(
+      _firestore.collection('config').doc(docId),
+      preferServer: true,
+    );
+  }
+
+  Future<void> saveCrossAreaConfig({
+    required PricingConfig config,
+    String? pickupSubDistrictId,
+  }) async {
+    final globalMax = await readGlobalMaxTripDistanceKm(preferServer: true);
+    final requiredMax = globalMax != null && globalMax > config.maxDistanceKm
+        ? globalMax
+        : config.maxDistanceKm;
+    final issues = validatePricingBrackets(
+      brackets: config.brackets,
+      maxDistanceKm: requiredMax,
+    );
+    if (issues.isNotEmpty) {
+      throw TripDistanceNotCovered([
+        PricingCoverageGap(
+          tableId: issues.join(','),
+          coveredKm: fareBracketCoverageKm(config.brackets),
+        ),
+      ]);
+    }
+    final sub = pickupSubDistrictId?.trim();
+    final docId = sub != null && sub.isNotEmpty
+        ? _crossAreaOverrideId(sub)
+        : crossAreaDocId;
+    await _firestore.collection('config').doc(docId).set({
+      ...config.toMap(),
+      'kind': 'cross_area',
+      if (sub != null && sub.isNotEmpty) 'subDistrictId': sub,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    await _recordPricingHistory(
+      tableId: docId,
+      category: 'cross_area',
+      config: config,
+    );
+  }
+
+  Stream<List<Map<String, dynamic>>> watchPricingHistory() {
+    return _firestore
+        .collection('pricingHistory')
+        .orderBy('createdAt', descending: true)
+        .limit(20)
+        .snapshots()
+        .map((snap) => snap.docs.map((doc) => doc.data()).toList());
+  }
+
+  String _pricingTableId(String districtId, String? subDistrictId) {
+    final sub = subDistrictId?.trim();
+    if (sub != null && sub.isNotEmpty) {
+      return _subDistrictDocId(districtId, sub);
+    }
+    return _districtDocId(districtId);
+  }
+
+  Future<void> _recordPricingHistory({
+    required String tableId,
+    required String category,
+    required PricingConfig config,
+  }) async {
+    try {
+      await _firestore.collection('pricingHistory').add({
+        'tableId': tableId,
+        'category': category,
+        'maxDistanceKm': config.maxDistanceKm,
+        'brackets': config.brackets.map((bracket) => bracket.toMap()).toList(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('Pricing history write failed: $error');
+      }
+    }
+  }
+
   Future<void> saveMaxTripDistanceKm(double maxTripDistanceKm) async {
     if (!(maxTripDistanceKm > 0)) {
       throw ArgumentError.value(maxTripDistanceKm, 'maxTripDistanceKm');
     }
+    final gaps = await coverageGaps(maxTripDistanceKm);
+    if (gaps.isNotEmpty) throw TripDistanceNotCovered(gaps);
 
     try {
       final callable = _functions.httpsCallable('saveMaxTripDistanceKm');
@@ -551,11 +716,24 @@ class PricingService {
       );
     }
 
-    final pricingConfig = config ??
+    final localConfig = config ??
         await getConfig(
           districtId: districtId,
           subDistrictId: subDistrictId,
         );
+    final pickupArea = ServiceAreaCatalog.instance.activeSubForPoint(pickup);
+    final destinationArea =
+        ServiceAreaCatalog.instance.activeSubForPoint(destination);
+    final category = pricingCategoryFor(
+      pickupAreaId: pickupArea?.id ?? subDistrictId,
+      destinationAreaId: destinationArea?.id,
+    );
+    final crossArea = category == RidePricingCategory.crossArea
+        ? await getCrossAreaConfig(pickupSubDistrictId: pickupArea?.id)
+        : null;
+    final pricingConfig = category == RidePricingCategory.crossArea
+        ? (crossArea ?? localConfig)
+        : localConfig;
 
     if (preferFastEstimate) {
       return quickQuote(

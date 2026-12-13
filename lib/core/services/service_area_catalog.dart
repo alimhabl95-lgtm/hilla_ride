@@ -305,7 +305,12 @@ class ServiceAreaCatalog extends ChangeNotifier {
 
   /// True if [point] falls inside any active sub-district's effective
   /// boundary (Admin-drawn polygon, or one synthesized from center + radius).
-  bool isWithinAnyActiveArea(LatLng point) {
+  bool isWithinAnyActiveArea(LatLng point) => activeSubForPoint(point) != null;
+
+  /// The active service area that contains [point], using the same boundary
+  /// rules as booking validation. Null when the point is outside every
+  /// active area.
+  ServiceSubDistrict? activeSubForPoint(LatLng point) {
     for (final sub in _subById.values) {
       if (GeoPolygon.isWithinBoundary(
         point: point,
@@ -313,10 +318,10 @@ class ServiceAreaCatalog extends ChangeNotifier {
         radiusKm: sub.searchRadiusKm,
         storedBoundary: sub.boundary,
       )) {
-        return true;
+        return sub;
       }
     }
-    return false;
+    return null;
   }
 
   /// Validates a district/sub pair for a new ride request.

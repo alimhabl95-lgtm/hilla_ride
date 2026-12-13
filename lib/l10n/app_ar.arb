@@ -253,6 +253,13 @@
   "maxDistanceKmLabel": "الحد الأقصى لمسافة المشوار (كم)",
   "maxTripDistanceHint": "يطبق على الحجوزات الجديدة فوراً دون تحديث التطبيق. لا يقطع المشاوير الجارية. نطاق تغطية منطقة الخدمة منفصل عن هذا الحد.",
   "saveMaxTripDistance": "حفظ الحد الأقصى للمسافة",
+  "maxTripDistanceNotCovered": "لا يمكن رفع الحد الأقصى لمسافة المشوار إلى {km} كم. جداول التسعير التالية لا تغطي هذه المسافة: {areas}. أضف شريحة سعر تصل إلى {km} كم أولاً.",
+  "@maxTripDistanceNotCovered": {
+    "placeholders": {
+      "km": {"type": "String"},
+      "areas": {"type": "String"}
+    }
+  },
   "priceBracketsTitle": "شرائح المسافة",
   "fromKm": "من (كم)",
   "toKm": "إلى (كم)",

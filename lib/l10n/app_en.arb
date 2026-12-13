@@ -253,6 +253,13 @@
   "maxDistanceKmLabel": "Maximum trip distance (km)",
   "maxTripDistanceHint": "Applies to new bookings immediately without an app update. Active rides are not interrupted. Service-area coverage radius stays separate from this limit.",
   "saveMaxTripDistance": "Save maximum trip distance",
+  "maxTripDistanceNotCovered": "Cannot set the maximum trip distance to {km} km. These pricing tables do not cover it: {areas}. Add fare brackets that reach {km} km first.",
+  "@maxTripDistanceNotCovered": {
+    "placeholders": {
+      "km": {"type": "String"},
+      "areas": {"type": "String"}
+    }
+  },
   "priceBracketsTitle": "Distance brackets",
   "fromKm": "From (km)",
   "toKm": "To (km)",

@@ -46,12 +46,36 @@ function quoteFareFromDistanceKm(distanceKm, config) {
   if (distanceKm < Number(first.minKm)) {
     return { ok: true, fareIqd: Math.trunc(Number(first.priceIqd)) };
   }
-
-  const last = brackets[brackets.length - 1];
-  if (distanceKm > Number(last.maxKm)) {
-    return { ok: true, fareIqd: Math.trunc(Number(last.priceIqd)) };
-  }
   return { ok: false, reason: "no_bracket" };
+}
+
+function pricingCategory({ pickupAreaId, destinationAreaId }) {
+  const pickup = String(pickupAreaId || "").trim();
+  const destination = String(destinationAreaId || "").trim();
+  if (!pickup || !destination || pickup === destination) return "local";
+  return "cross_area";
+}
+
+function fareBracketCoverageKm(brackets) {
+  let covered = 0;
+  for (const bracket of brackets || []) {
+    const maxKm = Number(bracket && bracket.maxKm);
+    if (Number.isFinite(maxKm) && maxKm > covered) covered = maxKm;
+  }
+  return covered;
+}
+
+function uncoveredPricingTables({ maxTripDistanceKm, tables }) {
+  const entries = Object.entries(tables || {});
+  if (entries.length === 0) return [{ tableId: "", coveredKm: 0 }];
+  const gaps = [];
+  for (const [tableId, brackets] of entries) {
+    const coveredKm = fareBracketCoverageKm(brackets);
+    if (Number(maxTripDistanceKm) > coveredKm + 1e-6) {
+      gaps.push({ tableId, coveredKm });
+    }
+  }
+  return gaps;
 }
 
 /** Prefer the customer's measured distance when it is plausible. */
@@ -69,4 +93,7 @@ module.exports = {
   resolveMaxTripDistanceKm,
   quoteFareFromDistanceKm,
   quoteDistanceKm,
+  fareBracketCoverageKm,
+  uncoveredPricingTables,
+  pricingCategory,
 };

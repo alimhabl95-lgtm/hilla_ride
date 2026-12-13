@@ -147,12 +147,12 @@ class AdminSideNav extends StatelessWidget {
           const Divider(height: 1, color: Color(0xFF1E293B)),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
               children: [
                 for (final group in orderedGroups) ...[
                   if (!collapsed)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(10, 12, 10, 6),
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 2),
                       child: Text(
                         group.label(isAr),
                         style: const TextStyle(
@@ -247,7 +247,7 @@ class _NavTile extends StatelessWidget {
             child: Padding(
               padding: EdgeInsets.symmetric(
                 horizontal: collapsed ? 0 : 12,
-                vertical: 10,
+                vertical: 6,
               ),
               child: Row(
                 mainAxisAlignment:

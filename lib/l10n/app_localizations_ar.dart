@@ -719,6 +719,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get saveMaxTripDistance => 'حفظ الحد الأقصى للمسافة';
 
   @override
+  String maxTripDistanceNotCovered(String km, String areas) {
+    return 'لا يمكن رفع الحد الأقصى لمسافة المشوار إلى $km كم. جداول التسعير التالية لا تغطي هذه المسافة: $areas. أضف شريحة سعر تصل إلى $km كم أولاً.';
+  }
+
+  @override
   String get priceBracketsTitle => 'شرائح المسافة';
 
   @override

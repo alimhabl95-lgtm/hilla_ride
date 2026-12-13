@@ -1773,7 +1773,30 @@ async function persistMaxTripDistanceKm(maxTripDistanceKm) {
       "Invalid maximum trip distance.",
     );
   }
+  const { uncoveredPricingTables } = require("./fare_quote");
   const db = admin.firestore();
+  const existing = await db.collection("config").get();
+  const tables = {};
+  for (const doc of existing.docs) {
+    const isLocal = doc.id === "pricing" || doc.id.startsWith("pricing_");
+    const isCrossArea =
+      doc.id === "cross_area_pricing" ||
+      doc.id.startsWith("cross_area_pricing_");
+    if (!isLocal && !isCrossArea) continue;
+    const brackets = (doc.data() || {}).brackets;
+    if (!Array.isArray(brackets) || brackets.length === 0) continue;
+    tables[doc.id] = brackets;
+  }
+  const gaps = uncoveredPricingTables({
+    maxTripDistanceKm: value,
+    tables,
+  });
+  if (gaps.length > 0) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "max_trip_distance_not_covered",
+    );
+  }
   await db.collection("config").doc("pricing").set(
     {
       maxTripDistanceKm: value,

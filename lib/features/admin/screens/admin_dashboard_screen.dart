@@ -14,7 +14,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_main_side_nav.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_notifications_center_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_people_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_fare_escalation_panel.dart';
-import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_pricing_management_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
@@ -108,7 +108,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       case AdminMainNav.financialRequests:
         return const AdminFinancialRequestsPage();
       case AdminMainNav.pricing:
-        return const AdminPricingPanel();
+        return const AdminPricingManagementPage();
       case AdminMainNav.fareEscalation:
         return const AdminFareEscalationPanel();
       case AdminMainNav.serviceAreas:
@@ -172,7 +172,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
 
     final adminTheme = Theme.of(context).copyWith(
+      visualDensity: VisualDensity.compact,
       scaffoldBackgroundColor: AdminChrome.contentBg,
+      dataTableTheme: const DataTableThemeData(
+        dataRowMinHeight: 36,
+        dataRowMaxHeight: 44,
+        headingRowHeight: 36,
+        horizontalMargin: 12,
+        columnSpacing: 16,
+      ),
       colorScheme: Theme.of(context).colorScheme.copyWith(
             primary: const Color(0xFF0E8C7B),
             secondary: AdminChrome.sidebarAccent,
