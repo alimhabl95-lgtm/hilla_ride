@@ -45,7 +45,7 @@ class PricingConfig {
   final double maxDistanceKm;
   final List<PricingBracket> brackets;
 
-  static const defaultMaxDistanceKm = 5.0;
+  static const defaultMaxDistanceKm = 20.0;
 
   static const defaultBrackets = [
     PricingBracket(minKm: 0, maxKm: 1.25, priceIqd: 1000),
@@ -76,9 +76,13 @@ class PricingConfig {
 
   factory PricingConfig.fromMap(Map<String, dynamic> map) {
     final rawBrackets = map['brackets'] as List<dynamic>? ?? const [];
+    final globalMax = (map['maxTripDistanceKm'] as num?)?.toDouble();
+    final areaMax = (map['maxDistanceKm'] as num?)?.toDouble();
     return PricingConfig(
-      maxDistanceKm: (map['maxDistanceKm'] as num?)?.toDouble() ??
-          defaultMaxDistanceKm,
+      maxDistanceKm: resolveMaxTripDistanceKm(
+        areaMaxDistanceKm: areaMax,
+        globalMaxTripDistanceKm: globalMax,
+      ),
       brackets: rawBrackets
           .map((item) => PricingBracket.fromMap(item as Map<String, dynamic>))
           .toList(),
@@ -134,7 +138,7 @@ RideQuote quoteForDistance(
   int durationMinutes = 0,
   bool isEstimatedDistance = false,
 }) {
-  if (distanceKm > config.maxDistanceKm + 0.05) {
+  if (distanceKm > config.maxDistanceKm + 1e-6) {
     return RideQuote(
       distanceKm: distanceKm,
       durationMinutes: durationMinutes,
@@ -166,6 +170,17 @@ RideQuote quoteForDistance(
     );
   }
 
+  // A trip inside the remote maximum still has a fare when it is longer
+  // than the last configured bracket.
+  if (brackets.isNotEmpty && distanceKm > brackets.last.maxKm) {
+    return RideQuote(
+      distanceKm: distanceKm,
+      durationMinutes: durationMinutes,
+      fareIqd: brackets.last.priceIqd,
+      isEstimatedDistance: isEstimatedDistance,
+    );
+  }
+
   return RideQuote(
     distanceKm: distanceKm,
     durationMinutes: durationMinutes,
@@ -173,4 +188,29 @@ RideQuote quoteForDistance(
     isEstimatedDistance: isEstimatedDistance,
     block: RideQuoteBlock.distanceLimit,
   );
+}
+
+/// Booking, quotation and backend validation share this remote maximum.
+double resolveMaxTripDistanceKm({
+  double? areaMaxDistanceKm,
+  double? globalMaxTripDistanceKm,
+  double fallback = PricingConfig.defaultMaxDistanceKm,
+}) {
+  final global = globalMaxTripDistanceKm;
+  if (global != null && global > 0) return global;
+  final area = areaMaxDistanceKm;
+  if (area != null && area > 0) return area;
+  return fallback;
+}
+
+PricingConfig applyEffectiveMaxTripDistance(
+  PricingConfig config, {
+  double? globalMaxTripDistanceKm,
+}) {
+  final max = resolveMaxTripDistanceKm(
+    areaMaxDistanceKm: config.maxDistanceKm,
+    globalMaxTripDistanceKm: globalMaxTripDistanceKm,
+  );
+  if (max == config.maxDistanceKm) return config;
+  return config.copyWith(maxDistanceKm: max);
 }

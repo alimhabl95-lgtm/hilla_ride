@@ -16,7 +16,12 @@ const {
   cancellationMonitoringFields,
   customerBookingLocationFields,
 } = require("./ride_monitoring");
-const { quoteFareFromDistanceKm, quoteDistanceKm } = require("./fare_quote");
+const {
+  quoteFareFromDistanceKm,
+  quoteDistanceKm,
+  resolveMaxTripDistanceKm,
+  DEFAULT_MAX_TRIP_KM,
+} = require("./fare_quote");
 const { noteCustomerRideRequested } = require("./inactive_followup_runtime");
 const { createdAtMillis } = require("./ride_request_expiry");
 const { promoConfigFromDoc, promoDiscountFor } = require("./promo_math");
@@ -179,7 +184,7 @@ function createRidesModule({
   }
 
   const DEFAULT_PRICING = {
-    maxDistanceKm: 5,
+    maxDistanceKm: DEFAULT_MAX_TRIP_KM,
     brackets: [
       { minKm: 0, maxKm: 1.25, priceIqd: 1000 },
       { minKm: 1.26, maxKm: 2.0, priceIqd: 2000 },
@@ -187,6 +192,16 @@ function createRidesModule({
       { minKm: 3.51, maxKm: 5.0, priceIqd: 5000 },
     ],
   };
+
+  async function loadGlobalMaxTripDistanceKm() {
+    const snap = await db().collection("config").doc("pricing").get();
+    const data = snap.exists ? snap.data() || {} : {};
+    return resolveMaxTripDistanceKm({
+      globalMaxTripDistanceKm: data.maxTripDistanceKm,
+      areaMaxDistanceKm: 0,
+      fallback: 0,
+    });
+  }
 
   async function loadPricingConfig(districtId, subDistrictId) {
     const district = String(districtId || "").trim();
@@ -199,11 +214,16 @@ function createRidesModule({
       candidates.push(`pricing_${district}`);
     }
     candidates.push("pricing");
+    const globalMax = await loadGlobalMaxTripDistanceKm();
     for (const id of candidates) {
       const snap = await db().collection("config").doc(id).get();
       if (!snap.exists) continue;
       const data = snap.data() || {};
-      const maxDistanceKm = Number(data.maxDistanceKm) || DEFAULT_PRICING.maxDistanceKm;
+      const maxDistanceKm = resolveMaxTripDistanceKm({
+        areaMaxDistanceKm: data.maxDistanceKm,
+        globalMaxTripDistanceKm: globalMax || data.maxTripDistanceKm,
+        fallback: DEFAULT_PRICING.maxDistanceKm,
+      });
       const rawBrackets = Array.isArray(data.brackets) ? data.brackets : DEFAULT_PRICING.brackets;
       const brackets = rawBrackets
         .map((b) => ({
@@ -213,9 +233,15 @@ function createRidesModule({
         }))
         .filter((b) => b.priceIqd > 0 && b.maxKm >= b.minKm);
       if (brackets.length === 0) continue;
-      return { maxDistanceKm, brackets };
+      return { maxDistanceKm, maxTripDistanceKm: maxDistanceKm, brackets };
     }
-    return DEFAULT_PRICING;
+    return {
+      ...DEFAULT_PRICING,
+      maxDistanceKm: resolveMaxTripDistanceKm({
+        globalMaxTripDistanceKm: globalMax,
+        areaMaxDistanceKm: DEFAULT_PRICING.maxDistanceKm,
+      }),
+    };
   }
 
 

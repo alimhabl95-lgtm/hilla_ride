@@ -13,6 +13,12 @@ class SystemNavigationPadding extends StatelessWidget {
   static double inset(BuildContext context) {
     final media = MediaQuery.of(context);
     if (media.viewInsets.bottom > 0) return media.viewInsets.bottom;
+    return systemBar(context);
+  }
+
+  /// Home-indicator / nav-bar inset only. Never includes the keyboard.
+  static double systemBar(BuildContext context) {
+    final media = MediaQuery.of(context);
     if (media.padding.bottom > 0) return media.padding.bottom;
     return media.viewPadding.bottom;
   }

@@ -46,3 +46,25 @@ test("a 436 m Shomali trip is inside the 15 km fare limit", () => {
   assert.equal(quoteFareFromDistanceKm(15.06, shomali).ok, false);
   assert.equal(quoteFareFromDistanceKm(16, shomali).reason, "out_of_range");
 });
+
+const tripMax20 = {
+  maxDistanceKm: 20,
+  brackets: [{ minKm: 0, maxKm: 20, priceIqd: 5000 }],
+};
+
+test("the 20 km trip maximum includes 15, 19.9 and exactly 20 km", () => {
+  assert.equal(quoteFareFromDistanceKm(15, tripMax20).ok, true);
+  assert.equal(quoteFareFromDistanceKm(19.9, tripMax20).ok, true);
+  assert.equal(quoteFareFromDistanceKm(20, tripMax20).ok, true);
+  assert.equal(quoteFareFromDistanceKm(20.01, tripMax20).ok, false);
+});
+
+test("raising the remote maximum to 25 km prices a 22 km trip", () => {
+  const live = { ...tripMax20, maxTripDistanceKm: 25, maxDistanceKm: 20 };
+  assert.equal(quoteFareFromDistanceKm(22, tripMax20).ok, false);
+  const quote = quoteFareFromDistanceKm(22, live);
+  assert.equal(quote.ok, true);
+  assert.equal(quote.fareIqd, 5000);
+  assert.equal(quoteFareFromDistanceKm(25, live).ok, true);
+  assert.equal(quoteFareFromDistanceKm(25.01, live).ok, false);
+});

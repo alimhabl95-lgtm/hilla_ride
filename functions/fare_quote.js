@@ -2,13 +2,32 @@
  * Quote a fare from admin brackets.
  * A positive trip shorter than the first bracket still pays that bracket
  * (the configured minimum fare). Bracket prices themselves are unchanged.
+ * The remote max trip distance is shared by quote, customer validation and
+ * createRide. Coverage radius stays on the service-area document.
  */
+const DEFAULT_MAX_TRIP_KM = 20;
+
+function resolveMaxTripDistanceKm({
+  areaMaxDistanceKm,
+  globalMaxTripDistanceKm,
+  fallback = DEFAULT_MAX_TRIP_KM,
+} = {}) {
+  const global = Number(globalMaxTripDistanceKm);
+  if (Number.isFinite(global) && global > 0) return global;
+  const area = Number(areaMaxDistanceKm);
+  if (Number.isFinite(area) && area > 0) return area;
+  return fallback;
+}
+
 function quoteFareFromDistanceKm(distanceKm, config) {
   if (!Number.isFinite(distanceKm) || distanceKm <= 0) {
     return { ok: false, reason: "invalid_distance" };
   }
-  const maxDistanceKm = Number(config && config.maxDistanceKm) || 0;
-  if (maxDistanceKm > 0 && distanceKm > maxDistanceKm + 0.05) {
+  const maxDistanceKm = resolveMaxTripDistanceKm({
+    areaMaxDistanceKm: config && config.maxDistanceKm,
+    globalMaxTripDistanceKm: config && config.maxTripDistanceKm,
+  });
+  if (maxDistanceKm > 0 && distanceKm > maxDistanceKm + 1e-6) {
     return { ok: false, reason: "out_of_range" };
   }
   const brackets = (Array.isArray(config && config.brackets) ? config.brackets : [])
@@ -27,6 +46,11 @@ function quoteFareFromDistanceKm(distanceKm, config) {
   if (distanceKm < Number(first.minKm)) {
     return { ok: true, fareIqd: Math.trunc(Number(first.priceIqd)) };
   }
+
+  const last = brackets[brackets.length - 1];
+  if (distanceKm > Number(last.maxKm)) {
+    return { ok: true, fareIqd: Math.trunc(Number(last.priceIqd)) };
+  }
   return { ok: false, reason: "no_bracket" };
 }
 
@@ -40,4 +64,9 @@ function quoteDistanceKm({ clientKm, straightKm }) {
   return client;
 }
 
-module.exports = { quoteFareFromDistanceKm, quoteDistanceKm };
+module.exports = {
+  DEFAULT_MAX_TRIP_KM,
+  resolveMaxTripDistanceKm,
+  quoteFareFromDistanceKm,
+  quoteDistanceKm,
+};

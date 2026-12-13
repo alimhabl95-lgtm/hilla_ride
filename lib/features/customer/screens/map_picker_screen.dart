@@ -103,7 +103,7 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
                   20,
                   20,
                   20,
-                  20 + SystemNavigationPadding.inset(context),
+                  20 + SystemNavigationPadding.systemBar(context),
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

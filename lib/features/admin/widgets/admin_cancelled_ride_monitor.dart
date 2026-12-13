@@ -124,7 +124,15 @@ class _AdminCancelledRideMonitorPanelState
             if (!hay.contains(q)) return false;
           }
           return true;
-        }).toList();
+        }).toList()
+          ..sort((a, b) {
+            final aWhen = a.cancelledAt ?? a.createdAt;
+            final bWhen = b.cancelledAt ?? b.createdAt;
+            if (aWhen == null && bWhen == null) return 0;
+            if (aWhen == null) return 1;
+            if (bWhen == null) return -1;
+            return bWhen.compareTo(aWhen);
+          });
 
         return Column(
           children: [

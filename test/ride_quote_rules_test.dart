@@ -21,7 +21,7 @@ void main() {
     expect(atLimit.canBook, isTrue);
     expect(atLimit.fareIqd, 3500);
 
-    final over = quoteForDistance(15.06, shomali);
+    final over = quoteForDistance(15.01, shomali);
     expect(over.canBook, isFalse);
     expect(over.block, RideQuoteBlock.distanceLimit);
 

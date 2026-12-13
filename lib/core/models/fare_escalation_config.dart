@@ -49,7 +49,7 @@ class FareEscalationConfig {
 
   List<String> get errors {
     final found = <String>[];
-    if (maxDistanceKm <= minDistanceKm || maxDistanceKm > 20) {
+    if (maxDistanceKm <= minDistanceKm || maxDistanceKm > 100) {
       found.add('max_distance');
     }
     if (!(stage1Iqd > 0 && stage2Iqd > stage1Iqd && stage3Iqd > stage2Iqd)) {

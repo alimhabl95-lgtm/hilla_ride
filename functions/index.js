@@ -1745,11 +1745,14 @@ exports.savePricingConfig = functions.https.onCall(async (data, context) => {
 
   await admin.firestore().collection("config").doc(docId).set({
     maxDistanceKm,
+    maxTripDistanceKm: maxDistanceKm,
     brackets: sanitizedBrackets,
     districtId,
     ...(subDistrictId ? { subDistrictId } : {}),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
   });
+
+  await persistMaxTripDistanceKm(maxDistanceKm);
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,
@@ -1760,6 +1763,89 @@ exports.savePricingConfig = functions.https.onCall(async (data, context) => {
   });
 
   return { ok: true, docId };
+});
+
+async function persistMaxTripDistanceKm(maxTripDistanceKm) {
+  const value = Number(maxTripDistanceKm);
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "Invalid maximum trip distance.",
+    );
+  }
+  const db = admin.firestore();
+  await db.collection("config").doc("pricing").set(
+    {
+      maxTripDistanceKm: value,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  const snap = await db.collection("config").get();
+  let batch = db.batch();
+  let ops = 0;
+  for (const doc of snap.docs) {
+    if (!doc.id.startsWith("pricing_")) continue;
+    const data = doc.data() || {};
+    if (!Array.isArray(data.brackets) || data.brackets.length === 0) continue;
+    batch.set(
+      doc.ref,
+      {
+        maxDistanceKm: value,
+        maxTripDistanceKm: value,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    ops += 1;
+    if (ops >= 400) {
+      await batch.commit();
+      batch = db.batch();
+      ops = 0;
+    }
+  }
+  if (ops > 0) await batch.commit();
+  return value;
+}
+
+exports.saveMaxTripDistanceKm = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+
+  const userDoc = await admin
+    .firestore()
+    .collection("users")
+    .doc(context.auth.uid)
+    .get();
+  if (!userDoc.exists) {
+    throw new functions.https.HttpsError("permission-denied", "User profile not found.");
+  }
+
+  const role = userDoc.data()?.role;
+  const permissions = Array.isArray(userDoc.data()?.permissions)
+    ? userDoc.data().permissions
+    : [];
+  const canSave =
+    role === "manager" ||
+    (role === "assistant" && permissions.includes("pricing"));
+
+  if (!canSave) {
+    throw new functions.https.HttpsError(
+      "permission-denied",
+      "Pricing permission required.",
+    );
+  }
+
+  const maxTripDistanceKm = await persistMaxTripDistanceKm(data.maxTripDistanceKm);
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "pricing.max_trip_distance_changed",
+    entityType: "pricing",
+    entityId: "pricing",
+    details: { maxTripDistanceKm },
+  });
+  return { ok: true, maxTripDistanceKm };
 });
 
 exports.saveAppConfig = functions.https.onCall(async (data, context) => {

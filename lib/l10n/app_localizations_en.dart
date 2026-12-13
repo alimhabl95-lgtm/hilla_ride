@@ -716,7 +716,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Fares use Google Maps driving distance. Rides above the maximum distance are blocked.';
 
   @override
-  String get maxDistanceKmLabel => 'Maximum distance';
+  String get maxDistanceKmLabel => 'Maximum trip distance (km)';
+
+  @override
+  String get maxTripDistanceHint =>
+      'Applies to new bookings immediately without an app update. Active rides are not interrupted. Service-area coverage radius stays separate from this limit.';
+
+  @override
+  String get saveMaxTripDistance => 'Save maximum trip distance';
 
   @override
   String get priceBracketsTitle => 'Distance brackets';

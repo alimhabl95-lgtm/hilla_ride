@@ -28,6 +28,7 @@ class PricingService {
   static const _legacyDocPath = 'config/pricing';
   static const _legacySubcollection = 'cities';
   final Map<String, PricingConfig> _configCache = {};
+  double? _globalMaxTripKm;
 
   String _configCacheKey(String districtId, String? subDistrictId) {
     final sub = subDistrictId?.trim();
@@ -62,9 +63,12 @@ class PricingService {
       );
     }
 
-    final pricingConfig = config ??
-        _configCache[_configCacheKey(districtId, subDistrictId)] ??
-        PricingConfig.defaults;
+    final pricingConfig = applyEffectiveMaxTripDistance(
+      config ??
+          _configCache[_configCacheKey(districtId, subDistrictId)] ??
+          PricingConfig.defaults,
+      globalMaxTripDistanceKm: _globalMaxTripKm,
+    );
     final route = _drivingDistanceService.estimateRouteSync(pickup, destination);
     final quote = quoteFromDistanceKm(route.distanceKm, pricingConfig);
     if (quote.outOfService) {
@@ -143,6 +147,7 @@ class PricingService {
     String? subDistrictId,
   }) {
     late StreamSubscription<DocumentSnapshot<Map<String, dynamic>>> subscription;
+    StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? globalSub;
     final controller = StreamController<PricingConfig>();
     var disposed = false;
 
@@ -165,10 +170,6 @@ class PricingService {
     ).snapshots().listen(
       (snapshot) {
         if (disposed || controller.isClosed) return;
-        if (snapshot.exists && snapshot.data() != null) {
-          controller.add(PricingConfig.fromMap(snapshot.data()!));
-          return;
-        }
         emitResolvedConfig();
       },
       onError: (Object error) {
@@ -181,13 +182,50 @@ class PricingService {
       },
     );
 
+    globalSub = _firestore.doc(_legacyDocPath).snapshots().listen(
+      (snapshot) {
+        final n = (snapshot.data()?['maxTripDistanceKm'] as num?)?.toDouble();
+        if (n != null && n > 0) _globalMaxTripKm = n;
+        emitResolvedConfig();
+      },
+      onError: (_) => emitResolvedConfig(),
+    );
+
     controller.onCancel = () async {
       disposed = true;
       await subscription.cancel();
+      await globalSub?.cancel();
       await controller.close();
     };
 
     return controller.stream;
+  }
+
+  PricingConfig _withGlobalMax(PricingConfig config) {
+    return applyEffectiveMaxTripDistance(
+      config,
+      globalMaxTripDistanceKm: _globalMaxTripKm,
+    );
+  }
+
+  Future<double?> readGlobalMaxTripDistanceKm({bool preferServer = false}) async {
+    try {
+      final snapshot = await _firestore.doc(_legacyDocPath).get(
+            preferServer
+                ? const GetOptions(source: Source.server)
+                : const GetOptions(),
+          );
+      final n = (snapshot.data()?['maxTripDistanceKm'] as num?)?.toDouble();
+      if (n != null && n > 0) {
+        _globalMaxTripKm = n;
+        return n;
+      }
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('Global max trip distance read failed: $error');
+      }
+    }
+    return _globalMaxTripKm;
   }
 
   Future<PricingConfig?> _readDoc(
@@ -226,12 +264,13 @@ class PricingService {
     bool? preferServer,
   }) async {
     final cacheKey = _configCacheKey(districtId, subDistrictId);
-    if (!((preferServer ?? !kIsWeb))) {
+    final useServer = preferServer ?? !kIsWeb;
+    await readGlobalMaxTripDistanceKm(preferServer: useServer);
+    if (!useServer) {
       final cached = _configCache[cacheKey];
-      if (cached != null) return cached;
+      if (cached != null) return _withGlobalMax(cached);
     }
 
-    final useServer = preferServer ?? !kIsWeb;
     final sub = subDistrictId?.trim();
     final hasSubDistrict = sub != null && sub.isNotEmpty;
 
@@ -257,26 +296,31 @@ class PricingService {
       if (hasSubDistrict) {
         final subConfig = results[index++];
         if (subConfig != null) {
-          _configCache[cacheKey] = subConfig;
-          return subConfig;
+          final resolved = _withGlobalMax(subConfig);
+          _configCache[cacheKey] = resolved;
+          return resolved;
         }
       }
 
       final districtConfig = results[index++];
       if (districtConfig != null) {
-        _configCache[cacheKey] = districtConfig;
-        return districtConfig;
+        final resolved = _withGlobalMax(districtConfig);
+        _configCache[cacheKey] = resolved;
+        return resolved;
       }
 
       final legacyCityConfig = results[index];
       if (legacyCityConfig != null) {
-        _configCache[cacheKey] = legacyCityConfig;
-        return legacyCityConfig;
+        final resolved = _withGlobalMax(legacyCityConfig);
+        _configCache[cacheKey] = resolved;
+        return resolved;
       }
 
       final legacySnapshot = await _firestore.doc(_legacyDocPath).get();
       if (legacySnapshot.exists && legacySnapshot.data() != null) {
-        final legacyConfig = PricingConfig.fromMap(legacySnapshot.data()!);
+        final legacyConfig = _withGlobalMax(
+          PricingConfig.fromMap(legacySnapshot.data()!),
+        );
         _configCache[cacheKey] = legacyConfig;
         return legacyConfig;
       }
@@ -286,8 +330,9 @@ class PricingService {
       }
     }
 
-    _configCache[cacheKey] = PricingConfig.defaults;
-    return PricingConfig.defaults;
+    final fallback = _withGlobalMax(PricingConfig.defaults);
+    _configCache[cacheKey] = fallback;
+    return fallback;
   }
 
   Future<void> saveConfig({
@@ -301,6 +346,7 @@ class PricingService {
       'districtId': districtId,
       if (sub != null && sub.isNotEmpty) 'subDistrictId': sub,
       'maxDistanceKm': config.maxDistanceKm,
+      'maxTripDistanceKm': config.maxDistanceKm,
       'brackets': config.brackets.map((b) => b.toMap()).toList(),
     };
 
@@ -363,12 +409,91 @@ class PricingService {
   }
 
   RideQuote quoteFromDistanceKm(double distanceKm, PricingConfig config) {
-    return quoteForDistance(distanceKm, config);
+    return quoteForDistance(
+      distanceKm,
+      _withGlobalMax(config),
+    );
+  }
+
+  Future<void> saveMaxTripDistanceKm(double maxTripDistanceKm) async {
+    if (!(maxTripDistanceKm > 0)) {
+      throw ArgumentError.value(maxTripDistanceKm, 'maxTripDistanceKm');
+    }
+
+    try {
+      final callable = _functions.httpsCallable('saveMaxTripDistanceKm');
+      await callable.call({'maxTripDistanceKm': maxTripDistanceKm});
+      _setCachedMaxTripDistance(maxTripDistanceKm);
+      return;
+    } on FirebaseFunctionsException catch (error) {
+      if (error.code == 'unauthenticated') rethrow;
+      if (kDebugMode) {
+        debugPrint(
+          'saveMaxTripDistanceKm function failed (${error.code}): ${error.message}. '
+          'Trying Firestore write.',
+        );
+      }
+    } catch (error) {
+      if (kDebugMode) {
+        debugPrint('saveMaxTripDistanceKm call failed: $error. Trying Firestore write.');
+      }
+    }
+
+    await _firestore.doc(_legacyDocPath).set(
+      {
+        'maxTripDistanceKm': maxTripDistanceKm,
+        'updatedAt': FieldValue.serverTimestamp(),
+      },
+      SetOptions(merge: true),
+    );
+
+    final snap = await _firestore.collection('config').get();
+    var batch = _firestore.batch();
+    var ops = 0;
+    for (final doc in snap.docs) {
+      if (!doc.id.startsWith('pricing_')) continue;
+      if (doc.data()['brackets'] is! List) continue;
+      batch.set(
+        doc.reference,
+        {
+          'maxDistanceKm': maxTripDistanceKm,
+          'maxTripDistanceKm': maxTripDistanceKm,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+        SetOptions(merge: true),
+      );
+      ops++;
+      if (ops >= 400) {
+        await batch.commit();
+        batch = _firestore.batch();
+        ops = 0;
+      }
+    }
+    if (ops > 0) await batch.commit();
+    _setCachedMaxTripDistance(maxTripDistanceKm);
+  }
+
+  void _setCachedMaxTripDistance(double maxTripDistanceKm) {
+    _globalMaxTripKm = maxTripDistanceKm;
+    for (final key in _configCache.keys.toList()) {
+      final current = _configCache[key];
+      if (current == null) continue;
+      _configCache[key] = current.copyWith(maxDistanceKm: maxTripDistanceKm);
+    }
   }
 
   /// Linear fare when a sub-district disables global pricing.
   RideQuote? quoteFromAreaRules(double distanceKm, AreaPricingRules rules) {
     if (rules.useGlobalPricing) return null;
+    final maxKm = _withGlobalMax(PricingConfig.defaults).maxDistanceKm;
+    if (distanceKm > maxKm + 1e-6) {
+      return RideQuote(
+        distanceKm: distanceKm,
+        durationMinutes: 0,
+        outOfService: true,
+        block: RideQuoteBlock.distanceLimit,
+      );
+    }
     final base = rules.baseFareIqd ?? 1000;
     final perKm = rules.perKmIqd ?? 500;
     final minFare = rules.minimumFareIqd ?? base;

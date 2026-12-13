@@ -709,7 +709,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'يتم حساب الأجرة حسب مسافة القيادة من Google Maps. الرحلات التي تتجاوز الحد الأقصى للمسافة مرفوضة.';
 
   @override
-  String get maxDistanceKmLabel => 'أقصى مسافة';
+  String get maxDistanceKmLabel => 'الحد الأقصى لمسافة المشوار (كم)';
+
+  @override
+  String get maxTripDistanceHint =>
+      'يطبق على الحجوزات الجديدة فوراً دون تحديث التطبيق. لا يقطع المشاوير الجارية. نطاق تغطية منطقة الخدمة منفصل عن هذا الحد.';
+
+  @override
+  String get saveMaxTripDistance => 'حفظ الحد الأقصى للمسافة';
 
   @override
   String get priceBracketsTitle => 'شرائح المسافة';

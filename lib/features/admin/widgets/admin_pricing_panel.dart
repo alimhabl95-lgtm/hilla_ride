@@ -21,6 +21,7 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
   final _maxDistanceController = TextEditingController();
   final List<_BracketFields> _brackets = [];
   var _isSaving = false;
+  var _isSavingMaxTrip = false;
   var _isLoading = true;
   var _showLoadWarning = false;
   String? _appliedFingerprint;
@@ -169,6 +170,34 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
     return PricingConfig(maxDistanceKm: maxDistanceKm, brackets: brackets);
   }
 
+  Future<void> _saveMaxTripDistance() async {
+    final l10n = AppLocalizations.of(context)!;
+    final maxDistanceKm = parseDecimalInput(_maxDistanceController.text);
+    if (maxDistanceKm == null || maxDistanceKm <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.pricingInvalidValues)),
+      );
+      return;
+    }
+    setState(() => _isSavingMaxTrip = true);
+    try {
+      await context.read<AppState>().pricingService.saveMaxTripDistanceKm(
+            maxDistanceKm,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.pricingSaved)),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.pricingSaveFailed)),
+      );
+    } finally {
+      if (mounted) setState(() => _isSavingMaxTrip = false);
+    }
+  }
+
   Future<void> _save() async {
     final l10n = AppLocalizations.of(context)!;
     final config = _readForm();
@@ -181,11 +210,18 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
 
     setState(() => _isSaving = true);
     try {
-      await context.read<AppState>().pricingService.saveConfig(
+      final pricing = context.read<AppState>().pricingService;
+      await pricing.saveConfig(
             districtId: _selectedDistrictId,
             subDistrictId: _selectedSubDistrictId,
             config: config,
           );
+      try {
+        await pricing.saveMaxTripDistanceKm(config.maxDistanceKm);
+      } catch (_) {
+        // Area brackets were saved. The dedicated trip cap is retried from
+        // its own button if the global write is unavailable.
+      }
 
       if (!mounted) return;
       setState(() {
@@ -280,6 +316,34 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
             ),
             const SizedBox(height: 8),
             Text(l10n.pricingRulesHint),
+            const SizedBox(height: 20),
+            TextField(
+              controller: _maxDistanceController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: l10n.maxDistanceKmLabel,
+                helperText: l10n.maxTripDistanceHint,
+                suffixText: 'km',
+              ),
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: FilledButton.tonalIcon(
+                onPressed: (_isSaving || _isSavingMaxTrip)
+                    ? null
+                    : _saveMaxTripDistance,
+                icon: _isSavingMaxTrip
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.straighten),
+                label: Text(l10n.saveMaxTripDistance),
+              ),
+            ),
             const SizedBox(height: 16),
             if (safeDistrictId == null)
               Text(
@@ -351,15 +415,6 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ],
-          const SizedBox(height: 16),
-          TextField(
-            controller: _maxDistanceController,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              labelText: l10n.maxDistanceKmLabel,
-              suffixText: 'km',
-            ),
-          ),
           const SizedBox(height: 24),
           Text(
             l10n.priceBracketsTitle,

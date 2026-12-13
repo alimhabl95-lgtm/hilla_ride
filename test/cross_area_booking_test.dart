@@ -199,12 +199,53 @@ void main() {
       ],
     );
 
+    expect(quoteForDistance(15, config).canBook, isTrue);
+    expect(quoteForDistance(19.9, config).canBook, isTrue);
     final atLimit = quoteForDistance(20, config);
     expect(atLimit.canBook, isTrue);
     expect(atLimit.fareIqd, 5000);
 
-    final overRoadDistance = quoteForDistance(20.06, config);
+    final overRoadDistance = quoteForDistance(20.01, config);
     expect(overRoadDistance.canBook, isFalse);
     expect(overRoadDistance.block, RideQuoteBlock.distanceLimit);
+  });
+
+  test('a remote 25 km maximum prices a 22 km trip without a rebuild', () {
+    const area = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [
+        PricingBracket(minKm: 0, maxKm: 20, priceIqd: 5000),
+      ],
+    );
+
+    expect(quoteForDistance(22, area).canBook, isFalse);
+
+    final live = applyEffectiveMaxTripDistance(
+      area,
+      globalMaxTripDistanceKm: 25,
+    );
+    final quote = quoteForDistance(22, live);
+    expect(live.maxDistanceKm, 25);
+    expect(quote.canBook, isTrue);
+    expect(quote.fareIqd, 5000);
+    expect(quoteForDistance(25, live).canBook, isTrue);
+    expect(quoteForDistance(25.01, live).canBook, isFalse);
+  });
+
+  test('service-area coverage radius is not the trip maximum', () {
+    expect(hashimiyah.searchRadiusKm, 20);
+    expect(
+      validate(
+        districtId: 'hashimiya',
+        subDistrictId: 'hashimiyah',
+        pickup: hashimiyahPoint,
+        destination: madhatiyaPoint,
+      ),
+      isNull,
+    );
+    expect(
+      resolveMaxTripDistanceKm(areaMaxDistanceKm: 20, globalMaxTripDistanceKm: 25),
+      25,
+    );
   });
 }

@@ -1397,8 +1397,20 @@ abstract class AppLocalizations {
   /// No description provided for @maxDistanceKmLabel.
   ///
   /// In en, this message translates to:
-  /// **'Maximum distance'**
+  /// **'Maximum trip distance (km)'**
   String get maxDistanceKmLabel;
+
+  /// No description provided for @maxTripDistanceHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies to new bookings immediately without an app update. Active rides are not interrupted. Service-area coverage radius stays separate from this limit.'**
+  String get maxTripDistanceHint;
+
+  /// No description provided for @saveMaxTripDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Save maximum trip distance'**
+  String get saveMaxTripDistance;
 
   /// No description provided for @priceBracketsTitle.
   ///

@@ -52,7 +52,7 @@ function normalizeConfig(raw) {
 function configErrors(config) {
   const errors = [];
   if (!(config.minDistanceKm >= 0)) errors.push("min_distance");
-  if (!(config.maxDistanceKm > config.minDistanceKm) || config.maxDistanceKm > 20) {
+  if (!(config.maxDistanceKm > config.minDistanceKm) || config.maxDistanceKm > 100) {
     errors.push("max_distance");
   }
   const [first, second, third] = config.stageAmountsIqd;

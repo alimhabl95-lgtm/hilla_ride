@@ -22,6 +22,7 @@ import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/core/widgets/selection_map_pin.dart';
 import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
+import 'package:hilla_ride/features/customer/widgets/pin_picker_keyboard_body.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart' as ll;
 import 'package:provider/provider.dart';
@@ -66,6 +67,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   Timer? _labelDebounce;
   Timer? _searchDebounce;
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  final _searchPanelKey = GlobalKey();
   final _localPlaces = LocalPlacesService();
   List<PlaceResult> _searchResults = const [];
   var _holdLabel = false;
@@ -122,6 +125,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     _searchDebounce?.cancel();
     _savedSub?.cancel();
     _searchController.dispose();
+    _searchFocus.dispose();
     if (_iosMap) unawaited(IosMapPinMode.setCenterZoom(false));
     super.dispose();
   }
@@ -466,6 +470,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
   }
 
   Future<void> _selectPlace(PlaceResult place) async {
+    _searchFocus.unfocus();
     final target = LatLng(place.latitude, place.longitude);
     _holdLabel = true;
     _lockedLabel = place.label;
@@ -767,191 +772,223 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     };
   }
 
+  Widget _searchPanel({required bool expandResults}) {
+    final results = _searchResults.isEmpty
+        ? const SizedBox.shrink()
+        : ListView.builder(
+            key: const ValueKey('pin-picker-search-results'),
+            shrinkWrap: !expandResults,
+            itemCount: _searchResults.length,
+            itemBuilder: (context, index) {
+              final place = _searchResults[index];
+              return ListTile(
+                dense: true,
+                title: Text(place.label),
+                onTap: () => _selectPlace(place),
+              );
+            },
+          );
+
+    return Material(
+      key: _searchPanelKey,
+      elevation: 4,
+      borderRadius: BorderRadius.circular(12),
+      color: Colors.white,
+      child: Column(
+        mainAxisSize: expandResults ? MainAxisSize.max : MainAxisSize.min,
+        children: [
+          TextField(
+            key: const ValueKey('pin-picker-search-field'),
+            controller: _searchController,
+            focusNode: _searchFocus,
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: Localizations.localeOf(context)
+                      .languageCode
+                      .startsWith('ar')
+                  ? 'ابحث عن مكان'
+                  : 'Search for a place',
+              prefixIcon: const Icon(Icons.search),
+              border: InputBorder.none,
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            ),
+            onChanged: _onSearchChanged,
+          ),
+          if (_searchResults.isEmpty && _savedPlaces.isNotEmpty)
+            SizedBox(
+              height: 44,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                itemCount: _savedPlaces.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final saved = _savedPlaces[index];
+                  return GestureDetector(
+                    onLongPress: () => _editSaved(saved),
+                    child: ActionChip(
+                      label: Text(saved.label),
+                      onPressed: () => _selectSaved(saved),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (expandResults)
+            Expanded(
+              child: _searchResults.isEmpty
+                  ? const SizedBox.shrink()
+                  : results,
+            )
+          else if (_searchResults.isNotEmpty)
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 180),
+              child: results,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _mapStack() {
+    return Stack(
+      children: [
+        GoogleMapView(
+          initialPosition: LatLng(
+            _selectedPoint.latitude,
+            _selectedPoint.longitude,
+          ),
+          zoom: 16,
+          onMapCreated: (controller) {
+            _mapController = controller;
+            if (_iosMap) unawaited(_enableIosCenterZoom());
+            if (widget.centerOnGps) unawaited(_recenterOnGps());
+          },
+          markers: _mapMarkers(),
+          onCameraMove: _onCameraMove,
+          onCameraMoveStarted: _iosMap ? _onIosMoveStarted : null,
+          onCameraIdle: () => unawaited(_updateCenterFromMap()),
+        ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                _mapSize = constraints.biggest;
+                return Center(
+                  child: _iosMap
+                      ? null
+                      : SelectionMapPin(isPickup: widget.isPickup),
+                );
+              },
+            ),
+          ),
+        ),
+        if (_showDiagnostics)
+          Positioned(
+            left: 12,
+            right: 12,
+            bottom: 64,
+            child: _diagnosticsPanel(),
+          ),
+        Positioned(
+          top: 12,
+          left: 12,
+          right: 12,
+          child: _searchPanel(expandResults: false),
+        ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton.small(
+            heroTag: 'pin-recenter',
+            onPressed: _recenterOnGps,
+            child: const Icon(Icons.my_location),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _confirmPanel(AppLocalizations l10n) {
+    final systemBar = SystemNavigationPadding.systemBar(context);
+    return Material(
+      key: const ValueKey('pin-picker-confirm-panel'),
+      elevation: 8,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      child: SizedBox(
+        height: _bottomPanelHeight + systemBar,
+        width: double.infinity,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + systemBar),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l10n.dragMapToSelectPin),
+              const SizedBox(height: 8),
+              if (_isLoadingLabel)
+                const LinearProgressIndicator()
+              else
+                Text(
+                  _label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              const Spacer(),
+              TextButton(
+                onPressed: _saveCurrentPlace,
+                child: Text(l10n.placeSaveAction),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: widget.isPickup
+                      ? MapMarkerIcons.pickupColor
+                      : MapMarkerIcons.destinationColor,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _confirming ? null : _confirm,
+                child: _confirming
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        widget.confirmLabel ?? l10n.confirmLocation,
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final keyboardOpen = PinPickerKeyboardBody.isKeyboardOpen(
+      MediaQuery.viewInsetsOf(context).bottom,
+    );
 
     return Scaffold(
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         title: GestureDetector(
           onLongPress: _toggleDiagnostics,
           child: Text(widget.title),
         ),
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Stack(
-        children: [
-          GoogleMapView(
-            initialPosition: LatLng(
-              _selectedPoint.latitude,
-              _selectedPoint.longitude,
-            ),
-            zoom: 16,
-            onMapCreated: (controller) {
-              _mapController = controller;
-              if (_iosMap) unawaited(_enableIosCenterZoom());
-              if (widget.centerOnGps) unawaited(_recenterOnGps());
-            },
-            markers: _mapMarkers(),
-            onCameraMove: _onCameraMove,
-            onCameraMoveStarted: _iosMap ? _onIosMoveStarted : null,
-            onCameraIdle: () => unawaited(_updateCenterFromMap()),
-          ),
-          Positioned.fill(
-            child: IgnorePointer(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  _mapSize = constraints.biggest;
-                  return Center(
-                    child: _iosMap ? null : SelectionMapPin(isPickup: widget.isPickup),
-                  );
-                },
-              ),
-            ),
-          ),
-          if (_showDiagnostics)
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 64,
-              child: _diagnosticsPanel(),
-            ),
-          Positioned(
-            top: 12,
-            left: 12,
-            right: 12,
-            child: Material(
-              elevation: 4,
-              borderRadius: BorderRadius.circular(12),
-              color: Colors.white,
-              child: Column(
-                children: [
-                  TextField(
-                    controller: _searchController,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(
-                      hintText: Localizations.localeOf(context)
-                              .languageCode
-                              .startsWith('ar')
-                          ? 'ابحث عن مكان'
-                          : 'Search for a place',
-                      prefixIcon: const Icon(Icons.search),
-                      border: InputBorder.none,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    ),
-                    onChanged: _onSearchChanged,
-                  ),
-                  if (_searchResults.isEmpty && _savedPlaces.isNotEmpty)
-                    SizedBox(
-                      height: 44,
-                      child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                        itemCount: _savedPlaces.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (context, index) {
-                          final saved = _savedPlaces[index];
-                          return GestureDetector(
-                            onLongPress: () => _editSaved(saved),
-                            child: ActionChip(
-                              label: Text(saved.label),
-                              onPressed: () => _selectSaved(saved),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  if (_searchResults.isNotEmpty)
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 180),
-                      child: ListView.builder(
-                        shrinkWrap: true,
-                        itemCount: _searchResults.length,
-                        itemBuilder: (context, index) {
-                          final place = _searchResults[index];
-                          return ListTile(
-                            dense: true,
-                            title: Text(place.label),
-                            onTap: () => _selectPlace(place),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            right: 16,
-            bottom: 16,
-            child: FloatingActionButton.small(
-              heroTag: 'pin-recenter',
-              onPressed: _recenterOnGps,
-              child: const Icon(Icons.my_location),
-            ),
-          ),
-            ],
-          ),
-        ),
-          Material(
-              elevation: 8,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(20)),
-              child: SizedBox(
-                height: _bottomPanelHeight +
-                    SystemNavigationPadding.inset(context),
-                width: double.infinity,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    20,
-                    20,
-                    20 + SystemNavigationPadding.inset(context),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(l10n.dragMapToSelectPin),
-                      const SizedBox(height: 8),
-                      if (_isLoadingLabel)
-                        const LinearProgressIndicator()
-                      else
-                        Text(
-                          _label,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      const Spacer(),
-                      TextButton(
-                        onPressed: _saveCurrentPlace,
-                        child: Text(l10n.placeSaveAction),
-                      ),
-                      FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: widget.isPickup
-                              ? MapMarkerIcons.pickupColor
-                              : MapMarkerIcons.destinationColor,
-                          foregroundColor: Colors.white,
-                        ),
-                        onPressed: _confirming ? null : _confirm,
-                        child: _confirming
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(strokeWidth: 2),
-                              )
-                            : Text(
-                                widget.confirmLabel ?? l10n.confirmLocation,
-                              ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-        ],
+      body: PinPickerKeyboardBody(
+        keyboardOpen: keyboardOpen,
+        searchPanel: keyboardOpen
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                child: _searchPanel(expandResults: true),
+              )
+            : const SizedBox.shrink(),
+        mapStack: keyboardOpen ? const SizedBox.shrink() : _mapStack(),
+        confirmPanel:
+            keyboardOpen ? const SizedBox.shrink() : _confirmPanel(l10n),
       ),
     );
   }
