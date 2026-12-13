@@ -2,14 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
+import 'package:hilla_ride/features/customer/screens/customer_splash_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_active_ride_shell.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_home_shell.dart';
 import 'package:provider/provider.dart';
 
 class CustomerAppEntry extends StatefulWidget {
-  const CustomerAppEntry({super.key, required this.user});
+  const CustomerAppEntry({
+    super.key,
+    required this.user,
+    this.activeRideStream,
+  });
 
   final AppUser user;
+
+  /// Kept for tests. Production leaves this null and subscribes once.
+  final Stream<Ride?>? activeRideStream;
 
   @override
   State<CustomerAppEntry> createState() => _CustomerAppEntryState();
@@ -20,10 +28,12 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
   var _fallbackChecked = false;
   String? _sessionRideId;
   String? _minimizedRideId;
+  Stream<Ride?>? _activeRides;
 
   @override
   void initState() {
     super.initState();
+    _activeRides = widget.activeRideStream;
     final pending = CustomerRideNavigation.pendingRideId;
     if (pending != null && pending.isNotEmpty) {
       _sessionRideId = pending;
@@ -53,6 +63,24 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
       CustomerRideNavigation.minimizeActiveRideSession = null;
     }
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(CustomerAppEntry oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.user.uid != widget.user.uid ||
+        oldWidget.activeRideStream != widget.activeRideStream) {
+      _activeRides = widget.activeRideStream;
+      _fallbackChecked = false;
+      _fallbackRide = null;
+    }
+  }
+
+  Stream<Ride?> _rideStream() {
+    return _activeRides ??= context
+        .read<AppState>()
+        .rideService
+        .watchActiveRideForCustomer(widget.user.uid);
   }
 
   Future<void> _loadFallbackRide() async {
@@ -97,10 +125,8 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
 
   @override
   Widget build(BuildContext context) {
-    final rideService = context.read<AppState>().rideService;
-
     return StreamBuilder<Ride?>(
-      stream: rideService.watchActiveRideForCustomer(widget.user.uid),
+      stream: _rideStream(),
       builder: (context, snapshot) {
         if (snapshot.hasError && !_fallbackChecked) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -111,9 +137,7 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData &&
             !_fallbackChecked) {
-          return const Scaffold(
-            body: Center(child: CircularProgressIndicator()),
-          );
+          return const StartupSurface();
         }
 
         final activeRide = snapshot.data ?? _fallbackRide;

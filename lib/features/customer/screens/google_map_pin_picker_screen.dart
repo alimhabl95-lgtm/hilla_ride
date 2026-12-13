@@ -11,6 +11,7 @@ import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/services/ios_map_pin_mode.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
+import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/utils/pin_camera_ios.dart';
 import 'package:hilla_ride/core/utils/pin_camera_lock.dart';
@@ -269,7 +270,7 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
 
   Future<String> _localPinLabel(ll.LatLng point) async {
     final isArabic = Localizations.localeOf(context).languageCode.startsWith('ar');
-    final areaId = widget.region.subDistrictId;
+    final areaId = widget.isPickup ? widget.region.subDistrictId : null;
     final places = LocalPlacesService();
     final nearest = await places.nearest(
       ll.LatLng(point.latitude, point.longitude),
@@ -433,18 +434,30 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       return;
     }
     final language = Localizations.localeOf(context).languageCode;
-    final areaId = widget.region.subDistrictId;
+    final areaId = widget.isPickup ? widget.region.subDistrictId : null;
     _searchDebounce = Timer(const Duration(milliseconds: 250), () async {
       var results = await _localPlaces.search(
         trimmed,
         acceptLanguage: language,
         areaId: areaId,
       );
-      if (results.isEmpty && areaId != null && areaId.isNotEmpty) {
+      if (widget.isPickup &&
+          results.isEmpty &&
+          areaId != null &&
+          areaId.isNotEmpty) {
         results = await _localPlaces.search(
           trimmed,
           acceptLanguage: language,
         );
+      }
+      if (!widget.isPickup && ServiceAreaCatalog.instance.hasSynced) {
+        results = results
+            .where(
+              (place) => ServiceAreaCatalog.instance.isWithinAnyActiveArea(
+                ll.LatLng(place.latitude, place.longitude),
+              ),
+            )
+            .toList();
       }
       if (!mounted || _searchController.text.trim() != trimmed) return;
       setState(() => _searchResults = results);

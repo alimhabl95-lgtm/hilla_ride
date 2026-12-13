@@ -181,10 +181,11 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
     final destination = _destination;
     if (destination == null) return;
     final geocoding = context.read<AppState>().geocodingService;
-    if (!geocoding.isNearSelectedArea(
-      _region,
-      ll.LatLng(destination.latitude, destination.longitude),
-    )) {
+    final point = ll.LatLng(destination.latitude, destination.longitude);
+    final allowed = ServiceAreaCatalog.instance.hasSynced
+        ? geocoding.isWithinServiceArea(point)
+        : geocoding.isNearSelectedArea(_region, point);
+    if (!allowed) {
       setState(() => _destination = null);
     }
   }
@@ -647,18 +648,24 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
 
     final geocoding = context.read<AppState>().geocodingService;
     final pickupPoint = ll.LatLng(pickup.latitude, pickup.longitude);
-    final destinationPoint = ll.LatLng(destination.latitude, destination.longitude);
-    if (!geocoding.isNearSelectedArea(_region, pickupPoint) ||
-        !geocoding.isNearSelectedArea(_region, destinationPoint)) {
-      // Soft adopt if still inside Babil service footprint.
-      final adoptedPickup = _adoptPlaceArea(pickupPoint);
-      final adoptedDest = _adoptPlaceArea(destinationPoint);
-      if (!adoptedPickup || !adoptedDest) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.searchOutsideRegion)),
-        );
-        return;
-      }
+    final destinationPoint =
+        ll.LatLng(destination.latitude, destination.longitude);
+    if (!geocoding.isNearSelectedArea(_region, pickupPoint) &&
+        !_adoptPlaceArea(pickupPoint)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.searchOutsideRegion)),
+      );
+      return;
+    }
+    final destinationAllowed = ServiceAreaCatalog.instance.hasSynced
+        ? geocoding.isWithinServiceArea(destinationPoint)
+        : geocoding.isNearSelectedArea(_region, destinationPoint) ||
+            BabilRegions.isInBabilServiceBox(destinationPoint);
+    if (!destinationAllowed) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.searchOutsideRegion)),
+      );
+      return;
     }
 
     HapticFeedback.lightImpact();

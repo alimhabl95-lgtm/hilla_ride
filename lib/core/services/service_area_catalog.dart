@@ -355,7 +355,10 @@ class ServiceAreaCatalog extends ChangeNotifier {
       if (pickup != null && !pointAllowed(pickup)) {
         return 'outside_area';
       }
-      if (destination != null && !pointAllowed(destination)) {
+      // The destination is independent of the pickup area. It may be in the
+      // selected area or any other active area. The selected area stays the
+      // pickup area used for dispatch.
+      if (destination != null && !isWithinAnyActiveArea(destination)) {
         return 'outside_area';
       }
       return null;
