@@ -84,6 +84,8 @@ workflows:
           include: true
         - pattern: dev/major-update-21
           include: true
+        - pattern: hotfix/1.1.4-cross-area-splash
+          include: true
     # Simulator validation runs independently; the internal archive and
     # TestFlight upload do not depend on a simulator runtime.
     # Website, docs and Android-only pushes must not rebuild iOS: a rebuild
