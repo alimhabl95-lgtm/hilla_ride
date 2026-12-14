@@ -260,11 +260,7 @@ class RideSearchPanel extends StatelessWidget {
               onPinPickup: onPinPickup,
               onUseCurrentLocation: onUseCurrentLocation,
               onPinDestination: onPinDestination,
-            ),
-            const SizedBox(height: 8),
-            SavedPlacesBar(
-              compact: true,
-              onPlaceSelected: onSavedPlaceSelected,
+              onSavedPlaceSelected: onSavedPlaceSelected,
             ),
           ],
         ),
@@ -449,16 +445,17 @@ class _BottomSheetSearch extends StatelessWidget {
               ),
               child: const Icon(Icons.search, size: 16, color: Colors.white),
             ),
-            trailing: _MiniAction(
-              tooltip: l10n.pinOnMap,
-              icon: Icons.edit_location_alt_outlined,
-              onPressed: onPinDestination,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SavedPlacesButton(onPlaceSelected: onSavedPlaceSelected),
+                _MiniAction(
+                  tooltip: l10n.pinOnMap,
+                  icon: Icons.edit_location_alt_outlined,
+                  onPressed: onPinDestination,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 12),
-          SavedPlacesBar(
-            compact: true,
-            onPlaceSelected: onSavedPlaceSelected,
           ),
           if (onBookRide != null) ...[
             const SizedBox(height: AppSpacing.md),
@@ -889,6 +886,7 @@ class _LocationFields extends StatelessWidget {
     required this.onPinPickup,
     required this.onUseCurrentLocation,
     required this.onPinDestination,
+    required this.onSavedPlaceSelected,
   });
 
   final AppLocalizations l10n;
@@ -902,6 +900,7 @@ class _LocationFields extends StatelessWidget {
   final VoidCallback onPinPickup;
   final VoidCallback onUseCurrentLocation;
   final VoidCallback onPinDestination;
+  final ValueChanged<PlaceResult> onSavedPlaceSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -960,10 +959,16 @@ class _LocationFields extends StatelessWidget {
             hint: l10n.searchPlaces,
             emphasized: true,
             onTap: onOpenDestinationSearch,
-            trailing: _MiniAction(
-              tooltip: l10n.pinOnMap,
-              icon: Icons.edit_location_alt_outlined,
-              onPressed: onPinDestination,
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SavedPlacesButton(onPlaceSelected: onSavedPlaceSelected),
+                _MiniAction(
+                  tooltip: l10n.pinOnMap,
+                  icon: Icons.edit_location_alt_outlined,
+                  onPressed: onPinDestination,
+                ),
+              ],
             ),
           ),
         ],

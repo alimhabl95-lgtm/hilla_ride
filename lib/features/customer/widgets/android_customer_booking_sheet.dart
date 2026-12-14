@@ -119,14 +119,12 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                     filled: hasDestination,
                     markerColor: const Color(0xFFE11D48),
                     onSearch: onOpenDestinationSearch,
+                    fieldTrailing: SavedPlacesButton(
+                      onPlaceSelected: onSavedPlaceSelected,
+                    ),
                     linkIcon: Icons.map_outlined,
                     linkLabel: isArabic ? 'تحديد من الخريطة' : 'Choose on the map',
                     onLink: onPinDestination,
-                  ),
-                  const SizedBox(height: 8),
-                  SavedPlacesBar(
-                    compact: true,
-                    onPlaceSelected: onSavedPlaceSelected,
                   ),
                   if (onBookRide != null) ...[
                     const SizedBox(height: 12),
@@ -187,6 +185,7 @@ class _AndroidLocationBlock extends StatelessWidget {
     required this.filled,
     required this.markerColor,
     required this.onSearch,
+    this.fieldTrailing,
     required this.linkIcon,
     required this.linkLabel,
     required this.onLink,
@@ -200,6 +199,7 @@ class _AndroidLocationBlock extends StatelessWidget {
   final bool filled;
   final Color markerColor;
   final VoidCallback? onSearch;
+  final Widget? fieldTrailing;
   final IconData linkIcon;
   final String linkLabel;
   final VoidCallback? onLink;
@@ -233,40 +233,48 @@ class _AndroidLocationBlock extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 6),
-        Material(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          child: InkWell(
-            onTap: onSearch,
-            borderRadius: BorderRadius.circular(16),
-            child: Container(
-              height: 48,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
+        Row(
+          children: [
+            Expanded(
+              child: Material(
+                color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: const Color(0xFFE5E7EB)),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      loading ? display : display,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.start,
-                      style: TextStyle(
-                        color: filled
-                            ? const Color(0xFF1F2937)
-                            : const Color(0xFF9CA3AF),
-                        fontWeight: filled ? FontWeight.w600 : FontWeight.w500,
-                      ),
+                child: InkWell(
+                  onTap: onSearch,
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: const Color(0xFFE5E7EB)),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            display,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.start,
+                            style: TextStyle(
+                              color: filled
+                                  ? const Color(0xFF1F2937)
+                                  : const Color(0xFF9CA3AF),
+                              fontWeight:
+                                  filled ? FontWeight.w600 : FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        const Icon(Icons.search, color: Color(0xFF9CA3AF)),
+                      ],
                     ),
                   ),
-                  const Icon(Icons.search, color: Color(0xFF9CA3AF)),
-                ],
+                ),
               ),
             ),
-          ),
+            ?fieldTrailing,
+          ],
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,

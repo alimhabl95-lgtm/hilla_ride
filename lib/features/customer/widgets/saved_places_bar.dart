@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -107,7 +108,7 @@ class _SavedPlacesBarState extends State<SavedPlacesBar> {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: _chipPlaces.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (context, index) {
                 final saved = _chipPlaces[index];
                 final icon = saved.isHome
@@ -135,6 +136,123 @@ class _SavedPlacesBarState extends State<SavedPlacesBar> {
             ),
           ),
       ],
+    );
+  }
+}
+
+/// One bookmark control. Saved places stay in a sheet so the map search
+/// panel does not grow with the number of saved locations.
+class SavedPlacesButton extends StatefulWidget {
+  const SavedPlacesButton({
+    super.key,
+    required this.onPlaceSelected,
+  });
+
+  final ValueChanged<PlaceResult> onPlaceSelected;
+
+  @override
+  State<SavedPlacesButton> createState() => _SavedPlacesButtonState();
+}
+
+class _SavedPlacesButtonState extends State<SavedPlacesButton> {
+  List<SavedPlace> _savedPlaces = const [];
+  StreamSubscription<List<SavedPlace>>? _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _subscribe());
+  }
+
+  void _subscribe() {
+    final uid = context.read<AppState>().authService.currentUser?.uid;
+    if (uid == null) return;
+    _sub = context
+        .read<AppState>()
+        .savedPlacesService
+        .watchSavedPlaces(uid)
+        .listen((places) {
+      if (mounted) setState(() => _savedPlaces = places);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  void _open() {
+    final isAr = Localizations.localeOf(context).languageCode.startsWith('ar');
+    final places = List<SavedPlace>.of(_savedPlaces);
+    final onSelected = widget.onPlaceSelected;
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final bottom = SystemNavigationPadding.systemBar(sheetContext);
+        final maxList = MediaQuery.sizeOf(sheetContext).height * 0.42;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  isAr ? 'الأماكن المحفوظة' : 'Saved places',
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+              ),
+              if (places.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    isAr ? 'لا توجد أماكن محفوظة' : 'No saved places yet',
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxList),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: places.length,
+                    itemBuilder: (context, index) {
+                      final saved = places[index];
+                      return ListTile(
+                        dense: true,
+                        title: Text(
+                          saved.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          onSelected(saved.toPlaceResult());
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isAr = Localizations.localeOf(context).languageCode.startsWith('ar');
+    return IconButton(
+      key: const ValueKey('saved-places-button'),
+      tooltip: isAr ? 'الأماكن المحفوظة' : 'Saved places',
+      visualDensity: VisualDensity.compact,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+      onPressed: _open,
+      icon: const Icon(Icons.bookmark_outline, size: 22),
     );
   }
 }

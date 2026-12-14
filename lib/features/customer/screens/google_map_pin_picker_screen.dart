@@ -53,7 +53,6 @@ class GoogleMapPinPickerScreen extends StatefulWidget {
 }
 
 class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
-  static const _bottomPanelHeight = 176.0;
 
   GoogleMapController? _mapController;
   LatLng? _cameraTarget;
@@ -138,6 +137,73 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
 
   Future<void> _selectSaved(SavedPlace place) async {
     await _selectPlace(place.toPlaceResult());
+  }
+
+  void _openSavedPlaces() {
+    final isAr = Localizations.localeOf(context).languageCode.startsWith('ar');
+    final places = List<SavedPlace>.of(_savedPlaces);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final bottom = SystemNavigationPadding.systemBar(sheetContext);
+        final maxList = MediaQuery.sizeOf(sheetContext).height * 0.42;
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: Text(
+                  isAr ? 'الأماكن المحفوظة' : 'Saved places',
+                  style: Theme.of(sheetContext).textTheme.titleMedium,
+                ),
+              ),
+              if (places.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Text(
+                    isAr ? 'لا توجد أماكن محفوظة' : 'No saved places yet',
+                  ),
+                )
+              else
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: maxList),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: places.length,
+                    itemBuilder: (context, index) {
+                      final saved = places[index];
+                      return ListTile(
+                        dense: true,
+                        title: Text(
+                          saved.label,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          unawaited(_selectSaved(saved));
+                        },
+                        trailing: IconButton(
+                          tooltip: isAr ? 'تعديل' : 'Edit',
+                          icon: const Icon(Icons.more_horiz),
+                          onPressed: () {
+                            Navigator.of(sheetContext).pop();
+                            unawaited(_editSaved(saved));
+                          },
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<String?> _askPlaceName({String initial = ''}) async {
@@ -789,31 +855,21 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                   ? 'ابحث عن مكان'
                   : 'Search for a place',
               prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                key: const ValueKey('saved-places-button'),
+                tooltip: Localizations.localeOf(context)
+                        .languageCode
+                        .startsWith('ar')
+                    ? 'الأماكن المحفوظة'
+                    : 'Saved places',
+                icon: const Icon(Icons.bookmark_outline),
+                onPressed: _openSavedPlaces,
+              ),
               border: InputBorder.none,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
             ),
             onChanged: _onSearchChanged,
           ),
-          if (_searchResults.isEmpty && _savedPlaces.isNotEmpty)
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                itemCount: _savedPlaces.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final saved = _savedPlaces[index];
-                  return GestureDetector(
-                    onLongPress: () => _editSaved(saved),
-                    child: ActionChip(
-                      label: Text(saved.label),
-                      onPressed: () => _selectSaved(saved),
-                    ),
-                  );
-                },
-              ),
-            ),
           if (expandResults)
             Expanded(
               child: _searchResults.isEmpty
@@ -893,49 +949,59 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       key: const ValueKey('pin-picker-confirm-panel'),
       elevation: 8,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: SizedBox(
-        height: _bottomPanelHeight + systemBar,
-        width: double.infinity,
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + systemBar),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(l10n.dragMapToSelectPin),
-              const SizedBox(height: 8),
-              if (_isLoadingLabel)
-                const LinearProgressIndicator()
-              else
-                Text(
-                  _label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + systemBar),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 88),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(l10n.dragMapToSelectPin),
+                    const SizedBox(height: 8),
+                    if (_isLoadingLabel)
+                      const LinearProgressIndicator()
+                    else
+                      Text(
+                        _label,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
                 ),
-              const Spacer(),
-              TextButton(
+              ),
+            ),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
                 onPressed: _saveCurrentPlace,
                 child: Text(l10n.placeSaveAction),
               ),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: widget.isPickup
-                      ? MapMarkerIcons.pickupColor
-                      : MapMarkerIcons.destinationColor,
-                  foregroundColor: Colors.white,
-                ),
-                onPressed: _confirming ? null : _confirm,
-                child: _confirming
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : Text(
-                        widget.confirmLabel ?? l10n.confirmLocation,
-                      ),
+            ),
+            FilledButton(
+              key: const ValueKey('pin-picker-confirm-button'),
+              style: FilledButton.styleFrom(
+                backgroundColor: widget.isPickup
+                    ? MapMarkerIcons.pickupColor
+                    : MapMarkerIcons.destinationColor,
+                foregroundColor: Colors.white,
               ),
-            ],
-          ),
+              onPressed: _confirming ? null : _confirm,
+              child: _confirming
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(
+                      widget.confirmLabel ?? l10n.confirmLocation,
+                    ),
+            ),
+          ],
         ),
       ),
     );

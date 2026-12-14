@@ -488,11 +488,11 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
               8 + SystemNavigationPadding.inset(context),
             ),
               child: SizedBox(
-                height: 56,
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: _booking ? null : _book,
                   style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(56),
                     backgroundColor: CustomerPalette.orange,
                     disabledBackgroundColor: CustomerPalette.orange.withValues(alpha: 0.55),
                     foregroundColor: Colors.white,
