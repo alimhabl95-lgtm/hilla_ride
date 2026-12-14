@@ -2180,12 +2180,14 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
   });
 
   const language = String(data?.language || "ar").trim() || "ar";
+  const { selectShortestDrivingRoute } = require("./driving_route_select");
   const params = new URLSearchParams({
     origin: `${originLat},${originLng}`,
     destination: `${destLat},${destLng}`,
     mode: "driving",
     region: "iq",
     language,
+    alternatives: "true",
     key: GOOGLE_DIRECTIONS_KEY,
   });
 
@@ -2201,12 +2203,13 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
     );
   }
 
-  const leg = body.routes[0].legs?.[0];
-  if (!leg?.distance?.value || !leg?.duration?.value) {
+  const picked = selectShortestDrivingRoute(body);
+  if (!picked) {
     throw new functions.https.HttpsError("not-found", "Route leg missing distance.");
   }
 
-  const encodedPolyline = body.routes[0].overview_polyline?.points || "";
+  const leg = picked.leg;
+  const encodedPolyline = picked.route.overview_polyline?.points || "";
   const steps = (Array.isArray(leg.steps) ? leg.steps : []).map((step) => ({
     instruction: String(step.html_instructions || "").replace(/<[^>]*>/g, "").trim(),
     maneuver: String(step.maneuver || ""),
@@ -2223,8 +2226,8 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
   })).filter((step) => Number.isFinite(step.start.lat) && Number.isFinite(step.end.lat));
 
   return {
-    distanceKm: Math.round((leg.distance.value / 1000) * 100) / 100,
-    durationMinutes: Math.max(1, Math.ceil(leg.duration.value / 60)),
+    distanceKm: Math.round((picked.distanceMeters / 1000) * 100) / 100,
+    durationMinutes: Math.max(1, Math.ceil(picked.durationSeconds / 60)),
     encodedPolyline,
     steps,
   };

@@ -6,6 +6,7 @@ import 'package:hilla_ride/core/config/maps_config.dart';
 import 'package:hilla_ride/core/services/web_driving_route_stub.dart'
     if (dart.library.js_interop) 'package:hilla_ride/core/services/web_driving_route_web.dart';
 import 'package:hilla_ride/core/services/turn_by_turn_guide.dart';
+import 'package:hilla_ride/core/utils/driving_route_select.dart';
 import 'package:hilla_ride/core/utils/polyline_codec.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
@@ -97,9 +98,14 @@ class DrivingDistanceService {
         languageCode: languageCode,
         fareGuard: fareGuard,
       );
-      if (cloudRoute != null && cloudRoute.isRoadRoute) {
-        _routeCache[cacheKey] = (info: cloudRoute, at: DateTime.now());
+      if (cloudRoute != null && cloudRoute.hasRoadMetrics) {
+        if (cloudRoute.isRoadRoute) {
+          _routeCache[cacheKey] = (info: cloudRoute, at: DateTime.now());
+        }
         return cloudRoute;
+      }
+      if (fareGuard != null) {
+        return _estimateFromStraightLine(origin, destination);
       }
     }
 
@@ -142,8 +148,6 @@ class DrivingDistanceService {
     } catch (error) {
       if (kDebugMode) debugPrint('Directions route details failed: $error');
     }
-
-    if (cloudRoute != null && cloudRoute.hasRoadMetrics) return cloudRoute;
 
     if (kDebugMode) {
       debugPrint(
@@ -230,24 +234,22 @@ class DrivingDistanceService {
       'key': key,
       'region': 'iq',
       'language': languageCode,
+      'alternatives': 'true',
     });
 
     final response = await _client.get(uri).timeout(_timeout);
     if (response.statusCode != 200) return null;
 
     final data = jsonDecode(response.body) as Map<String, dynamic>;
-    if (data['status'] != 'OK') return null;
+    final route = DrivingRouteSelect.shortestRouteMap(data);
+    if (route == null) return null;
 
-    final routes = data['routes'] as List<dynamic>? ?? const [];
-    if (routes.isEmpty) return null;
-
-    final route = routes.first as Map<String, dynamic>;
     final legs = route['legs'] as List<dynamic>? ?? const [];
     if (legs.isEmpty) return null;
     final leg = legs.first as Map<String, dynamic>;
-    final distanceMeters = (leg['distance'] as Map?)?['value'] as num?;
-    final durationSeconds = (leg['duration'] as Map?)?['value'] as num?;
-    if (distanceMeters == null || durationSeconds == null) return null;
+    final distanceMeters = DrivingRouteSelect.totalLegMeters(route);
+    final durationSeconds = DrivingRouteSelect.totalLegSeconds(route);
+    if (distanceMeters <= 0 || durationSeconds <= 0) return null;
 
     final polyline = route['overview_polyline'] as Map<String, dynamic>?;
     final encoded = polyline?['points'] as String?;

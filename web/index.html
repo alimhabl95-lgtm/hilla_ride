@@ -450,6 +450,7 @@
           destination: { lat: destLat, lng: destLng },
           travelMode: google.maps.TravelMode.DRIVING,
           region: 'iq',
+          provideRouteAlternatives: true,
         },
         function(result, status) {
           if (finished) return;
@@ -459,14 +460,30 @@
             callback(null, status || 'no_route');
             return;
           }
-          var leg = result.routes[0].legs[0];
-          var encoded = result.routes[0].overview_polyline
-            ? result.routes[0].overview_polyline.points
+          var best = result.routes[0];
+          var bestM = 0;
+          for (var i = 0; i < result.routes.length; i++) {
+            var r = result.routes[i];
+            var meters = 0;
+            for (var j = 0; j < r.legs.length; j++) {
+              meters += r.legs[j].distance.value;
+            }
+            if (meters > 0 && (bestM === 0 || meters < bestM)) {
+              bestM = meters;
+              best = r;
+            }
+          }
+          var seconds = 0;
+          for (var k = 0; k < best.legs.length; k++) {
+            seconds += best.legs[k].duration.value;
+          }
+          var encoded = best.overview_polyline
+            ? best.overview_polyline.points
             : '';
           callback(
             {
-              distanceMeters: leg.distance.value,
-              durationSeconds: leg.duration.value,
+              distanceMeters: bestM,
+              durationSeconds: seconds,
               encodedPolyline: encoded,
             },
             'OK',
