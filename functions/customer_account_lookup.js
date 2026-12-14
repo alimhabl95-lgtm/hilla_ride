@@ -21,6 +21,28 @@ function iraqiPhoneVariants(raw) {
   return [`+964${local}`, `0${local}`, local, `964${local}`];
 }
 
+function lookupCallerAddress(rawIp, forwardedFor) {
+  const direct = String(rawIp || "").trim();
+  if (direct) return direct;
+  const parts = String(forwardedFor || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts.length > 0 ? parts[parts.length - 1] : "";
+}
+
+function publicLookupStatus(status) {
+  if (
+    status === "customer" ||
+    status === "driver_only" ||
+    status === "new" ||
+    status === "unavailable"
+  ) {
+    return status;
+  }
+  return "unavailable";
+}
+
 function lookupWindowAllows(previousCount, windowStartedMs, nowMs, limit = 8, windowMs = 10 * 60 * 1000) {
   const fresh = !windowStartedMs || nowMs - windowStartedMs >= windowMs;
   const count = fresh ? 0 : Math.max(0, Math.trunc(Number(previousCount) || 0));
@@ -36,5 +58,7 @@ module.exports = {
   classifyPhoneAccounts,
   canonicalIraqiMobile,
   iraqiPhoneVariants,
+  lookupCallerAddress,
+  publicLookupStatus,
   lookupWindowAllows,
 };

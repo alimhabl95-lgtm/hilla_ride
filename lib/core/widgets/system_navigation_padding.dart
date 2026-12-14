@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 /// Space that keeps a bottom action above the system navigation bar,
@@ -16,24 +17,30 @@ class SystemNavigationPadding extends StatelessWidget {
     return systemBar(context);
   }
 
+  /// Tallest bottom system obstruction, in logical pixels.
+  ///
+  /// Android 3-button navigation is commonly 48. A shorter reported inset
+  /// still leaves a button partly under the bar, so phones use that as a floor.
+  static const double mobileBottomFloor = 48;
+
   /// Home-indicator / nav-bar inset only. Never includes the keyboard.
   ///
-  /// Uses the tallest of the padding, view padding, and gesture insets so a
-  /// short reported value cannot leave a button under gesture navigation,
-  /// three-button navigation, or the iOS home indicator. When padding was
-  /// cleared, the full view padding is still used for an edge-to-edge body.
+  /// The scaffold does not reserve [MediaQueryData.padding] when
+  /// [Scaffold.resizeToAvoidBottomInset] is set, so a bottom action has to
+  /// pad itself. A small [MediaQueryData.viewInsets] is not treated as the
+  /// keyboard: some phones report the navigation bar there.
   static double systemBar(BuildContext context) {
     final media = MediaQuery.of(context);
-    if (media.viewInsets.bottom > 0) return 0;
+    if (media.viewInsets.bottom > 100) return 0;
     final padding = media.padding.bottom;
     final view = media.viewPadding.bottom;
     final gesture = media.systemGestureInsets.bottom;
-    if (padding <= 0) {
-      return view > gesture ? view : gesture;
-    }
     var inset = padding;
     if (view > inset) inset = view;
     if (gesture > inset) inset = gesture;
+    final mobile = defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+    if (mobile && inset < mobileBottomFloor) return mobileBottomFloor;
     return inset;
   }
 

@@ -12,6 +12,8 @@ const {
 const {
   classifyPhoneAccounts,
   canonicalIraqiMobile,
+  lookupCallerAddress,
+  publicLookupStatus,
   lookupWindowAllows,
 } = require("../customer_account_lookup");
 
@@ -113,6 +115,11 @@ test("lookup failure is not a new customer and 07 matches +964", () => {
   assert.equal(first.allowed, true);
   const blocked = lookupWindowAllows(8, 1_000, 2_000);
   assert.equal(blocked.allowed, false);
+  assert.equal(lookupWindowAllows(60, 1_000, 2_000, 60).allowed, false);
+  assert.equal(lookupCallerAddress("203.0.113.5", "1.2.3.4, 198.51.100.9"), "203.0.113.5");
+  assert.equal(lookupCallerAddress("", "1.2.3.4, 198.51.100.9"), "198.51.100.9");
+  assert.equal(publicLookupStatus("customer"), "customer");
+  assert.equal(publicLookupStatus("name"), "unavailable");
 });
 
 test("abuse flags do not include a ban", () => {

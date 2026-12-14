@@ -72,11 +72,10 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
+    final systemBar = SystemNavigationPadding.systemBar(context);
     return Scaffold(
       appBar: AppBar(title: Text(l10n.pinOnMap)),
-      body: Stack(
-        children: [
-          AppMap(
+      body: AppMap(
             mapController: _mapController,
             center: _selectedPoint,
             zoom: HillaConstants.userLocationZoom,
@@ -93,39 +92,36 @@ class _MapPickerScreenState extends State<MapPickerScreen> {
               ),
             ],
           ),
-          Align(
-            alignment: Alignment.bottomCenter,
-            child: Material(
-              elevation: 8,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  20,
-                  20,
-                  20 + SystemNavigationPadding.systemBar(context),
+      bottomNavigationBar: Material(
+        elevation: 8,
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 8 + systemBar),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(l10n.tapMapToPin, maxLines: 2, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 4),
+              if (_isLoadingLabel)
+                const LinearProgressIndicator()
+              else
+                Text(_label, maxLines: 2, overflow: TextOverflow.ellipsis),
+              const SizedBox(height: 8),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(l10n.tapMapToPin),
-                    const SizedBox(height: 8),
-                    if (_isLoadingLabel)
-                      const LinearProgressIndicator()
-                    else
-                      Text(_label, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: _confirm,
-                      child: Text(l10n.confirmLocation),
-                    ),
-                  ],
+                onPressed: _confirm,
+                child: Text(
+                  l10n.confirmLocation,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

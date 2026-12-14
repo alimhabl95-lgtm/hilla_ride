@@ -68,6 +68,9 @@ class _LoginScreenState extends State<LoginScreen> {
             phoneRaw: _phoneController.text,
             password: _passwordController.text,
           );
+      if (!mounted) return;
+      // Clear phone/login routes so the signed-in home is visible.
+      Navigator.of(context).popUntil((route) => route.isFirst);
     } on FirebaseAuthException catch (error) {
       if (!mounted) return;
       showAuthErrorSnackBar(context, error);

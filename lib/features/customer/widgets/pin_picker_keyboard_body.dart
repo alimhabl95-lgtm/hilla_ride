@@ -16,7 +16,8 @@ class PinPickerKeyboardBody extends StatelessWidget {
   final Widget mapStack;
   final Widget confirmPanel;
 
-  static bool isKeyboardOpen(double viewInsetsBottom) => viewInsetsBottom > 0;
+  /// A navigation bar can show up as a short inset. Only a tall inset is the keyboard.
+  static bool isKeyboardOpen(double viewInsetsBottom) => viewInsetsBottom > 100;
 
   @override
   Widget build(BuildContext context) {

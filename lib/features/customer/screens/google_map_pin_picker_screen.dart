@@ -953,27 +953,30 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
     return Material(
       key: const ValueKey('pin-picker-confirm-panel'),
       elevation: 8,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(20, 12, 20, 12 + systemBar),
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 8 + systemBar),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 88),
+              constraints: const BoxConstraints(maxHeight: 52),
               child: SingleChildScrollView(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(l10n.dragMapToSelectPin),
-                    const SizedBox(height: 8),
+                    Text(
+                      l10n.dragMapToSelectPin,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 4),
                     if (_isLoadingLabel)
                       const LinearProgressIndicator()
                     else
                       Text(
                         _label,
-                        maxLines: 3,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                   ],
@@ -983,6 +986,11 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
             Align(
               alignment: AlignmentDirectional.centerStart,
               child: TextButton(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 onPressed: _saveCurrentPlace,
                 child: Text(l10n.placeSaveAction),
               ),
@@ -994,6 +1002,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                     ? MapMarkerIcons.pickupColor
                     : MapMarkerIcons.destinationColor,
                 foregroundColor: Colors.white,
+                minimumSize: const Size.fromHeight(48),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               onPressed: _confirming ? null : _confirm,
               child: _confirming
@@ -1004,6 +1014,8 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
                     )
                   : Text(
                       widget.confirmLabel ?? l10n.confirmLocation,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
             ),
           ],
@@ -1036,9 +1048,9 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
               )
             : const SizedBox.shrink(),
         mapStack: keyboardOpen ? const SizedBox.shrink() : _mapStack(),
-        confirmPanel:
-            keyboardOpen ? const SizedBox.shrink() : _confirmPanel(l10n),
+        confirmPanel: const SizedBox.shrink(),
       ),
+      bottomNavigationBar: keyboardOpen ? null : _confirmPanel(l10n),
     );
   }
 }

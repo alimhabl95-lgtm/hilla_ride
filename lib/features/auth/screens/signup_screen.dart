@@ -231,7 +231,12 @@ class _SignupScreenState extends State<SignupScreen> {
           referralFailed = true;
         }
       }
-      if (widget.expressCustomer) return;
+      if (widget.expressCustomer) {
+        // Stay signed in and clear the auth stack so AppShell can show.
+        if (!mounted) return;
+        Navigator.of(context).popUntil((route) => route.isFirst);
+        return;
+      }
       await authService.signOut();
       if (!mounted) return;
 
@@ -268,8 +273,6 @@ class _SignupScreenState extends State<SignupScreen> {
     final appState = context.read<AppState>();
     final authService = appState.authService;
     User? createdUser;
-    var applicationSaved = false;
-
     setState(() => _isLoading = true);
     try {
       final credential = await authService.signUpWithPhonePassword(
@@ -317,7 +320,6 @@ class _SignupScreenState extends State<SignupScreen> {
         requestedDistrictId: areaParts.first,
         requestedSubDistrictId: areaParts.sublist(1).join('|'),
       );
-      applicationSaved = true;
 
       await authService.signOut();
       if (!mounted) return;

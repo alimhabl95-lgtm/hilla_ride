@@ -65,7 +65,7 @@ const {
 } = require("./ride_request_expiry");
 const { driverFreeRideCompensationIqd } = require("./promotions");
 const { createCampaignOps, settlement: campaignSettlement } = require("./promotional_campaigns");
-const { classifyPhoneAccounts, iraqiPhoneVariants, lookupWindowAllows, canonicalIraqiMobile } = require("./customer_account_lookup");
+const { classifyPhoneAccounts, iraqiPhoneVariants, lookupWindowAllows, lookupCallerAddress, publicLookupStatus, canonicalIraqiMobile } = require("./customer_account_lookup");
 
 const {
   createSendWhatsAppOtp,
@@ -6793,39 +6793,55 @@ exports.previewPromotionalCampaign = functions.https.onCall(async (data, context
     return { applied: false };
   }
 });
-exports.lookupCustomerAccount = functions.https.onCall(async (data) => {
+async function consumeLookupWindow(db, docId, limit) {
+  const limitRef = db.collection("accountLookupLimits").doc(docId);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(limitRef);
+    const decision = lookupWindowAllows(
+      snap.get("count"),
+      snap.get("windowStartedMs"),
+      Date.now(),
+      limit,
+    );
+    tx.set(limitRef, {
+      count: decision.count,
+      windowStartedMs: decision.windowStartedMs,
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return decision.allowed;
+  });
+}
+
+exports.lookupCustomerAccount = functions.https.onCall(async (data, context) => {
   const variants = iraqiPhoneVariants(data && data.phone);
   if (variants.length === 0) {
     throw new functions.https.HttpsError("invalid-argument", "invalid_phone");
   }
   const local = canonicalIraqiMobile(data.phone);
   const crypto = require("crypto");
-  const key = crypto.createHash("sha256").update(local).digest("hex").slice(0, 32);
+  const phoneKey = crypto.createHash("sha256").update(local).digest("hex").slice(0, 32);
+  const request = context && context.rawRequest;
+  const caller = lookupCallerAddress(
+    request && request.ip,
+    request && request.headers ? request.headers["x-forwarded-for"] : "",
+  );
+  const callerKey = caller
+    ? crypto.createHash("sha256").update(`caller:${caller}`).digest("hex").slice(0, 32)
+    : "";
   const db = admin.firestore();
-  const limitRef = db.collection("accountLookupLimits").doc(key);
-  let allowed = false;
   try {
-    allowed = await db.runTransaction(async (tx) => {
-      const snap = await tx.get(limitRef);
-      const decision = lookupWindowAllows(
-        snap.get("count"),
-        snap.get("windowStartedMs"),
-        Date.now(),
-      );
-      tx.set(limitRef, {
-        count: decision.count,
-        windowStartedMs: decision.windowStartedMs,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-      return decision.allowed;
-    });
+    if (callerKey) {
+      const callerAllowed = await consumeLookupWindow(db, callerKey, 60);
+      if (!callerAllowed) return { status: "unavailable" };
+    }
+    const phoneAllowed = await consumeLookupWindow(db, phoneKey, 8);
+    if (!phoneAllowed) return { status: "unavailable" };
   } catch (error) {
     functions.logger.warn("account lookup limit failed", {
       message: error && error.message ? error.message : String(error),
     });
     return { status: "unavailable" };
   }
-  if (!allowed) return { status: "unavailable" };
   try {
     const users = await db.collection("users").where("phone", "in", variants).limit(5).get();
     let roles = users.docs.map((doc) => String(doc.get("role") || ""));
@@ -6844,7 +6860,7 @@ exports.lookupCustomerAccount = functions.https.onCall(async (data) => {
         }
       }
     }
-    return { status: classifyPhoneAccounts(roles, authAccountExists, false) };
+    return { status: publicLookupStatus(classifyPhoneAccounts(roles, authAccountExists, false)) };
   } catch (error) {
     functions.logger.warn("account lookup failed", {
       message: error && error.message ? error.message : String(error),

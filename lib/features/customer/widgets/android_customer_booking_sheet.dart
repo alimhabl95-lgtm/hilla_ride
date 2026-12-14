@@ -61,17 +61,25 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
     final canBook = hasPickup && hasDestination;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
+      padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final maxH = MediaQuery.sizeOf(context).height * 0.68;
-          return ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: maxH),
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
+          var cap = MediaQuery.sizeOf(context).height * 0.42;
+          if (constraints.maxHeight.isFinite && constraints.maxHeight < cap) {
+            cap = constraints.maxHeight;
+          }
+          final listMax = cap > 88 ? cap - 72 : cap;
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: listMax),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                   Text(
                     isArabic ? 'اطلب رحلتك' : 'Request your ride',
                     textAlign: TextAlign.center,
@@ -126,9 +134,13 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                     linkLabel: isArabic ? 'تحديد من الخريطة' : 'Choose on the map',
                     onLink: onPinDestination,
                   ),
-                  if (onBookRide != null) ...[
-                    const SizedBox(height: 12),
-                    FilledButton(
+                    ],
+                  ),
+                ),
+              ),
+              if (onBookRide != null) ...[
+                const SizedBox(height: 8),
+                FilledButton(
                       onPressed:
                           canBook && !bookRideLoading ? onBookRide : null,
                       style: FilledButton.styleFrom(
@@ -165,10 +177,8 @@ class AndroidCustomerBookingSheet extends StatelessWidget {
                               ],
                             ),
                     ),
-                  ],
-                ],
-              ),
-            ),
+              ],
+            ],
           );
         },
       ),
