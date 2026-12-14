@@ -1438,7 +1438,9 @@ exports.onRideUpdated = functions.firestore
             String(after.driverId),
             {
               tripIncrement:
-                tripQualifies && String(after.status || "") === "completed",
+                tripQualifies &&
+                String(after.status || "") === "completed" &&
+                require("./reward_eligibility").rideAdminRewardApproved(after),
               tripEarningsIqd: tripEarnings,
               trigger: "trip_completed",
             },
@@ -4569,6 +4571,12 @@ exports.deleteUserAccount = functions
   }
 
   try {
+    if (ridesRuntime.cancelActiveRidesForUser) {
+      await ridesRuntime.cancelActiveRidesForUser(targetUserId, {
+        adminUid: context.auth.uid,
+        reason: "account_deleted_admin",
+      });
+    }
     const db = admin.firestore();
     await db.collection("drivers").doc(targetUserId).delete().catch((error) => {
       if (error.code !== 5 && error.code !== "not-found") throw error;
@@ -4680,6 +4688,12 @@ exports.deleteMyAccount = functions.https.onCall(async (data, context) => {
   }
 
   try {
+    if (ridesRuntime.cancelActiveRidesForUser) {
+      await ridesRuntime.cancelActiveRidesForUser(targetUserId, {
+        adminUid: targetUserId,
+        reason: "account_deleted_self",
+      });
+    }
     await deleteUserFirestoreData(targetUserId, role);
     deletedFirestore = true;
   } catch (error) {
@@ -7204,6 +7218,7 @@ exports.startRide = ridesRuntime.startRide;
 exports.endRideAwaitingCash = ridesRuntime.endRideAwaitingCash;
 exports.confirmCashCollected = ridesRuntime.confirmCashCollected;
 exports.cancelRide = ridesRuntime.cancelRide;
+exports.adminCancelActiveRide = ridesRuntime.adminCancelActiveRide;
 exports.assignNearestDriver = ridesRuntime.assignNearestDriver;
 exports.onRideDispatchSync = ridesRuntime.onRideDispatchSync;
 exports.submitDriverRating = ridesRuntime.submitDriverRating;
@@ -7698,7 +7713,10 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
     throw accountControlHttps(error.code, error.message);
   }
   const db = admin.firestore();
+  const { accrueCustomerRewardsAfterApproval } = require("./ride_approval_accrual");
   const reviewed = [];
+  const loyaltySnap = await db.collection("config").doc("loyalty").get();
+  const loyaltyConfig = loyaltySnap.data() || {};
   for (const rideId of rideIds) {
     const ref = db.collection("rides").doc(rideId);
     await db.runTransaction(async (tx) => {
@@ -7707,9 +7725,13 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
       const ride = snap.data() || {};
       const previous = String(ride.rewardApprovalStatus || "");
       const delta = accountControl.rewardCountDelta(previous, patch.rewardApprovalStatus);
-      const subjectId = String(ride.driverId || ride.customerId || "");
-      const subjectRef = subjectId ? db.collection("users").doc(subjectId) : null;
-      const subjectSnap = subjectRef ? await tx.get(subjectRef) : null;
+      const participantIds = [
+        ...new Set(
+          [String(ride.customerId || ""), String(ride.driverId || "")]
+            .map((id) => id.trim())
+            .filter(Boolean),
+        ),
+      ];
       tx.set(ref, {
         rewardApprovalStatus: patch.rewardApprovalStatus,
         rewardExcluded: patch.rewardExcluded,
@@ -7717,14 +7739,57 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
         rewardReviewReason: patch.rewardReviewReason,
         rewardReviewedAt: admin.firestore.FieldValue.serverTimestamp(),
       }, { merge: true });
-      if (subjectRef && delta !== 0) {
-        const current = Math.trunc(Number(subjectSnap?.data()?.rewardEligibleRideCount) || 0);
-        tx.set(subjectRef, {
-          rewardEligibleRideCount: accountControl.clampCounter(current + delta),
-        }, { merge: true });
+      if (delta !== 0) {
+        for (const participantId of participantIds) {
+          const subjectRef = db.collection("users").doc(participantId);
+          const subjectSnap = await tx.get(subjectRef);
+          if (!subjectSnap.exists) continue;
+          const current = Math.trunc(
+            Number(subjectSnap.data()?.rewardEligibleRideCount) || 0,
+          );
+          tx.set(subjectRef, {
+            rewardEligibleRideCount: accountControl.clampCounter(current + delta),
+          }, { merge: true });
+        }
       }
     });
     reviewed.push(rideId);
+  }
+  if (patch.rewardApprovalStatus === "approved") {
+    for (const rideId of reviewed) {
+      try {
+        const rideSnap = await db.collection("rides").doc(rideId).get();
+        if (!rideSnap.exists) continue;
+        const ride = rideSnap.data() || {};
+        if (String(ride.status || "") !== "completed") continue;
+        await accrueCustomerRewardsAfterApproval({
+          admin,
+          ride,
+          rideId,
+          loyaltyConfig,
+          liveFreeRidePromos: [],
+        });
+        if (promotionsRuntime.mod) {
+          await promotionsRuntime.mod.onRideCompleted(rideId, ride, {});
+        }
+        const driverId = String(ride.driverId || "");
+        if (rewardsRuntime.mod && driverId) {
+          await rewardsRuntime.mod.evaluateDriverCampaigns(driverId, {
+            tripIncrement: true,
+            tripEarningsIqd: Math.trunc(
+              Number(ride.driverEarningsIqd) || Number(ride.driverEarningIqd) || 0,
+            ),
+            trigger: "admin_ride_approved",
+            actorUid: context.auth.uid,
+          });
+        }
+      } catch (error) {
+        functions.logger.error("ride approval reward accrual failed", {
+          rideId,
+          message: error?.message,
+        });
+      }
+    }
   }
   await writeAdminAuditLog({
     adminId: context.auth.uid,

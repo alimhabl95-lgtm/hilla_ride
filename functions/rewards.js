@@ -3,6 +3,8 @@
  * Wired from functions/index.js with applyWalletDelta + sendToToken.
  */
 
+const { driverRewardTripCount } = require("./reward_eligibility");
+
 const CONDITION_TYPES = new Set([
   "completedTrips",
   "totalEarnings",
@@ -253,7 +255,7 @@ function metricForCondition(condition, { driver, progress }) {
   const scope = condition.scope || "campaign";
   switch (condition.type) {
     case "completedTrips":
-      if (scope === "lifetime") return toNumber(driver.completedRidesCount, 0);
+      if (scope === "lifetime") return driverRewardTripCount(driver);
       if (scope === "monthly") return toNumber(driver.monthlyRideCount, 0);
       return toNumber(progress.completedTrips, 0);
     case "totalEarnings":

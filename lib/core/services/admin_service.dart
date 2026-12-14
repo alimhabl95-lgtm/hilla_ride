@@ -642,6 +642,16 @@ class AdminService {
     });
   }
 
+  Future<void> adminCancelActiveRide({
+    required String rideId,
+    required String reason,
+  }) async {
+    await _functions.httpsCallable('adminCancelActiveRide').call({
+      'rideId': rideId.trim(),
+      'reason': reason.trim(),
+    });
+  }
+
   Future<void> updateCustomerProfile({
     required String userId,
     required String name,

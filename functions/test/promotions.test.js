@@ -100,6 +100,14 @@ test("monthly cash reward is granted once per month", () => {
 test("only completed paid rides count toward a reward", () => {
   const { rideCountsTowardReward } = require("../promotions");
   assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "completed" }), true);
+  assert.strictEqual(
+    rideCountsTowardReward({
+      fareAmountIqd: 2500,
+      status: "completed",
+      rewardApprovalStatus: "pending",
+    }),
+    false,
+  );
   assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "cancelled" }), false);
   assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 2500, status: "inProgress" }), false);
   assert.strictEqual(rideCountsTowardReward({ fareAmountIqd: 0, loyaltyFreeRide: true, status: "completed" }), false);

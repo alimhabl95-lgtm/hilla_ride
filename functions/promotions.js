@@ -9,6 +9,10 @@
  */
 
 const { promoConfigFromDoc } = require("./promo_math");
+const {
+  rideAdminRewardApproved,
+  ridesForRewardEligibility,
+} = require("./reward_eligibility");
 
 const TYPE_ALIASES = {
   freeRideEveryN: "free_ride_every_n",
@@ -325,6 +329,7 @@ function budgetRemaining(promo) {
 function rideCountsTowardReward(ride) {
   if (!ride) return false;
   if (String(ride.status || "") !== "completed") return false;
+  if (!rideAdminRewardApproved(ride)) return false;
   if (ride.loyaltyFreeRide === true) return false;
   if (String(ride.promoCode || "").toUpperCase() === "LOYALTY") return false;
   return toInt(ride.fareAmountIqd, 0) > 0;
@@ -467,7 +472,7 @@ function profileEligible(eligibility = {}, profile = {}, {
     const uid = String(userId || profile.uid || profile.id || "");
     if (!uid || !allowed.includes(uid)) return "not_selected";
   }
-  const rides = priorRides ?? toInt(profile.completedRidesCount, 0);
+  const rides = priorRides ?? ridesForRewardEligibility(profile);
   const created = toDate(profile.createdAt);
   const campaignStart = toDate(startAt);
   const segment = String(audienceSegment || "all");
@@ -1008,7 +1013,7 @@ function createPromotionsModule({
         const reason = profileEligible(promo.eligibility, profile, {
           audience: promo.audience,
           districtId: String(ride.districtId || ""),
-          priorRides: Math.max(0, toInt(profile.completedRidesCount, 0) - 1),
+          priorRides: Math.max(0, ridesForRewardEligibility(profile) - 1),
           audienceSegment: promo.audienceSegment,
           startAt: promo.startAt,
           firstRegisteredCount: promo.firstRegisteredCount,

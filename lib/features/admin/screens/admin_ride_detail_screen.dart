@@ -11,20 +11,115 @@ import 'package:hilla_ride/features/shared/widgets/ride_earnings_summary.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-class AdminRideDetailScreen extends StatelessWidget {
+class AdminRideDetailScreen extends StatefulWidget {
   const AdminRideDetailScreen({super.key, required this.ride});
 
   final Ride ride;
 
   @override
-  Widget build(BuildContext context) {
+  State<AdminRideDetailScreen> createState() => _AdminRideDetailScreenState();
+}
+
+class _AdminRideDetailScreenState extends State<AdminRideDetailScreen> {
+  bool _cancelling = false;
+
+  bool get _canAdminCancel {
+    final s = widget.ride.status;
+    return s != RideStatus.completed && s != RideStatus.cancelled;
+  }
+
+  Future<void> _adminCancelRide() async {
     final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
+    final reasonController = TextEditingController();
+    try {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(isAr ? 'إلغاء المشوار' : 'Cancel ride'),
+        content: TextField(
+          controller: reasonController,
+          decoration: InputDecoration(
+            labelText: isAr ? 'سبب الإلغاء (إلزامي)' : 'Cancellation reason (required)',
+          ),
+          maxLines: 3,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(isAr ? 'رجوع' : 'Back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(isAr ? 'تأكيد الإلغاء' : 'Confirm cancel'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final reason = reasonController.text.trim();
+    if (reason.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr ? 'أدخل سبب الإلغاء' : 'Enter a cancellation reason',
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() => _cancelling = true);
+    try {
+      await context.read<AppState>().adminService.adminCancelActiveRide(
+            rideId: widget.ride.id,
+            reason: reason,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(isAr ? 'تم إلغاء المشوار' : 'Ride cancelled'),
+        ),
+      );
+      Navigator.pop(context);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$error')),
+      );
+    } finally {
+      if (mounted) setState(() => _cancelling = false);
+    }
+    } finally {
+      reasonController.dispose();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ride = widget.ride;
+    final l10n = AppLocalizations.of(context)!;
+    final isAr = l10n.localeName.startsWith('ar');
     final adminService = context.read<AppState>().adminService;
     final driverService = context.read<AppState>().driverService;
     const fareService = FareService();
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.tripDetailsTitle)),
+      appBar: AppBar(
+        title: Text(l10n.tripDetailsTitle),
+        actions: [
+          if (_canAdminCancel)
+            TextButton(
+              onPressed: _cancelling ? null : _adminCancelRide,
+              child: _cancelling
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(isAr ? 'إلغاء إداري' : 'Admin cancel'),
+            ),
+        ],
+      ),
       body: FutureBuilder<AppUser?>(
         future: ride.customerId.isEmpty
             ? Future.value(null)

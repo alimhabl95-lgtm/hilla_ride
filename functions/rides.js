@@ -1698,6 +1698,7 @@ function createRidesModule({
         platformCommissionIqd,
         driverEarningsIqd,
         earningsApplied: true,
+        rewardApprovalStatus: "pending",
         ...settlement?.ridePatch,
         ...(campaignConsume ? { campaignSettlement: "consumed" } : {}),
       });
@@ -1748,17 +1749,6 @@ function createRidesModule({
           customerUpdate.promoRidesUsed = admin.firestore.FieldValue.increment(1);
         }
 
-        const storedPaid = customer.eligiblePaidRidesCount;
-        const paidBase = storedPaid == null
-          ? Math.max(
-              0,
-              Math.trunc(Number(customer.completedRidesCount) || 0) -
-                Math.trunc(Number(customer.loyaltyFreeRidesRedeemed) || 0),
-            )
-          : Math.trunc(Number(storedPaid) || 0);
-        const nextPaid = isLoyaltyFree ? paidBase : paidBase + 1;
-        customerUpdate.eligiblePaidRidesCount = nextPaid;
-
         if (isLoyaltyFree) {
           const remaining = Math.max(
             0,
@@ -1767,27 +1757,6 @@ function createRidesModule({
           customerUpdate.loyaltyFreeRidesRemaining = remaining;
           customerUpdate.loyaltyFreeRidesRedeemed =
             admin.firestore.FieldValue.increment(1);
-        } else if (loyaltyConfig.enabled) {
-          const campaignOwnsFreeRides = liveFreeRidePromos.some((promo) =>
-            campaignOwnsCustomerFreeRide(promo, ride),
-          );
-          // A live campaign that counts this ride grants the free ride itself.
-          if (!campaignOwnsFreeRides) {
-            const owed = loyaltyCyclesOwed(
-              nextPaid,
-              loyaltyConfig.ridesRequired,
-              loyaltyConfig.repeats,
-              customer.loyaltyFreeRidesEarned,
-            );
-            if (owed > 0) {
-              customerUpdate.loyaltyFreeRidesRemaining =
-                admin.firestore.FieldValue.increment(owed);
-              customerUpdate.loyaltyFreeRidesEarned =
-                admin.firestore.FieldValue.increment(owed);
-              grantedFreeRides = owed;
-              grantedCustomerId = customerId;
-            }
-          }
         }
 
         tx.set(
@@ -1826,6 +1795,64 @@ function createRidesModule({
   }
 
   const confirmCashCollected = functions.https.onCall((data, context) => confirmCashInternal(data, context));
+
+  const adminCancelActiveRide = functions.https.onCall(async (data, context) => {
+    if (!assertAdminPermissionAny) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Admin cancellation is not configured.",
+      );
+    }
+    await assertAdminPermissionAny(context, ["activeRides", "rideHistory"]);
+    const rideId = String((data && data.rideId) || "").trim();
+    const cancelReason = String((data && data.reason) || "").trim();
+    if (!rideId) {
+      throw new functions.https.HttpsError("invalid-argument", "Ride id required.");
+    }
+    if (cancelReason.length < 3) {
+      throw new functions.https.HttpsError(
+        "invalid-argument",
+        "A cancellation reason is required.",
+      );
+    }
+    const rideRef = db().collection("rides").doc(rideId);
+    let cancelled = false;
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) return;
+      const ride = snap.data() || {};
+      const status = String(ride.status || "");
+      if (status === "completed" || status === "cancelled") return;
+
+      const assignedDriverId = String(ride.driverId || "");
+      const release = ride.referralVersion === REFERRAL_VERSION
+        ? await referrals.readTransition(tx, rideId, "released") : null;
+      const campaignRelease = await campaignOps.planRelease(tx, ride, rideId);
+      release?.write();
+      campaignRelease?.write();
+
+      tx.update(rideRef, {
+        status: "cancelled",
+        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+        cancelledBy: "admin",
+        adminCancelSource: "admin_dashboard",
+        cancelReason: cancelReason.slice(0, 300),
+        offeredDriverIds: [],
+        notifyDrivers: true,
+        notifyCustomer: true,
+        adminCancelledBy: context.auth.uid,
+        ...(release ? { referralSettlement: "released" } : {}),
+      });
+      if (assignedDriverId) {
+        tx.update(db().collection("drivers").doc(assignedDriverId), {
+          hasActiveRide: false,
+          operationalStatus: "available",
+        });
+      }
+      cancelled = true;
+    });
+    return { ok: true, cancelled };
+  });
 
   const cancelRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
@@ -2243,6 +2270,66 @@ function createRidesModule({
     return { checked, increased };
   }
 
+  const TERMINAL_RIDE_STATUSES = new Set(["completed", "cancelled"]);
+
+  async function cancelActiveRidesForUser(
+    userId,
+    { adminUid = "system", reason = "account_cleanup" } = {},
+  ) {
+    const uid = String(userId || "").trim();
+    if (!uid) return { cancelled: 0 };
+    const queries = [
+      db().collection("rides").where("customerId", "==", uid).limit(40),
+      db().collection("rides").where("driverId", "==", uid).limit(40),
+    ];
+    const seen = new Set();
+    let cancelled = 0;
+    for (const query of queries) {
+      const snap = await query.get();
+      for (const doc of snap.docs) {
+        if (seen.has(doc.id)) continue;
+        seen.add(doc.id);
+        const ride = doc.data() || {};
+        const status = String(ride.status || "");
+        if (TERMINAL_RIDE_STATUSES.has(status)) continue;
+        const rideId = doc.id;
+        await db().runTransaction(async (tx) => {
+          const fresh = await tx.get(doc.ref);
+          if (!fresh.exists) return;
+          const freshRide = fresh.data() || {};
+          const freshStatus = String(freshRide.status || "");
+          if (TERMINAL_RIDE_STATUSES.has(freshStatus)) return;
+          const assignedDriverId = String(freshRide.driverId || "");
+          const release = freshRide.referralVersion === REFERRAL_VERSION
+            ? await referrals.readTransition(tx, rideId, "released") : null;
+          const campaignRelease = await campaignOps.planRelease(tx, freshRide, rideId);
+          release?.write();
+          campaignRelease?.write();
+          tx.update(doc.ref, {
+            status: "cancelled",
+            cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+            cancelledBy: "admin",
+            adminCancelSource: "account_cleanup",
+            cancelReason: String(reason).slice(0, 300),
+            offeredDriverIds: [],
+            notifyDrivers: true,
+            notifyCustomer: true,
+            adminCancelledBy: adminUid,
+            ...(release ? { referralSettlement: "released" } : {}),
+          });
+          if (assignedDriverId) {
+            tx.update(db().collection("drivers").doc(assignedDriverId), {
+              hasActiveRide: false,
+              operationalStatus: "available",
+            });
+          }
+        });
+        cancelled += 1;
+      }
+    }
+    return { cancelled };
+  }
+
   return {
     createRide,
     createReferralRide,
@@ -2253,11 +2340,13 @@ function createRidesModule({
     endRideAwaitingCash,
     confirmCashCollected,
     cancelRide,
+    adminCancelActiveRide,
     assignNearestDriver,
     onRideDispatchSync,
     submitDriverRating,
     applyPendingRideEarnings,
     runFareEscalationPass,
+    cancelActiveRidesForUser,
   };
 }
 
