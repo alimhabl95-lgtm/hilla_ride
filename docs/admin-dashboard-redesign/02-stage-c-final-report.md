@@ -1,6 +1,7 @@
 # Admin Dashboard Redesign — Stages C–E Report
 
 **Branch:** `dev/admin-dashboard-redesign`  
+**Stage C commit:** `d78bf66`  
 **Base:** Stage A `96bb1b9` · Stage B `ea323e5`  
 **Production mobile:** Android/iOS **1.1.3** untouched · **1.1.4** mobile candidate untouched  
 **Functions/rules:** new account callables are **source-only** until separate approval  
