@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/utils/customer_search.dart';
 import 'package:hilla_ride/features/admin/screens/admin_customer_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_ui_kit.dart';
 import 'package:hilla_ride/features/auth/widgets/password_text_field.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:intl/intl.dart';
@@ -59,9 +60,16 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
     final adminService = context.read<AppState>().adminService;
     final dateFmt = DateFormat.yMMMd(isAr ? 'ar' : 'en');
 
-    return Column(
+    return AdminDataPane(
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        AdminToolbar(
+          title: isAr ? 'إدارة الزبائن' : 'Customer management',
+          subtitle: isAr
+              ? 'بحث وتصفية وتعديل الحسابات'
+              : 'Search, filter, and manage accounts',
+        ),
         AdminFilterBar(
           value: _filters,
           onChanged: (v) => setState(() => _filters = v),
@@ -83,15 +91,12 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting &&
                   !snapshot.hasData) {
-                return const Center(child: CircularProgressIndicator());
+                return AdminBusyBody(
+                  label: isAr ? 'جاري التحميل…' : 'Loading…',
+                );
               }
               if (snapshot.hasError) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text('${snapshot.error}'),
-                  ),
-                );
+                return AdminErrorBody(message: '${snapshot.error}');
               }
               final all = snapshot.data ?? const [];
               final customers = all.where(_matchesCustomer).toList();
@@ -100,14 +105,15 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
                   .compareTo(_displayName(b, isAr).toLowerCase()));
 
               if (customers.isEmpty) {
-                return Center(
-                  child: Text(
-                    all.isEmpty
-                        ? l10n.noCustomers
-                        : (isAr
-                            ? 'لا يطابق البحث أي زبون. جرّب إزالة التاريخ أو البحث.'
-                            : 'No customers match your filters. Clear date or search.'),
-                  ),
+                return AdminEmptyBody(
+                  title: all.isEmpty
+                      ? l10n.noCustomers
+                      : (isAr
+                          ? 'لا يطابق البحث أي زبون'
+                          : 'No customers match your filters'),
+                  subtitle: isAr
+                      ? 'جرّب إزالة التاريخ أو البحث.'
+                      : 'Clear date or search and try again.',
                 );
               }
 
@@ -193,6 +199,7 @@ class _AdminCustomersPanelState extends State<AdminCustomersPanel> {
           ),
         ),
       ],
+    ),
     );
   }
 

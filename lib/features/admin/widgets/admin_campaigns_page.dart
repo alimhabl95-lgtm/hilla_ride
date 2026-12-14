@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:excel/excel.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/utils/web_download.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_ui_kit.dart';
 
 /// Independent promotional campaigns. Nothing here changes a fare until the
 /// master switch is on and the backend that reads it has been deployed.
@@ -310,27 +312,69 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
     return Directionality(
       textDirection: TextDirection.rtl,
       child: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(12),
         children: [
-          Text('العروض والحملات الترويجية', style: Theme.of(context).textTheme.headlineSmall),
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('تفعيل العروض'),
-            subtitle: const Text('مغلق افتراضياً. لا يغيّر أجرة منشورة قبل النشر والموافقة.'),
-            value: _enabled,
-            onChanged: _setEnabled,
+          AdminToolbar(
+            title: 'إدارة الخصومات والعروض',
+            subtitle:
+                'خصم الشركة لا يقلل أجرة الكابتن. التفعيل مغلق حتى الموافقة الصريحة.',
+            count: _campaigns.length,
+            actions: [
+              AdminStatusChip(
+                label: _enabled ? 'المفتاح العام: مفعّل' : 'المفتاح العام: مغلق',
+                tone: _enabled
+                    ? AdminStatusTone.warning
+                    : AdminStatusTone.neutral,
+              ),
+            ],
           ),
-          if (_error != null) Text(_error!, style: const TextStyle(color: Colors.red)),
+          const SizedBox(height: 8),
+          AdminSurfaceCard(
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('تفعيل العروض على مستوى النظام'),
+              subtitle: const Text(
+                'مغلق افتراضياً. لا يغيّر أجرة منشورة قبل نشر الدوال والموافقة.',
+              ),
+              value: _enabled,
+              activeThumbColor: AdminChrome.brandOrange,
+              onChanged: _setEnabled,
+            ),
+          ),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _error!,
+                style: const TextStyle(color: AdminChrome.danger),
+              ),
+            ),
           if (_loading) const LinearProgressIndicator(),
+          const SizedBox(height: 8),
           Wrap(
-            spacing: 12,
+            spacing: 8,
             runSpacing: 8,
             children: [
-              _Stat('الميزانية', budget),
-              _Stat('المحجوز', reservedBudget),
-              _Stat('المصروف', spent),
-              _Stat('المتبقي', (budget - reservedBudget - spent).clamp(0, budget)),
+              for (final item in [
+                ('الميزانية', budget, Icons.account_balance_wallet_outlined, AdminChrome.brandOrange),
+                ('المحجوز', reservedBudget, Icons.lock_clock_outlined, AdminChrome.warning),
+                ('المصروف', spent, Icons.payments_outlined, AdminChrome.info),
+                (
+                  'المتبقي',
+                  (budget - reservedBudget - spent).clamp(0, budget),
+                  Icons.savings_outlined,
+                  AdminChrome.success,
+                ),
+              ])
+                SizedBox(
+                  width: 180,
+                  child: AdminKpiTile(
+                    label: item.$1,
+                    value: '${item.$2}',
+                    icon: item.$3,
+                    accent: item.$4,
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: 12),
@@ -536,13 +580,3 @@ class _AreaOption {
   final String name;
 }
 
-class _Stat extends StatelessWidget {
-  const _Stat(this.label, this.value);
-  final String label;
-  final int value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Chip(label: Text('$label: $value'));
-  }
-}

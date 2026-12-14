@@ -91,20 +91,17 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
     final theme = Theme.of(context);
 
     return ListView(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
       children: [
-        Text(
-          isAr ? 'مرحباً — ماذا تريد أن تفعل الآن؟' : 'Welcome — what do you need to do?',
-          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          isAr
+        AdminPageHeader(
+          title: isAr
+              ? 'مرحباً — ماذا تريد أن تفعل الآن؟'
+              : 'Welcome — what do you need to do?',
+          subtitle: isAr
               ? 'نشر العروض، متابعة المشاوير، والموافقة على السائقين من مكان واحد.'
               : 'Publish offers, track rides, and approve drivers from one place.',
-          style: theme.textTheme.bodyMedium?.copyWith(color: const Color(0xFF6B7280)),
         ),
-        const SizedBox(height: 20),
+        const SizedBox(height: 8),
         Wrap(
           spacing: 12,
           runSpacing: 12,

@@ -51,6 +51,14 @@ const {
   walletRideSuspendCopy,
 } = require("./wallet_ride_suspend");
 const { assertAdminCustomerPassword } = require("./admin_customer_password");
+const {
+  assertIraqiMobileNormalized,
+  syntheticAuthEmailFromPhone,
+  phoneConflictForUid,
+  classifyAccountRole,
+  isDriverTarget,
+  resolveAdminPasswordReset,
+} = require("./admin_account_ops");
 const { createReferralProgramme, VERSION: REFERRAL_VERSION } = require("./referrals");
 const { createReferralRewardNotifier } = require("./referral_notifications");
 const {
@@ -3806,6 +3814,293 @@ exports.adminResetCustomerPassword = authAdminCallable(async (data, context) => 
   }
 
   return { ok: true };
+});
+
+/*
+ * SOURCE ONLY — adminResetDriverPassword and adminUpdateUserPhone are not
+ * deployed to production until product/security approval (see Stage A notes).
+ */
+
+/** Admin-only driver password reset (Auth Admin SDK). Never logs the password. */
+exports.adminResetDriverPassword = authAdminCallable(async (data, context) => {
+  await assertAdminPermissionAny(context, ["allDrivers", "pendingDrivers"]);
+  const payload = parseCallableData(data);
+  const driverId = String(payload.driverId || "").trim();
+  const reason = String(payload.reason || "").trim();
+  let resolved;
+  try {
+    resolved = resolveAdminPasswordReset(payload);
+  } catch (error) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      error.message || "Invalid password.",
+    );
+  }
+  const { password: newPassword, mustChangePassword } = resolved;
+
+  if (!driverId) {
+    throw new functions.https.HttpsError("invalid-argument", "driverId required.");
+  }
+  if (!reason || reason.length < 3) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "A short reason is required after verifying the driver.",
+    );
+  }
+
+  const userRef = admin.firestore().collection("users").doc(driverId);
+  const driverRef = admin.firestore().collection("drivers").doc(driverId);
+  const [userSnap, driverSnap] = await Promise.all([userRef.get(), driverRef.get()]);
+  if (!userSnap.exists && !driverSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Driver not found.");
+  }
+  const userData = userSnap.exists ? userSnap.data() || {} : {};
+  if (!isDriverTarget({ userData, driverDocExists: driverSnap.exists })) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Only driver accounts can be reset here.",
+    );
+  }
+
+  try {
+    await admin.auth().updateUser(driverId, { password: newPassword });
+  } catch (error) {
+    functions.logger.error("adminResetDriverPassword update failed", {
+      driverId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Could not reset the password. Try again.",
+    );
+  }
+
+  try {
+    await admin.auth().revokeRefreshTokens(driverId);
+  } catch (error) {
+    functions.logger.warn("adminResetDriverPassword revoke tokens failed", {
+      driverId,
+      message: error.message,
+    });
+  }
+
+  const profilePatch = {
+    passwordResetAt: admin.firestore.FieldValue.serverTimestamp(),
+    passwordResetBy: context.auth.uid,
+    lastPasswordResetReason: reason.slice(0, 200),
+  };
+  if (mustChangePassword) {
+    profilePatch.mustChangePassword = true;
+  }
+  await userRef.set(profilePatch, { merge: true });
+  if (driverSnap.exists && mustChangePassword) {
+    await driverRef.set({ mustChangePassword: true }, { merge: true });
+  }
+
+  const driverPhone =
+    String(userData.phone || "") || String((driverSnap.data() || {}).phone || "");
+  const driverName =
+    String(userData.name || "") || String((driverSnap.data() || {}).name || "");
+
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "driver.password_reset",
+    entityType: "driver",
+    entityId: driverId,
+    details: {
+      reason: reason.slice(0, 200),
+      driverPhone,
+      driverName,
+      mustChangePassword: mustChangePassword === true,
+      temporaryPasswordIssued: resolved.wasGenerated === true,
+    },
+  });
+
+  try {
+    const token =
+      userData.fcmToken || (driverSnap.exists ? driverSnap.data()?.fcmToken : null) || null;
+    const locale = normalizeAppLocale(userData.appLocale || "ar");
+    const copy =
+      locale === "en"
+        ? {
+            title: "Password reset",
+            body: "An administrator reset your Hello Tuk-Tuk driver password. Sign in with the new password.",
+          }
+        : {
+            title: "تم إعادة تعيين كلمة المرور",
+            body: "أعاد أحد المسؤولين تعيين كلمة مرور حساب السائق في Hello Tuk-Tuk. سجّل الدخول بكلمة المرور الجديدة.",
+          };
+    await sendToToken(
+      token,
+      copy.title,
+      copy.body,
+      { type: "driver_password_reset", driverId },
+      "default",
+    );
+  } catch (error) {
+    functions.logger.warn("adminResetDriverPassword notify failed", {
+      driverId,
+      message: error.message,
+    });
+  }
+
+  if (resolved.wasGenerated === true) {
+    return { ok: true, temporaryPassword: newPassword };
+  }
+  return { ok: true };
+});
+
+/** Admin-assisted phone change for customers or drivers; preserves Auth uid. */
+exports.adminUpdateUserPhone = authAdminCallable(async (data, context) => {
+  const payload = parseCallableData(data);
+  const userId = String(payload.userId || "").trim();
+  const reason = String(payload.reason || "").trim();
+  const newPhone = normalizePhone(String(payload.newPhone || "").trim());
+
+  if (!userId) {
+    throw new functions.https.HttpsError("invalid-argument", "userId required.");
+  }
+  if (!reason || reason.length < 3) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      "A short reason is required for this phone change.",
+    );
+  }
+  if (!newPhone || newPhone === "+964") {
+    throw new functions.https.HttpsError("invalid-argument", "Phone number required.");
+  }
+  try {
+    assertIraqiMobileNormalized(newPhone);
+  } catch (error) {
+    throw new functions.https.HttpsError(
+      "invalid-argument",
+      error.message || "Enter a valid Iraqi mobile number.",
+    );
+  }
+
+  const userRef = admin.firestore().collection("users").doc(userId);
+  const driverRef = admin.firestore().collection("drivers").doc(userId);
+  const [userSnap, driverSnap] = await Promise.all([userRef.get(), driverRef.get()]);
+  if (!userSnap.exists && !driverSnap.exists) {
+    throw new functions.https.HttpsError("not-found", "Account not found.");
+  }
+
+  const userData = userSnap.exists ? userSnap.data() || {} : {};
+  const accountKind = classifyAccountRole({
+    userData,
+    driverDocExists: driverSnap.exists,
+  });
+  if (accountKind === "admin") {
+    throw new functions.https.HttpsError(
+      "permission-denied",
+      "Manager and assistant accounts cannot be changed here.",
+    );
+  }
+  if (accountKind === "customer") {
+    await assertAdminPermissionAny(context, ["customers"]);
+  } else if (accountKind === "driver") {
+    await assertAdminPermissionAny(context, ["allDrivers", "pendingDrivers"]);
+  } else {
+    throw new functions.https.HttpsError("failed-precondition", "Unsupported account type.");
+  }
+
+  const previousPhone =
+    normalizePhone(String(userData.phone || "")) ||
+    normalizePhone(String((driverSnap.data() || {}).phone || ""));
+  if (previousPhone && previousPhone === newPhone) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "The account already uses this phone number.",
+    );
+  }
+
+  const newEmail = syntheticAuthEmailFromPhone(newPhone);
+  if (!newEmail) {
+    throw new functions.https.HttpsError("invalid-argument", "Phone number required.");
+  }
+
+  try {
+    const existingAuth = await admin.auth().getUserByEmail(newEmail);
+    if (phoneConflictForUid(existingAuth.uid, userId)) {
+      throw new functions.https.HttpsError(
+        "already-exists",
+        "This phone number is already registered.",
+      );
+    }
+  } catch (error) {
+    if (error instanceof functions.https.HttpsError) {
+      throw error;
+    }
+    if (error.code !== "auth/user-not-found") {
+      functions.logger.error("adminUpdateUserPhone auth lookup failed", {
+        userId,
+        code: error.code,
+        message: error.message,
+      });
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Could not verify the phone number. Try again.",
+      );
+    }
+  }
+
+  const phoneTaken = await admin
+    .firestore()
+    .collection("users")
+    .where("phone", "==", newPhone)
+    .limit(1)
+    .get();
+  if (
+    !phoneTaken.empty &&
+    phoneConflictForUid(phoneTaken.docs[0].id, userId)
+  ) {
+    throw new functions.https.HttpsError(
+      "already-exists",
+      "This phone number is already registered.",
+    );
+  }
+
+  try {
+    await admin.auth().updateUser(userId, { email: newEmail });
+  } catch (error) {
+    functions.logger.error("adminUpdateUserPhone auth update failed", {
+      userId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Could not update login credentials. Try again.",
+    );
+  }
+
+  const batch = admin.firestore().batch();
+  batch.set(userRef, { phone: newPhone, phoneUpdatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  if (driverSnap.exists || accountKind === "driver") {
+    batch.set(driverRef, { phone: newPhone }, { merge: true });
+  }
+  await batch.commit();
+
+  const phoneKey = phoneKeyFromPhone(newPhone);
+  if (phoneKey) {
+    await admin.firestore().collection("released_phones").doc(phoneKey).delete().catch(() => {});
+  }
+
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "account.phone_update",
+    entityType: accountKind === "driver" ? "driver" : "user",
+    entityId: userId,
+    details: {
+      reason: reason.slice(0, 200),
+      previousPhone: previousPhone || "",
+      newPhone,
+      accountKind,
+    },
+  });
+
+  return { ok: true, phone: newPhone };
 });
 
 async function resolveStoragePhotoUrl(bucket, objectPath) {

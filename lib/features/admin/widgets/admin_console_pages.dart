@@ -20,14 +20,14 @@ class AdminAnnouncementsWorkspace extends StatelessWidget {
     return DefaultTabController(
       length: 2,
       child: ColoredBox(
-        color: AdminChrome.contentBg,
+        color: Theme.of(context).scaffoldBackgroundColor,
         child: Column(
           children: [
             Material(
               color: Colors.white,
               child: TabBar(
                 isScrollable: true,
-                labelColor: AdminChrome.sidebarAccent,
+                labelColor: AdminChrome.brandOrange,
                 tabs: [
                   Tab(text: isAr ? 'إعلانات الزبائن' : 'Customer announcements'),
                   Tab(text: isAr ? 'إعلانات السائقين' : 'Driver announcements'),
@@ -74,14 +74,14 @@ class AdminSettingsWorkspace extends StatelessWidget {
     return DefaultTabController(
       length: tabs.length,
       child: ColoredBox(
-        color: AdminChrome.contentBg,
+        color: Theme.of(context).scaffoldBackgroundColor,
         child: Column(
           children: [
             Material(
               color: Colors.white,
               child: TabBar(
                 isScrollable: true,
-                labelColor: AdminChrome.sidebarAccent,
+                labelColor: AdminChrome.brandOrange,
                 tabs: [for (final t in tabs) Tab(text: t.$1)],
               ),
             ),
@@ -164,7 +164,7 @@ class _AdminBannerEditorState extends State<AdminBannerEditor> {
       return const Center(child: CircularProgressIndicator());
     }
     return ColoredBox(
-      color: AdminChrome.contentBg,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
@@ -345,7 +345,7 @@ class AdminFreeRideCompensationPanel extends StatelessWidget {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     final money = NumberFormat.decimalPattern('en');
     return ColoredBox(
-      color: AdminChrome.contentBg,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('freeRideCompensations')

@@ -41,7 +41,7 @@ class AdminRidesWorkspace extends StatelessWidget {
         const AdminCancelledRideMonitorPanel(cancelledByDriver: false),
       ));
       tabs.add((
-        isAr ? 'مراقبة الإلغاء' : 'Cancel monitoring',
+        isAr ? 'مراقبة الإلغاءات والتلاعب' : 'Cancellation monitoring',
         const AdminCancelledRideMonitorPanel(),
       ));
     }
@@ -57,14 +57,14 @@ class AdminRidesWorkspace extends StatelessWidget {
       length: tabs.length,
       initialIndex: safeTab,
       child: ColoredBox(
-        color: AdminChrome.contentBg,
+        color: Theme.of(context).scaffoldBackgroundColor,
         child: Column(
           children: [
             Material(
               color: Colors.white,
               child: TabBar(
                 isScrollable: true,
-                labelColor: AdminChrome.sidebarAccent,
+                labelColor: AdminChrome.brandOrange,
                 tabs: [for (final t in tabs) Tab(text: t.$1)],
               ),
             ),

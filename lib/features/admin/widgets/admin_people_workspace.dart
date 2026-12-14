@@ -102,7 +102,7 @@ class _AdminPeopleWorkspaceState extends State<AdminPeopleWorkspace>
     final controller = _controller!;
 
     return ColoredBox(
-      color: AdminChrome.contentBg,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: Column(
         children: [
           Material(
@@ -110,7 +110,7 @@ class _AdminPeopleWorkspaceState extends State<AdminPeopleWorkspace>
             child: TabBar(
               controller: controller,
               isScrollable: true,
-              labelColor: AdminChrome.sidebarAccent,
+              labelColor: AdminChrome.brandOrange,
               tabs: [for (final t in tabs) Tab(text: t.$1)],
             ),
           ),

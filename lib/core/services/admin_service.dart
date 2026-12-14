@@ -593,6 +593,65 @@ class AdminService {
     });
   }
 
+  /// Admin-assisted driver password reset (callable not deployed until approval).
+  Future<void> resetDriverPassword({
+    required String driverId,
+    required String newPassword,
+    required String confirmPassword,
+    required String reason,
+    bool mustChangePassword = false,
+  }) async {
+    await _functions.httpsCallable('adminResetDriverPassword').call({
+      'driverId': driverId,
+      'newPassword': newPassword,
+      'confirmPassword': confirmPassword,
+      'reason': reason.trim(),
+      if (mustChangePassword) 'mustChangePassword': true,
+    });
+  }
+
+  /// Issues a temporary driver password from the server (not deployed until approval).
+  Future<String?> resetDriverPasswordTemporary({
+    required String driverId,
+    required String reason,
+  }) async {
+    final result = await _functions.httpsCallable('adminResetDriverPassword').call({
+      'driverId': driverId,
+      'reason': reason.trim(),
+      'generateTemporaryPassword': true,
+    });
+    final data = result.data;
+    if (data is Map) {
+      return data['temporaryPassword'] as String?;
+    }
+    return null;
+  }
+
+  /// Admin-assisted phone change for customer or driver; preserves Auth uid.
+  Future<void> updateUserPhone({
+    required String userId,
+    required String newPhone,
+    required String reason,
+    String? role,
+  }) async {
+    await _functions.httpsCallable('adminUpdateUserPhone').call({
+      'userId': userId,
+      'newPhone': newPhone.trim(),
+      'reason': reason.trim(),
+      if (role != null && role.isNotEmpty) 'role': role,
+    });
+  }
+
+  Future<void> updateCustomerProfile({
+    required String userId,
+    required String name,
+  }) async {
+    await _firestore.collection('users').doc(userId).set({
+      'name': name.trim(),
+      'updatedAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  }
+
   Future<AppUser?> getUser(String uid) async {
     final doc = await _firestore.collection('users').doc(uid).get();
     if (!doc.exists || doc.data() == null) return null;

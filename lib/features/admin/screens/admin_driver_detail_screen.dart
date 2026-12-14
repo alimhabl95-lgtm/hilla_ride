@@ -8,6 +8,7 @@ import 'package:hilla_ride/core/services/app_services.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_account_actions.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_district_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/driver_approval_actions.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
@@ -832,11 +833,43 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                         Theme.of(context).textTheme.titleSmall,
                                   ),
                                   const SizedBox(height: 8),
-                                  if (driver.hasDriverRecord)
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    children: [
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            AdminAccountActions.changePhone(
+                                          context,
+                                          userId: driver.uid,
+                                          role: 'driver',
+                                          currentPhone: driver.phone,
+                                        ),
+                                        icon: const Icon(Icons.phone_iphone),
+                                        label: Text(
+                                          isAr
+                                              ? 'تغيير الهاتف'
+                                              : 'Change phone',
+                                        ),
+                                      ),
+                                      OutlinedButton.icon(
+                                        onPressed: () =>
+                                            AdminAccountActions.resetPassword(
+                                          context,
+                                          userId: driver.uid,
+                                          role: 'driver',
+                                          displayName: driver.name.isEmpty
+                                              ? driver.phone
+                                              : driver.name,
+                                        ),
+                                        icon: const Icon(Icons.password),
+                                        label: Text(
+                                          isAr
+                                              ? 'إعادة تعيين كلمة المرور'
+                                              : 'Reset password',
+                                        ),
+                                      ),
+                                      if (driver.hasDriverRecord) ...[
                                         FilledButton.tonalIcon(
                                           onPressed: driver.isBlocked
                                               ? null
@@ -849,7 +882,9 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                                   ),
                                           icon: const Icon(Icons.block),
                                           label: Text(
-                                            isAr ? 'حظر السائق' : 'Block driver',
+                                            isAr
+                                                ? 'حظر السائق'
+                                                : 'Block driver',
                                           ),
                                         ),
                                         FilledButton.tonalIcon(
@@ -870,8 +905,9 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                           ),
                                         ),
                                       ],
-                                    )
-                                  else
+                                    ],
+                                  ),
+                                  if (!driver.hasDriverRecord)
                                     Text(
                                       isAr
                                           ? 'هذا حساب سائق بدون ملف سائق، لذلك لا يمكن حظره أو تعيين منطقة عمل له.'
