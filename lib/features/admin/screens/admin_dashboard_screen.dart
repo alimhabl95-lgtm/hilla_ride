@@ -51,6 +51,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   late AdminMainNav _nav;
   var _loginAuditLogged = false;
   var _sidebarCollapsed = false;
+  var _darkMode = false;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   @override
@@ -174,27 +175,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       onSelected: (n) => setState(() => _nav = n),
     );
 
-    final adminTheme = Theme.of(context).copyWith(
-      visualDensity: VisualDensity.compact,
-      scaffoldBackgroundColor: AdminChrome.contentBg,
-      dataTableTheme: const DataTableThemeData(
-        dataRowMinHeight: 36,
-        dataRowMaxHeight: 44,
-        headingRowHeight: 36,
-        horizontalMargin: 12,
-        columnSpacing: 16,
-      ),
-      colorScheme: Theme.of(context).colorScheme.copyWith(
-            primary: const Color(0xFF0E8C7B),
-            secondary: AdminChrome.sidebarAccent,
-          ),
-    );
+    final brightness = _darkMode ? Brightness.dark : Brightness.light;
+    final adminTheme = AdminChrome.theme(brightness);
+    final barBg = _darkMode ? AdminChrome.cardBgDark : Colors.white;
+    final barBorder =
+        _darkMode ? AdminChrome.cardBorderDark : AdminChrome.cardBorder;
 
     return Theme(
       data: adminTheme,
       child: Scaffold(
         key: _scaffoldKey,
-        backgroundColor: AdminChrome.contentBg,
+        backgroundColor: adminTheme.scaffoldBackgroundColor,
         drawer: isWide
             ? null
             : Drawer(
@@ -211,15 +202,15 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Material(
-                      color: Colors.white,
+                      color: barBg,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           border: Border(
-                            bottom: BorderSide(color: AdminChrome.cardBorder),
+                            bottom: BorderSide(color: barBorder),
                           ),
                         ),
                         child: Row(
@@ -236,26 +227,40 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                 children: [
                                   Text(
                                     _nav.title(isAr),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
+                                    style: adminTheme.textTheme.titleSmall
                                         ?.copyWith(fontWeight: FontWeight.w800),
                                   ),
                                   Text(
-                                    dateLabel,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: const Color(0xFF6B7280)),
+                                    '${_nav.groupTitle(isAr)} · $dateLabel',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: adminTheme.textTheme.bodySmall
+                                        ?.copyWith(
+                                      color: AdminChrome.sidebarMuted,
+                                      fontSize: 11,
+                                    ),
                                   ),
                                 ],
                               ),
                             ),
                             SizedBox(
-                              width: isWide ? 260 : 44,
+                              width: isWide ? 240 : 44,
                               child: isWide
                                   ? const AdminGlobalSearchField()
                                   : const AdminGlobalSearchField(compact: true),
+                            ),
+                            IconButton(
+                              tooltip: _darkMode
+                                  ? (isAr ? 'الوضع الفاتح' : 'Light mode')
+                                  : (isAr ? 'الوضع الداكن' : 'Dark mode'),
+                              onPressed: () =>
+                                  setState(() => _darkMode = !_darkMode),
+                              icon: Icon(
+                                _darkMode
+                                    ? Icons.light_mode_outlined
+                                    : Icons.dark_mode_outlined,
+                                size: 20,
+                              ),
                             ),
                             AdminBroadcastActions(adminUser: widget.adminUser),
                             const AdminProfileButton(),

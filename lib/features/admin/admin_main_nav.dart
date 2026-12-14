@@ -35,39 +35,56 @@ enum AdminMainNav {
 }
 
 extension AdminMainNavX on AdminMainNav {
+  static const groupOrder = <String>[
+    'dashboard',
+    'operations',
+    'users',
+    'finance',
+    'marketing',
+    'communications',
+    'areas_pricing',
+    'support',
+    'analytics',
+    'system',
+  ];
+
   String groupId() {
     switch (this) {
       case AdminMainNav.overview:
+        return 'dashboard';
       case AdminMainNav.liveMap:
       case AdminMainNav.trips:
       case AdminMainNav.failedBookings:
       case AdminMainNav.rideFeedback:
-        return 'ops';
+        return 'operations';
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
-        return 'people';
+        return 'users';
+      case AdminMainNav.finance:
+      case AdminMainNav.driverWallets:
+      case AdminMainNav.platformRevenue:
+      case AdminMainNav.financialRequests:
+        return 'finance';
       case AdminMainNav.rewards:
       case AdminMainNav.referralRewards:
       case AdminMainNav.announcements:
       case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
-        return 'rewards';
       case AdminMainNav.campaigns:
-        return 'campaigns';
-      case AdminMainNav.finance:
-      case AdminMainNav.driverWallets:
-      case AdminMainNav.platformRevenue:
-      case AdminMainNav.financialRequests:
-      case AdminMainNav.pricing:
-      case AdminMainNav.fareEscalation:
-      case AdminMainNav.reports:
-      case AdminMainNav.costs:
-        return 'money';
+        return 'marketing';
+      case AdminMainNav.notifications:
+        return 'communications';
       case AdminMainNav.serviceAreas:
       case AdminMainNav.places:
-      case AdminMainNav.notifications:
+      case AdminMainNav.pricing:
+      case AdminMainNav.fareEscalation:
+        return 'areas_pricing';
       case AdminMainNav.support:
       case AdminMainNav.helpCenter:
+        return 'support';
+      case AdminMainNav.reports:
+      case AdminMainNav.costs:
+        return 'analytics';
       case AdminMainNav.appUpdates:
       case AdminMainNav.settings:
         return 'system';
@@ -76,18 +93,26 @@ extension AdminMainNavX on AdminMainNav {
 
   String groupTitle(bool isAr) {
     switch (groupId()) {
-      case 'ops':
+      case 'dashboard':
+        return isAr ? 'لوحة التحكم' : 'Dashboard';
+      case 'operations':
         return isAr ? 'التشغيل' : 'Operations';
-      case 'people':
-        return isAr ? 'الأشخاص' : 'People';
-      case 'rewards':
-        return isAr ? 'المكافآت' : 'Rewards';
-      case 'campaigns':
-        return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
-      case 'money':
-        return isAr ? 'المالية' : 'Finance';
+      case 'users':
+        return isAr ? 'المستخدمون' : 'Users';
+      case 'finance':
+        return isAr ? 'الإدارة المالية' : 'Financial management';
+      case 'marketing':
+        return isAr ? 'التسويق والنمو' : 'Marketing and growth';
+      case 'communications':
+        return isAr ? 'التواصل' : 'Communications';
+      case 'areas_pricing':
+        return isAr ? 'مناطق الخدمة والتسعير' : 'Service areas and pricing';
+      case 'support':
+        return isAr ? 'دعم الزبائن' : 'Customer support';
+      case 'analytics':
+        return isAr ? 'التحليلات والتقارير' : 'Analytics and reports';
       default:
-        return isAr ? 'النظام' : 'System';
+        return isAr ? 'إدارة النظام' : 'System administration';
     }
   }
 
@@ -292,8 +317,18 @@ extension AdminMainNavX on AdminMainNav {
     }
   }
 
-  static List<AdminMainNav> forUser(AppUser user) =>
-      AdminMainNav.values.where((n) => n.visibleFor(user)).toList();
+  static List<AdminMainNav> forUser(AppUser user) {
+    final items =
+        AdminMainNav.values.where((nav) => nav.visibleFor(user)).toList();
+    items.sort((a, b) {
+      final groupCompare = groupOrder
+          .indexOf(a.groupId())
+          .compareTo(groupOrder.indexOf(b.groupId()));
+      if (groupCompare != 0) return groupCompare;
+      return a.index.compareTo(b.index);
+    });
+    return items;
+  }
 }
 
 typedef AdminNavigate = void Function(

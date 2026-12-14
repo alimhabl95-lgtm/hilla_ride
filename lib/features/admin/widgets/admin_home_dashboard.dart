@@ -113,14 +113,14 @@ class _AdminHomeDashboardState extends State<AdminHomeDashboard> {
               _MetricCard(
                 label: isAr ? 'مشاوير الآن' : 'Active rides',
                 value: '$_activeRides',
-                color: const Color(0xFF0D9488),
+                color: AdminChrome.brandOrange,
                 onTap: () => widget.onNavigate(AdminMainNav.trips),
               ),
             if (_can(AdminPermissions.pendingDrivers))
               _MetricCard(
                 label: isAr ? 'سائقون بانتظار الموافقة' : 'Pending drivers',
                 value: '$_pendingDrivers',
-                color: const Color(0xFFEA580C),
+                color: AdminChrome.brandOrangeDark,
                 onTap: () => widget.onNavigate(AdminMainNav.drivers),
               ),
             if (_can(AdminPermissions.wallet))
