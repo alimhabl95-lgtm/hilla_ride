@@ -44,6 +44,7 @@ class AppConfigService {
 
     try {
       await _functions.httpsCallable('saveAppConfig').call(payload);
+      await _persistGpsAccuracy(config.customerGpsAccuracyMeters);
       return;
     } catch (error, stackTrace) {
       debugPrint('saveAppConfig callable failed: $error\n$stackTrace');
@@ -57,6 +58,14 @@ class AppConfigService {
     }
 
     await _firestore.doc(_docPath).set(payload, SetOptions(merge: true));
+  }
+
+  Future<void> _persistGpsAccuracy(int meters) async {
+    try {
+      await _firestore.doc(_docPath).set({
+        'customerGpsAccuracyMeters': meters,
+      }, SetOptions(merge: true));
+    } catch (_) {}
   }
 
   Stream<List<Announcement>> watchActiveBanners(String audience) {

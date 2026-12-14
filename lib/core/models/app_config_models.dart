@@ -50,6 +50,7 @@ class AppRemoteConfig {
     this.referralRewardReferrerIqd = 0,
     this.referralRewardNewUserIqd = 0,
     this.complaintFlagThreshold = 3,
+    this.customerGpsAccuracyMeters = 150,
   });
 
   final bool maintenanceMode;
@@ -89,6 +90,7 @@ class AppRemoteConfig {
   final int referralRewardReferrerIqd;
   final int referralRewardNewUserIqd;
   final int complaintFlagThreshold;
+  final int customerGpsAccuracyMeters;
 
   static const defaults = AppRemoteConfig();
 
@@ -168,6 +170,12 @@ class AppRemoteConfig {
       referralRewardReferrerIqd: readInt(data['referralRewardReferrerIqd'], 0),
       referralRewardNewUserIqd: readInt(data['referralRewardNewUserIqd'], 0),
       complaintFlagThreshold: readInt(data['complaintFlagThreshold'], 3),
+      customerGpsAccuracyMeters: () {
+        final meters = readInt(data['customerGpsAccuracyMeters'], 150);
+        if (meters < 30) return 30;
+        if (meters > 1000) return 1000;
+        return meters;
+      }(),
     );
   }
 
@@ -209,6 +217,7 @@ class AppRemoteConfig {
         'referralRewardReferrerIqd': referralRewardReferrerIqd,
         'referralRewardNewUserIqd': referralRewardNewUserIqd,
         'complaintFlagThreshold': complaintFlagThreshold,
+        'customerGpsAccuracyMeters': customerGpsAccuracyMeters,
       };
 
   AppRemoteConfig copyWith({
@@ -249,6 +258,7 @@ class AppRemoteConfig {
     int? referralRewardReferrerIqd,
     int? referralRewardNewUserIqd,
     int? complaintFlagThreshold,
+    int? customerGpsAccuracyMeters,
   }) {
     return AppRemoteConfig(
       maintenanceMode: maintenanceMode ?? this.maintenanceMode,
@@ -295,6 +305,8 @@ class AppRemoteConfig {
           referralRewardNewUserIqd ?? this.referralRewardNewUserIqd,
       complaintFlagThreshold:
           complaintFlagThreshold ?? this.complaintFlagThreshold,
+      customerGpsAccuracyMeters:
+          customerGpsAccuracyMeters ?? this.customerGpsAccuracyMeters,
     );
   }
 }

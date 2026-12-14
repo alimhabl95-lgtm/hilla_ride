@@ -1982,6 +1982,10 @@ exports.saveAppConfig = functions.https.onCall(async (data, context) => {
     referralRewardReferrerIqd: readInt(data.referralRewardReferrerIqd, 0),
     referralRewardNewUserIqd: readInt(data.referralRewardNewUserIqd, 0),
     complaintFlagThreshold: readInt(data.complaintFlagThreshold, 3),
+    customerGpsAccuracyMeters: Math.min(
+      1000,
+      Math.max(30, readInt(data.customerGpsAccuracyMeters, 150)),
+    ),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedBy: context.auth.uid,
   };

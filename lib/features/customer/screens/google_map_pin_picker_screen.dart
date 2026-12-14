@@ -379,7 +379,12 @@ class _GoogleMapPinPickerScreenState extends State<GoogleMapPinPickerScreen> {
       if (permission == LocationPermission.denied) {
         permission = await Geolocator.requestPermission();
       }
-      final position = await Geolocator.getCurrentPosition();
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
       if (!mounted) return;
       final target = LatLng(position.latitude, position.longitude);
       setState(() {

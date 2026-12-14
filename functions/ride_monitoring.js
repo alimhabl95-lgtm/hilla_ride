@@ -52,7 +52,13 @@ function driverLocationSnapshot(driver, nowMs = Date.now()) {
   };
 }
 
-function withPickupDestinationDistances(snapshot, ride) {
+function normalizeCustomerGpsAccuracyMeters(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 150;
+  return Math.min(1000, Math.max(30, Math.round(n)));
+}
+
+function withPickupDestinationDistances(snapshot, ride, accuracyTrustMeters = 150) {
   if (!snapshot) return null;
   const pickupM = haversineMeters(
     snapshot.driverLat,
@@ -69,10 +75,11 @@ function withPickupDestinationDistances(snapshot, ride) {
   const customerLat = asNumber(ride.customerLat);
   const customerLng = asNumber(ride.customerLng);
   const customerAccuracyM = asNumber(ride.customerAccuracyM);
+  const trust = normalizeCustomerGpsAccuracyMeters(accuracyTrustMeters);
   const customerReliable =
     customerLat != null &&
     customerLng != null &&
-    (customerAccuracyM == null || customerAccuracyM <= 150);
+    (customerAccuracyM == null || customerAccuracyM <= trust);
   const customerM = customerReliable
     ? haversineMeters(
         snapshot.driverLat,
@@ -89,10 +96,16 @@ function withPickupDestinationDistances(snapshot, ride) {
   };
 }
 
-function acceptanceMonitoringFields(driver, ride, nowMs = Date.now()) {
+function acceptanceMonitoringFields(
+  driver,
+  ride,
+  nowMs = Date.now(),
+  accuracyTrustMeters = 150,
+) {
   const snap = withPickupDestinationDistances(
     driverLocationSnapshot(driver, nowMs),
     ride,
+    accuracyTrustMeters,
   );
   if (!snap) return {};
   return {
@@ -109,10 +122,17 @@ function acceptanceMonitoringFields(driver, ride, nowMs = Date.now()) {
   };
 }
 
-function cancellationMonitoringFields(driver, ride, previousStatus, nowMs = Date.now()) {
+function cancellationMonitoringFields(
+  driver,
+  ride,
+  previousStatus,
+  nowMs = Date.now(),
+  accuracyTrustMeters = 150,
+) {
   const snap = withPickupDestinationDistances(
     driverLocationSnapshot(driver, nowMs),
     ride,
+    accuracyTrustMeters,
   );
   const nearDestinationReview =
     String(previousStatus || "") === "accepted" &&
@@ -161,6 +181,7 @@ function customerBookingLocationFields(data) {
 }
 
 module.exports = {
+  normalizeCustomerGpsAccuracyMeters,
   haversineMeters,
   driverLocationSnapshot,
   withPickupDestinationDistances,

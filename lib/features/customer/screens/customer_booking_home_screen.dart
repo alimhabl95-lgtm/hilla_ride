@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
-import 'package:hilla_ride/core/services/places_catalog_sync.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/region_search_context.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
@@ -51,6 +51,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   var _manualArea = false;
   var _booking = false;
   var _locating = true;
+  Future<void>? _locationTask;
   CustomerLocationFix _fix = const CustomerLocationFix(
     block: CustomerLocationBlock.none,
   );
@@ -79,8 +80,17 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     if (state == AppLifecycleState.resumed) _refreshLocation();
   }
 
-  Future<void> _refreshLocation() async {
-    unawaited(PlacesCatalogSync.refresh());
+  Future<void> _refreshLocation() {
+    final current = _locationTask;
+    if (current != null) return current;
+    final task = _readLocation();
+    _locationTask = task;
+    return task.whenComplete(() {
+      if (identical(_locationTask, task)) _locationTask = null;
+    });
+  }
+
+  Future<void> _readLocation() async {
     final fix = await CustomerLocationGuard.check(force: true);
     if (!mounted) return;
     setState(() {
@@ -94,6 +104,27 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
             );
       }
     });
+  }
+
+  Future<void> _activateLocation() async {
+    final permission = await Geolocator.checkPermission();
+    if (_fix.block == CustomerLocationBlock.permissionDenied &&
+        permission == LocationPermission.deniedForever) {
+      await Geolocator.openAppSettings();
+      return;
+    }
+    if (_fix.block == CustomerLocationBlock.permissionDenied &&
+        permission == LocationPermission.denied) {
+      await Geolocator.requestPermission();
+      await _refreshLocation();
+      return;
+    }
+    final enabled = await Geolocator.isLocationServiceEnabled();
+    if (!enabled || _fix.block == CustomerLocationBlock.serviceDisabled) {
+      await Geolocator.openLocationSettings();
+      return;
+    }
+    await _refreshLocation();
   }
 
   void _onAreas() {
@@ -155,6 +186,11 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     final l10n = AppLocalizations.of(context)!;
     final isAr = l10n.localeName.startsWith('ar');
     if (_booking) return;
+    if (_fix.block == CustomerLocationBlock.serviceDisabled ||
+        _fix.block == CustomerLocationBlock.permissionDenied) {
+      await _activateLocation();
+      return;
+    }
     setState(() => _booking = true);
     try {
     final fix = await CustomerLocationGuard.check(force: true);
@@ -418,17 +454,20 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                       ),
                     ],
                     const SizedBox(height: 12),
+                    if (_locating)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          isAr ? 'جاري تحديد موقعك…' : 'Finding your location…',
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
                     if (!_locating && !canBook)
                       _LocationBlock(
                         isAr: isAr,
                         locating: false,
                         fix: _fix,
-                        onRetry: _refreshLocation,
-                      )
-                    else if (_locating && subs.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 28),
-                        child: Center(child: CircularProgressIndicator()),
+                        onRetry: _activateLocation,
                       ),
                     if (subs.isNotEmpty) ...[
                       const SizedBox(height: 12),
@@ -676,25 +715,25 @@ class _LocationBlock extends StatelessWidget {
         return isAr
             ? (
                 'خدمة الموقع متوقفة',
-                'يرجى تشغيل خدمة الموقع ثم إعادة التحقق.',
-                'إعادة التحقق من موقعي',
+                'يرجى تشغيل خدمة الموقع ثم العودة إلى التطبيق.',
+                'تفعيل الموقع',
               )
             : (
                 'Location is turned off',
-                'Turn on location services, then check again.',
-                'Check my location again',
+                'Turn on location services, then return to the app.',
+                'تفعيل الموقع',
               );
       case CustomerLocationBlock.permissionDenied:
         return isAr
             ? (
                 'يلزم السماح بالموقع',
                 l10n.locationPermissionDenied,
-                'إعادة التحقق من موقعي',
+                'تفعيل الموقع',
               )
             : (
                 'Location permission is required',
                 l10n.locationPermissionDenied,
-                'Check my location again',
+                'تفعيل الموقع',
               );
       case CustomerLocationBlock.inaccurate:
         return isAr

@@ -45,6 +45,23 @@ test("cancellation near destination without start sets review flag", () => {
   assert.ok(fields.cancelDistanceToDestinationM < 250);
 });
 
+test("a coarse customer fix is not treated as a precise customer position", () => {
+  const ride = {
+    pickupLat: 32.5,
+    pickupLng: 44.4,
+    destinationLat: 32.52,
+    destinationLng: 44.42,
+    customerLat: 32.51,
+    customerLng: 44.41,
+    customerAccuracyM: 400,
+  };
+  const driver = { latitude: 32.5, longitude: 44.4, accuracyM: 10 };
+  const strict = cancellationMonitoringFields(driver, ride, "inProgress", Date.now(), 150);
+  const wider = cancellationMonitoringFields(driver, ride, "inProgress", Date.now(), 500);
+  assert.equal(strict.cancelDistanceToCustomerM, undefined);
+  assert.ok(wider.cancelDistanceToCustomerM > 0);
+});
+
 test("customer booking location is optional and not invented", () => {
   assert.deepEqual(customerBookingLocationFields({}), {});
   const fields = customerBookingLocationFields({

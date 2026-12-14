@@ -43,6 +43,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
   final _referralRewardReferrerIqd = TextEditingController(text: '0');
   final _referralRewardNewUserIqd = TextEditingController(text: '0');
   final _complaintFlagThreshold = TextEditingController(text: '3');
+  final _customerGpsAccuracyMeters = TextEditingController(text: '150');
 
   @override
   void initState() {
@@ -74,6 +75,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
     _referralRewardReferrerIqd.dispose();
     _referralRewardNewUserIqd.dispose();
     _complaintFlagThreshold.dispose();
+    _customerGpsAccuracyMeters.dispose();
     super.dispose();
   }
 
@@ -118,6 +120,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
     _referralRewardReferrerIqd.text = '${config.referralRewardReferrerIqd}';
     _referralRewardNewUserIqd.text = '${config.referralRewardNewUserIqd}';
     _complaintFlagThreshold.text = '${config.complaintFlagThreshold}';
+    _customerGpsAccuracyMeters.text = '${config.customerGpsAccuracyMeters}';
   }
 
   AppRemoteConfig _buildConfigFromFields() {
@@ -146,6 +149,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
       referralRewardReferrerIqd: parseInt(_referralRewardReferrerIqd, 0),
       referralRewardNewUserIqd: parseInt(_referralRewardNewUserIqd, 0),
       complaintFlagThreshold: parseInt(_complaintFlagThreshold, 3),
+      customerGpsAccuracyMeters: parseInt(_customerGpsAccuracyMeters, 150),
     );
   }
 
@@ -175,6 +179,7 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
               referralRewardReferrerIqd: form.referralRewardReferrerIqd,
               referralRewardNewUserIqd: form.referralRewardNewUserIqd,
               complaintFlagThreshold: form.complaintFlagThreshold,
+              customerGpsAccuracyMeters: form.customerGpsAccuracyMeters,
             ),
             adminUser: adminUser,
           );
@@ -290,6 +295,12 @@ class _AdminAppSettingsPanelState extends State<AdminAppSettingsPanel>
           isAr ? 'رسالة الصيانة (AR)' : 'Maintenance message (AR)',
           _maintenanceMessageAr,
           maxLines: 4,
+        ),
+        _textField(
+          isAr
+              ? 'دقة موقع الزبون قبل اعتباره خارج الخدمة (متر)'
+              : 'Customer GPS accuracy before an outside-area result (meters)',
+          _customerGpsAccuracyMeters,
         ),
       ],
     );

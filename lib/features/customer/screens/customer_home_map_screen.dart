@@ -540,7 +540,12 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
           permission == LocationPermission.deniedForever) {
         await Geolocator.requestPermission();
       }
-      final pos = await Geolocator.getCurrentPosition();
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 8),
+        ),
+      );
       target = LatLng(pos.latitude, pos.longitude);
       _lastKnownDeviceLocation = target;
     } catch (_) {

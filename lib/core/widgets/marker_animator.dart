@@ -78,11 +78,11 @@ class MarkerAnimator {
   void start() {
     if (_timer != null) return;
     if (!_markers.values.any((marker) => marker.isAnimating)) return;
-    _timer = Timer.periodic(const Duration(milliseconds: 32), (_) {
+    _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
       var changed = false;
       var moving = false;
       for (final marker in _markers.values) {
-        if (marker.tick(0.032, duration)) changed = true;
+        if (marker.tick(0.1, duration)) changed = true;
         if (marker.isAnimating) moving = true;
       }
       if (changed) onTick?.call();
