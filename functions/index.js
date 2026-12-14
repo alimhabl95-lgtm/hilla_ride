@@ -7737,13 +7737,7 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
             .filter(Boolean),
         ),
       ];
-      tx.set(ref, {
-        rewardApprovalStatus: patch.rewardApprovalStatus,
-        rewardExcluded: patch.rewardExcluded,
-        rewardReviewedBy: patch.rewardReviewedBy,
-        rewardReviewReason: patch.rewardReviewReason,
-        rewardReviewedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
+      const participantUpdates = [];
       if (delta !== 0) {
         for (const participantId of participantIds) {
           const subjectRef = db.collection("users").doc(participantId);
@@ -7752,10 +7746,23 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
           const current = Math.trunc(
             Number(subjectSnap.data()?.rewardEligibleRideCount) || 0,
           );
-          tx.set(subjectRef, {
-            rewardEligibleRideCount: accountControl.clampCounter(current + delta),
-          }, { merge: true });
+          participantUpdates.push({
+            ref: subjectRef,
+            count: accountControl.clampCounter(current + delta),
+          });
         }
+      }
+      tx.set(ref, {
+        rewardApprovalStatus: patch.rewardApprovalStatus,
+        rewardExcluded: patch.rewardExcluded,
+        rewardReviewedBy: patch.rewardReviewedBy,
+        rewardReviewReason: patch.rewardReviewReason,
+        rewardReviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      for (const { ref: subjectRef, count } of participantUpdates) {
+        tx.set(subjectRef, {
+          rewardEligibleRideCount: count,
+        }, { merge: true });
       }
     });
     reviewed.push(rideId);

@@ -1825,6 +1825,10 @@ function createRidesModule({
       if (status === "completed" || status === "cancelled") return;
 
       const assignedDriverId = String(ride.driverId || "");
+      const driverRef = assignedDriverId
+        ? db().collection("drivers").doc(assignedDriverId)
+        : null;
+      const driverSnap = driverRef ? await tx.get(driverRef) : null;
       const release = ride.referralVersion === REFERRAL_VERSION
         ? await referrals.readTransition(tx, rideId, "released") : null;
       const campaignRelease = await campaignOps.planRelease(tx, ride, rideId);
@@ -1843,8 +1847,8 @@ function createRidesModule({
         adminCancelledBy: context.auth.uid,
         ...(release ? { referralSettlement: "released" } : {}),
       });
-      if (assignedDriverId) {
-        tx.update(db().collection("drivers").doc(assignedDriverId), {
+      if (driverRef && driverSnap?.exists) {
+        tx.update(driverRef, {
           hasActiveRide: false,
           operationalStatus: "available",
         });
