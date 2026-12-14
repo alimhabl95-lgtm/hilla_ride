@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_account_actions.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_account_control_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_district_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/driver_approval_actions.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
@@ -906,6 +907,13 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                         ),
                                       ],
                                     ],
+                                  ),
+                                  const SizedBox(height: 12),
+                                  AdminAccountControlPanel(
+                                    userId: driver.uid,
+                                    role: 'driver',
+                                    displayName: driver.name,
+                                    phone: driver.phone,
                                   ),
                                   if (!driver.hasDriverRecord)
                                     Text(

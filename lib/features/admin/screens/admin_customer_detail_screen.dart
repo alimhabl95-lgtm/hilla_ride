@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_account_control_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_account_actions.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_ui_kit.dart';
@@ -209,6 +210,13 @@ class _AdminCustomerDetailScreenState extends State<AdminCustomerDetailScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 12),
+          AdminAccountControlPanel(
+            userId: c.uid,
+            role: 'customer',
+            displayName: c.name,
+            phone: c.phone,
           ),
           const SizedBox(height: 12),
           AdminSurfaceCard(

@@ -38,6 +38,7 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
   var _scope = 'local';
   var _audience = 'all';
   var _status = 'draft';
+  String? _editingId;
   DateTime _start = DateTime.now();
   DateTime _end = DateTime.now().add(const Duration(days: 2));
   List<_AreaOption> _areas = const [];
@@ -77,9 +78,9 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
     try {
       final db = FirebaseFirestore.instance;
       final master = await db.collection('config').doc('promotionalCampaigns').get();
-      final areas = await db.collection('serviceSubDistricts').limit(50).get();
-      final campaigns = await db.collection('promotionalCampaigns').limit(40).get();
-      final rides = await db.collection('promotionalReservations').limit(40).get();
+      final areas = await db.collection('serviceSubDistricts').limit(500).get();
+      final campaigns = await db.collection('promotionalCampaigns').limit(80).get();
+      final rides = await db.collection('promotionalReservations').limit(80).get();
       if (!mounted) return;
       setState(() {
         _enabled = master.data()?['enabled'] == true;
@@ -138,13 +139,98 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
     });
   }
 
+  int _previewDiscount(int originalFare) {
+    final cap = int.tryParse(_maxDiscount.text.trim()) ?? 0;
+    if (originalFare <= 0 || cap <= 0) return 0;
+    if (_discountType == 'percent') {
+      final percent = int.tryParse(_percent.text.trim()) ?? 0;
+      final raw = ((originalFare * percent) / 100).round();
+      return originalFare < raw
+          ? originalFare
+          : (raw < cap ? raw : cap);
+    }
+    // fixed and free: company pays up to maxDiscountIqd
+    return originalFare < cap ? originalFare : cap;
+  }
+
+  void _loadCampaignIntoForm(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data();
+    setState(() {
+      _editingId = doc.id;
+      _name.text = '${data['name'] ?? ''}';
+      _descriptionAr.text = '${data['descriptionAr'] ?? ''}';
+      _descriptionEn.text = '${data['descriptionEn'] ?? ''}';
+      _imageUrl.text = '${data['imageUrl'] ?? ''}';
+      _maxDiscount.text = '${data['maxDiscountIqd'] ?? 2000}';
+      _percent.text = '${data['percent'] ?? 0}';
+      _rideLimit.text = '${data['rideLimit'] ?? 100}';
+      _perCustomer.text = '${data['maxRidesPerCustomer'] ?? 1}';
+      _budget.text = '${data['budgetIqd'] ?? 200000}';
+      _discountType = '${data['discountType'] ?? 'fixed'}';
+      _scope = '${data['scope'] ?? 'local'}';
+      _audience = '${data['audience'] ?? 'all'}';
+      _status = '${data['status'] ?? 'draft'}';
+      _allAreas = data['allAreas'] == true;
+      _notify = data['notifyCustomers'] == true;
+      _allowStacking = data['allowStacking'] == true;
+      _selectedAreas
+        ..clear()
+        ..addAll(((data['areaIds'] as List?) ?? const []).map((e) => '$e'));
+      final start = data['startAt'];
+      final end = data['endAt'];
+      if (start is Timestamp) {
+        _start = start.toDate().toUtc().add(const Duration(hours: 3));
+      }
+      if (end is Timestamp) {
+        _end = end.toDate().toUtc().add(const Duration(hours: 3));
+      }
+      _error = null;
+    });
+  }
+
+  void _resetForm() {
+    setState(() {
+      _editingId = null;
+      _name.text = 'مشوارك علينا';
+      _descriptionAr.clear();
+      _descriptionEn.clear();
+      _imageUrl.clear();
+      _maxDiscount.text = '2000';
+      _percent.text = '0';
+      _rideLimit.text = '100';
+      _perCustomer.text = '1';
+      _budget.text = '200000';
+      _discountType = 'fixed';
+      _scope = 'local';
+      _audience = 'all';
+      _status = 'draft';
+      _allAreas = false;
+      _notify = false;
+      _allowStacking = false;
+      _selectedAreas.clear();
+      _start = DateTime.now();
+      _end = DateTime.now().add(const Duration(days: 2));
+      _error = null;
+    });
+  }
+
   Future<void> _save({String? id}) async {
+    final targetId = id ?? _editingId;
     final discount = int.tryParse(_maxDiscount.text.trim()) ?? 0;
     final rides = int.tryParse(_rideLimit.text.trim()) ?? 0;
     final budget = int.tryParse(_budget.text.trim()) ?? 0;
     final perCustomer = int.tryParse(_perCustomer.text.trim()) ?? 0;
+    final percent = int.tryParse(_percent.text.trim()) ?? 0;
     if (_name.text.trim().isEmpty || discount <= 0 || rides <= 0 || budget <= 0) {
-      setState(() => _error = 'أكمل الاسم والخصم وعدد المشاوير والميزانية.');
+      setState(() => _error = 'أكمل الاسم وأقصى خصم وعدد المشاوير والميزانية.');
+      return;
+    }
+    if (_discountType == 'percent' && (percent <= 0 || percent > 100)) {
+      setState(() => _error = 'أدخل نسبة بين 1 و 100.');
+      return;
+    }
+    if (_end.isBefore(_start)) {
+      setState(() => _error = 'وقت النهاية يجب أن يكون بعد البداية.');
       return;
     }
     if (!_allAreas && _selectedAreas.isEmpty) {
@@ -154,38 +240,48 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
     setState(() => _saving = true);
     try {
       final db = FirebaseFirestore.instance;
-      final ref = id == null
+      final ref = targetId == null
           ? db.collection('promotionalCampaigns').doc()
-          : db.collection('promotionalCampaigns').doc(id);
-      final data = {
+          : db.collection('promotionalCampaigns').doc(targetId);
+      final data = <String, dynamic>{
         'name': _name.text.trim(),
         'descriptionAr': _descriptionAr.text.trim(),
         'descriptionEn': _descriptionEn.text.trim(),
         'imageUrl': _imageUrl.text.trim(),
         'discountType': _discountType,
-        'percent': int.tryParse(_percent.text.trim()) ?? 0,
+        'percent': _discountType == 'percent' ? percent : 0,
         'maxDiscountIqd': discount,
         'rideLimit': rides,
         'maxRidesPerCustomer': perCustomer,
         'budgetIqd': budget,
         'allAreas': _allAreas,
-        'areaIds': _selectedAreas.toList(),
+        'areaIds': _allAreas ? <String>[] : _selectedAreas.toList(),
         'scope': _scope,
         'audience': _audience,
         'status': _status,
         'notifyCustomers': _notify,
         'allowStacking': _allowStacking,
+        'enabled': true,
         'startAt': Timestamp.fromDate(_iraqToUtc(_start)),
         'endAt': Timestamp.fromDate(_iraqToUtc(_end)),
         'updatedAt': FieldValue.serverTimestamp(),
       };
+      if (targetId == null) {
+        data['createdAt'] = FieldValue.serverTimestamp();
+        data['reservedRides'] = 0;
+        data['completedRides'] = 0;
+        data['cancelledRides'] = 0;
+        data['reservedBudgetIqd'] = 0;
+        data['spentBudgetIqd'] = 0;
+      }
       await ref.set(data, SetOptions(merge: true));
       await db.collection('promotionalCampaignAudits').add({
         'campaignId': ref.id,
-        'action': id == null ? 'create' : 'edit',
+        'action': targetId == null ? 'create' : 'edit',
         'name': _name.text.trim(),
         'createdAt': FieldValue.serverTimestamp(),
       });
+      _editingId = null;
       await _load();
     } catch (error) {
       if (mounted) setState(() => _error = '$error');
@@ -195,11 +291,35 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
   }
 
   Future<void> _setEnabled(bool value) async {
+    if (value) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('تفعيل العروض على مستوى النظام؟'),
+          content: const Text(
+            'المفتاح العام مغلق حتى موافقة منفصلة ونشر دوال الحملات وقواعد الأمان. '
+            'التفعيل الآن لن يخصم أجرة الزبون قبل نشر الخلفية، لكنه خطر إذا نُشرت الدوال لاحقاً والمفتاح لا يزال مفعّلاً.\n\n'
+            'اتركه مغلقاً ما لم تحصل على موافقة التفعيل.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('إبقاء مغلق'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('تفعيل رغم ذلك'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true) return;
+    }
     await FirebaseFirestore.instance.collection('config').doc('promotionalCampaigns').set({
       'enabled': value,
       'updatedAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
-    setState(() => _enabled = value);
+    if (mounted) setState(() => _enabled = value);
   }
 
   Future<void> _setStatus(String id, String status) async {
@@ -384,9 +504,18 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
           TextField(controller: _imageUrl, decoration: const InputDecoration(labelText: 'رابط الصورة')),
           if (_imageUrl.text.startsWith('https://'))
             Image.network(_imageUrl.text, height: 80, errorBuilder: (_, _, _) => const SizedBox.shrink()),
-          TextField(controller: _maxDiscount, decoration: const InputDecoration(labelText: 'أقصى خصم للمشوار'), keyboardType: TextInputType.number),
+          TextField(
+            controller: _maxDiscount,
+            decoration: InputDecoration(
+              labelText: _discountType == 'free'
+                  ? 'أقصى مساهمة للشركة (IQD)'
+                  : 'أقصى خصم للمشوار (IQD)',
+            ),
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+          ),
           DropdownButtonFormField<String>(
-            initialValue: _discountType,
+            value: _discountType,
             decoration: const InputDecoration(labelText: 'نوع الخصم'),
             items: const [
               DropdownMenuItem(value: 'fixed', child: Text('مبلغ ثابت')),
@@ -396,11 +525,31 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
             onChanged: (value) => setState(() => _discountType = value ?? 'fixed'),
           ),
           if (_discountType == 'percent')
-            TextField(controller: _percent, decoration: const InputDecoration(labelText: 'النسبة'), keyboardType: TextInputType.number),
-          TextField(controller: _rideLimit, decoration: const InputDecoration(labelText: 'عدد المشاوير'), keyboardType: TextInputType.number),
+            TextField(
+              controller: _percent,
+              decoration: const InputDecoration(labelText: 'النسبة'),
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+            ),
+          TextField(controller: _rideLimit, decoration: const InputDecoration(labelText: 'أقصى عدد مشاوير مؤهلة'), keyboardType: TextInputType.number),
           TextField(controller: _perCustomer, decoration: const InputDecoration(labelText: 'الحد لكل زبون'), keyboardType: TextInputType.number),
-          TextField(controller: _budget, decoration: const InputDecoration(labelText: 'ميزانية الحملة'), keyboardType: TextInputType.number),
-          const Text('التوقيت بتوقيت العراق'),
+          TextField(controller: _budget, decoration: const InputDecoration(labelText: 'إجمالي ميزانية الحملة (IQD)'), keyboardType: TextInputType.number),
+          const SizedBox(height: 8),
+          AdminSurfaceCard(
+            child: Builder(
+              builder: (context) {
+                const sampleFare = 3500;
+                final discount = _previewDiscount(sampleFare);
+                final customerPays = sampleFare - discount;
+                return Text(
+                  'مثال: أجرة $sampleFare ← الزبون يدفع $customerPays، الشركة تموّل $discount، '
+                  'والكابتن يستلم أجرته المعتادة (الأجرة الأصلية ناقص العمولة).',
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text('التوقيت بتوقيت العراق (بداية ونهاية مجدولة)'),
           Wrap(
             spacing: 8,
             children: [
@@ -433,7 +582,7 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
               ],
             ),
           DropdownButtonFormField<String>(
-            initialValue: _scope,
+            value: _scope,
             decoration: const InputDecoration(labelText: 'نوع المشوار'),
             items: const [
               DropdownMenuItem(value: 'local', child: Text('داخل المنطقة')),
@@ -443,7 +592,7 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
             onChanged: (value) => setState(() => _scope = value ?? 'local'),
           ),
           DropdownButtonFormField<String>(
-            initialValue: _audience,
+            value: _audience,
             decoration: const InputDecoration(labelText: 'الزبائن'),
             items: const [
               DropdownMenuItem(value: 'all', child: Text('كل الزبائن')),
@@ -453,7 +602,7 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
             onChanged: (value) => setState(() => _audience = value ?? 'all'),
           ),
           DropdownButtonFormField<String>(
-            initialValue: _status,
+            value: _status,
             decoration: const InputDecoration(labelText: 'الحالة'),
             items: const [
               DropdownMenuItem(value: 'draft', child: Text('مسودة')),
@@ -467,6 +616,7 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('إشعار الزبائن'),
+            subtitle: const Text('يُحفظ الطلب فقط حتى تُنشر خدمة الإرسال.'),
             value: _notify,
             onChanged: (value) => setState(() => _notify = value),
           ),
@@ -478,23 +628,46 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
             onChanged: (value) => setState(() => _allowStacking = value),
           ),
           const SizedBox(height: 8),
-          FilledButton(
-            onPressed: _saving ? null : () => _save(),
-            child: Text(_saving ? '...' : 'حفظ الحملة'),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton(
+                onPressed: _saving ? null : () => _save(),
+                child: Text(
+                  _saving
+                      ? '...'
+                      : (_editingId == null ? 'حفظ حملة جديدة' : 'تحديث الحملة'),
+                ),
+              ),
+              if (_editingId != null)
+                OutlinedButton(
+                  onPressed: _resetForm,
+                  child: const Text('إلغاء التعديل'),
+                ),
+            ],
           ),
           const Divider(height: 28),
           for (final doc in _campaigns)
             ListTile(
               title: Text('${doc.data()['name'] ?? doc.id} · ${doc.data()['status'] ?? ''}'),
               subtitle: Text(
-                'متبقي ${(doc.data()['rideLimit'] as num? ?? 0) - (doc.data()['reservedRides'] as num? ?? 0) - (doc.data()['completedRides'] as num? ?? 0)} مشوار',
+                'متبقي ${(doc.data()['rideLimit'] as num? ?? 0) - (doc.data()['reservedRides'] as num? ?? 0) - (doc.data()['completedRides'] as num? ?? 0)} مشوار'
+                ' · ميزانية ${doc.data()['budgetIqd'] ?? 0}'
+                ' · أقصى خصم ${doc.data()['maxDiscountIqd'] ?? 0}',
               ),
               trailing: Wrap(
                 spacing: 4,
                 children: [
+                  TextButton(
+                    onPressed: () => _loadCampaignIntoForm(doc),
+                    child: const Text('تعديل'),
+                  ),
                   TextButton(onPressed: () => _setStatus(doc.id, 'paused'), child: const Text('إيقاف')),
                   TextButton(onPressed: () => _setStatus(doc.id, 'active'), child: const Text('استئناف')),
-                  TextButton(onPressed: () => _setStatus(doc.id, 'stopped'), child: const Text('إنهاء')),
+                  TextButton(
+                    onPressed: () => _setStatus(doc.id, 'stopped'),
+                    child: const Text('إنهاء'),
+                  ),
                 ],
               ),
             ),

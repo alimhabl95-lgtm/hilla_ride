@@ -14,7 +14,11 @@ import 'package:hilla_ride/features/admin/widgets/admin_main_side_nav.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_notifications_center_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_people_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_fare_escalation_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_business_partners_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_campaigns_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_ride_reward_approvals_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_fraud_monitor_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_leaderboard_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_management_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
@@ -95,6 +99,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminFailedBookingsScreen();
       case AdminMainNav.rideFeedback:
         return const AdminRideFeedbackScreen();
+      case AdminMainNav.rideRewardApprovals:
+        return const AdminRideRewardApprovalsPage();
+      case AdminMainNav.fraudMonitor:
+        return const AdminFraudMonitorPage();
       case AdminMainNav.rewards:
         return const AdminSimpleRewardsPage();
       case AdminMainNav.referralRewards:
@@ -111,6 +119,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminFinancialRequestsPage();
       case AdminMainNav.campaigns:
         return const AdminCampaignsPage();
+      case AdminMainNav.businessPartners:
+        return const AdminBusinessPartnersPanel();
+      case AdminMainNav.monthlyLeaderboard:
+        return const AdminLeaderboardPanel();
       case AdminMainNav.pricing:
         return const AdminPricingManagementPage();
       case AdminMainNav.fareEscalation:

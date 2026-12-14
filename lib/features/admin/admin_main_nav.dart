@@ -26,6 +26,10 @@ enum AdminMainNav {
   commercialAds,
   competitions,
   campaigns,
+  businessPartners,
+  monthlyLeaderboard,
+  rideRewardApprovals,
+  fraudMonitor,
   reports,
   costs,
   support,
@@ -56,6 +60,8 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.trips:
       case AdminMainNav.failedBookings:
       case AdminMainNav.rideFeedback:
+      case AdminMainNav.rideRewardApprovals:
+      case AdminMainNav.fraudMonitor:
         return 'operations';
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
@@ -71,6 +77,8 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
       case AdminMainNav.campaigns:
+      case AdminMainNav.businessPartners:
+      case AdminMainNav.monthlyLeaderboard:
         return 'marketing';
       case AdminMainNav.notifications:
         return 'communications';
@@ -132,6 +140,10 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الحجوزات الفاشلة' : 'Failed bookings';
       case AdminMainNav.rideFeedback:
         return isAr ? 'آراء الزبائن وأسباب الإلغاء' : 'Customer feedback';
+      case AdminMainNav.rideRewardApprovals:
+        return 'اعتماد الرحلات والمكافآت';
+      case AdminMainNav.fraudMonitor:
+        return 'مراقبة الرحلات الوهمية والتلاعب';
       case AdminMainNav.rewards:
         return isAr ? 'المكافآت والإعلانات' : 'Rewards and announcements';
       case AdminMainNav.referralRewards:
@@ -166,6 +178,10 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'المسابقات' : 'Competitions';
       case AdminMainNav.campaigns:
         return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
+      case AdminMainNav.businessPartners:
+        return isAr ? 'شركاء الأعمال' : 'Business partners';
+      case AdminMainNav.monthlyLeaderboard:
+        return isAr ? 'لوحة المتصدرين الشهرية' : 'Monthly leaderboard';
       case AdminMainNav.reports:
         return isAr ? 'التقارير المالية' : 'Financial reports';
       case AdminMainNav.costs:
@@ -197,6 +213,10 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.error_outline;
       case AdminMainNav.rideFeedback:
         return Icons.reviews_outlined;
+      case AdminMainNav.rideRewardApprovals:
+        return Icons.fact_check_outlined;
+      case AdminMainNav.fraudMonitor:
+        return Icons.policy_outlined;
       case AdminMainNav.rewards:
         return Icons.card_giftcard_outlined;
       case AdminMainNav.referralRewards:
@@ -227,6 +247,10 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.emoji_events_outlined;
       case AdminMainNav.campaigns:
         return Icons.card_giftcard;
+      case AdminMainNav.businessPartners:
+        return Icons.store_mall_directory_outlined;
+      case AdminMainNav.monthlyLeaderboard:
+        return Icons.leaderboard_outlined;
       case AdminMainNav.reports:
         return Icons.insights_outlined;
       case AdminMainNav.costs:
@@ -259,8 +283,13 @@ extension AdminMainNavX on AdminMainNav {
             can(AdminPermissions.rideHistory);
       case AdminMainNav.failedBookings:
       case AdminMainNav.rideFeedback:
+      case AdminMainNav.fraudMonitor:
         return can(AdminPermissions.overview) ||
             can(AdminPermissions.supportInbox);
+      case AdminMainNav.rideRewardApprovals:
+        return can(AdminPermissions.rewards) ||
+            can(AdminPermissions.rideHistory) ||
+            can(AdminPermissions.customers);
       case AdminMainNav.rewards:
         return can(AdminPermissions.rewards) ||
             can(AdminPermissions.promoCodes) ||
@@ -283,6 +312,10 @@ extension AdminMainNavX on AdminMainNav {
         return can(AdminPermissions.pricing) ||
             can(AdminPermissions.appSettings) ||
             can(AdminPermissions.overview);
+      case AdminMainNav.businessPartners:
+        return can(AdminPermissions.businessPartners);
+      case AdminMainNav.monthlyLeaderboard:
+        return can(AdminPermissions.monthlyLeaderboard);
       case AdminMainNav.finance:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
       case AdminMainNav.driverWallets:

@@ -6198,6 +6198,12 @@ exports.submitWalletWithdrawalRequest = functions.https.onCall(async (data, cont
   const db = admin.firestore();
   const driverRef = db.collection("drivers").doc(driverId);
   const driverPreview = await driverRef.get();
+  if (driverPreview.exists && driverPreview.data()?.withdrawalsFrozen === true) {
+    throw new functions.https.HttpsError(
+      "failed-precondition",
+      "Withdrawals are frozen for this account.",
+    );
+  }
   const area = await driverServiceArea(driverPreview.data() || {});
   const referenceId = makeWithdrawalReferenceId();
   const requestRef = db.collection("walletWithdrawalRequests").doc();
@@ -7514,4 +7520,487 @@ exports.warnDriver = onCall({ region: "us-central1" }, async (request) => {
   });
 
   return { ok: true };
+});
+
+const accountControl = require("./admin_account_control");
+
+function accountControlHttps(code, message) {
+  return new functions.https.HttpsError(code || "invalid-argument", message || "Invalid request.");
+}
+
+async function accountControlGate(context, permissions) {
+  await assertAdminPermissionAny(context, permissions);
+}
+
+exports.adminUpdateAccountProfile = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["customers", "allDrivers", "pendingDrivers"]);
+  const userId = String((data && data.userId) || "").trim();
+  let reason;
+  let patch;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+    patch = accountControl.pickProfilePatch(data && data.fields);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const userRef = admin.firestore().collection("users").doc(userId);
+  const driverRef = admin.firestore().collection("drivers").doc(userId);
+  const [userSnap, driverSnap] = await Promise.all([userRef.get(), driverRef.get()]);
+  if (!userSnap.exists && !driverSnap.exists) {
+    throw accountControlHttps("not-found", "Account not found.");
+  }
+  const role = String((userSnap.data() || {}).role || "");
+  if (role === "manager" || role === "assistant") {
+    throw accountControlHttps("permission-denied", "Admin accounts cannot be edited here.");
+  }
+  const batch = admin.firestore().batch();
+  batch.set(userRef, { ...patch, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+  if (driverSnap.exists) {
+    const driverPatch = {};
+    for (const key of ["name", "vehicleType", "vehiclePlate", "licenseNumber"]) {
+      if (patch[key]) driverPatch[key] = patch[key];
+    }
+    if (Object.keys(driverPatch).length) batch.set(driverRef, driverPatch, { merge: true });
+  }
+  await batch.commit();
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "account.profile_update",
+    entityType: driverSnap.exists ? "driver" : "user",
+    entityId: userId,
+    details: { reason, fields: Object.keys(patch) },
+  });
+  return { ok: true, fields: Object.keys(patch) };
+});
+
+exports.adminSetWalletBalance = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["wallet", "earnings"]);
+  const userId = String((data && data.userId) || "").trim();
+  let reason;
+  let idem;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+    idem = accountControl.idempotencyDocId(data && data.idempotencyKey);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const receiptRef = admin.firestore().collection("adminActionReceipts").doc(idem);
+  if ((await receiptRef.get()).exists) {
+    return { ok: true, duplicate: true, ...( (await receiptRef.get()).data() || {}) };
+  }
+  const driverRef = admin.firestore().collection("drivers").doc(userId);
+  const userRef = admin.firestore().collection("users").doc(userId);
+  const driverSnap = await driverRef.get();
+  const current = driverSnap.exists
+    ? Math.trunc(Number(driverSnap.data().walletBalanceIqd) || 0)
+    : Math.trunc(Number((await userRef.get()).data()?.walletBalanceIqd) || 0);
+  let plan;
+  if (data && data.targetBalanceIqd != null && data.targetBalanceIqd !== "") {
+    try {
+      plan = accountControl.deltaToReachBalance(current, data.targetBalanceIqd);
+    } catch (error) {
+      throw accountControlHttps(error.code, error.message);
+    }
+  } else {
+    const delta = Math.trunc(Number(data && data.deltaIqd));
+    if (!Number.isFinite(delta) || delta === 0) {
+      throw accountControlHttps("invalid-argument", "A non-zero delta or a target balance is required.");
+    }
+    if (current + delta < 0) {
+      throw accountControlHttps("failed-precondition", "Resulting balance cannot be negative.");
+    }
+    plan = { currentBalanceIqd: current, targetBalanceIqd: current + delta, deltaIqd: delta };
+  }
+  if (plan.deltaIqd === 0) return { ok: true, unchanged: true, ...plan };
+  if (driverSnap.exists) {
+    const applied = await applyWalletDelta({
+      driverId: userId,
+      amountIqd: plan.deltaIqd,
+      type: plan.deltaIqd > 0 ? "adjustment" : "penalty",
+      createdBy: context.auth.uid,
+      note: reason,
+      description: "Admin audited wallet adjustment",
+      idempotencyKey: `ACCT-${idem}`,
+      source: "admin_account_control",
+    });
+    await receiptRef.set({
+      kind: "wallet",
+      userId,
+      currentBalanceIqd: plan.currentBalanceIqd,
+      targetBalanceIqd: plan.targetBalanceIqd,
+      deltaIqd: plan.deltaIqd,
+      ledgerEntryId: applied.ledgerEntryId || "",
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } else {
+    await admin.firestore().runTransaction(async (tx) => {
+      const snap = await tx.get(userRef);
+      if (!snap.exists) throw accountControlHttps("not-found", "Account not found.");
+      const now = Math.trunc(Number(snap.data().walletBalanceIqd) || 0);
+      const next = now + plan.deltaIqd;
+      if (next < 0) throw accountControlHttps("failed-precondition", "Resulting balance cannot be negative.");
+      tx.set(userRef, {
+        walletBalanceIqd: next,
+        walletUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      tx.set(admin.firestore().collection("walletLedger").doc(`idem_ACCT-${idem}`), {
+        userId,
+        amountIqd: plan.deltaIqd,
+        balanceBeforeIqd: now,
+        balanceAfterIqd: next,
+        type: plan.deltaIqd > 0 ? "adjustment" : "penalty",
+        source: "admin_account_control",
+        note: reason,
+        createdBy: context.auth.uid,
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    });
+    await receiptRef.set({
+      kind: "wallet",
+      userId,
+      currentBalanceIqd: plan.currentBalanceIqd,
+      targetBalanceIqd: plan.targetBalanceIqd,
+      deltaIqd: plan.deltaIqd,
+      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  }
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "wallet.audited_adjustment",
+    entityType: driverSnap.exists ? "driver" : "user",
+    entityId: userId,
+    details: { reason, ...plan },
+  });
+  return { ok: true, ...plan };
+});
+
+exports.adminReviewRides = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["rideHistory", "rewards", "customers", "allDrivers"]);
+  const rideIds = Array.isArray(data && data.rideIds)
+    ? data.rideIds.map((id) => String(id).trim()).filter(Boolean)
+    : [];
+  const decision = String((data && data.decision) || "");
+  let reason;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!rideIds.length || rideIds.length > 50) {
+    throw accountControlHttps("invalid-argument", "Provide 1 to 50 ride ids.");
+  }
+  let patch;
+  try {
+    patch = accountControl.rideReviewPatch(decision, context.auth.uid, reason, new Date().toISOString());
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  const db = admin.firestore();
+  const reviewed = [];
+  for (const rideId of rideIds) {
+    const ref = db.collection("rides").doc(rideId);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return;
+      const ride = snap.data() || {};
+      const previous = String(ride.rewardApprovalStatus || "");
+      const delta = accountControl.rewardCountDelta(previous, patch.rewardApprovalStatus);
+      const subjectId = String(ride.driverId || ride.customerId || "");
+      const subjectRef = subjectId ? db.collection("users").doc(subjectId) : null;
+      const subjectSnap = subjectRef ? await tx.get(subjectRef) : null;
+      tx.set(ref, {
+        rewardApprovalStatus: patch.rewardApprovalStatus,
+        rewardExcluded: patch.rewardExcluded,
+        rewardReviewedBy: patch.rewardReviewedBy,
+        rewardReviewReason: patch.rewardReviewReason,
+        rewardReviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      if (subjectRef && delta !== 0) {
+        const current = Math.trunc(Number(subjectSnap?.data()?.rewardEligibleRideCount) || 0);
+        tx.set(subjectRef, {
+          rewardEligibleRideCount: accountControl.clampCounter(current + delta),
+        }, { merge: true });
+      }
+    });
+    reviewed.push(rideId);
+  }
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "rides.reward_review",
+    entityType: "ride",
+    entityId: reviewed[0] || "",
+    details: { reason, decision: patch.rewardApprovalStatus, rideIds: reviewed },
+  });
+  return { ok: true, reviewed };
+});
+
+exports.adminResetRewardCounters = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["rewards", "allDrivers", "customers"]);
+  const userId = String((data && data.userId) || "").trim();
+  let reason;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const userRef = admin.firestore().collection("users").doc(userId);
+  const before = await userRef.get();
+  const previous = Math.trunc(Number((before.data() || {}).rewardEligibleRideCount) || 0);
+  await userRef.set({
+    rewardEligibleRideCount: 0,
+    rewardCountersResetAt: admin.firestore.FieldValue.serverTimestamp(),
+    rewardCountersResetBy: context.auth.uid,
+  }, { merge: true });
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "account.reward_counters_reset",
+    entityType: "user",
+    entityId: userId,
+    details: { reason, previousRewardEligibleRideCount: previous },
+  });
+  return { ok: true, previousRewardEligibleRideCount: previous, rewardEligibleRideCount: 0 };
+});
+
+exports.adminSetAccountAccess = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["customers", "allDrivers", "pendingDrivers"]);
+  const userId = String((data && data.userId) || "").trim();
+  const mode = String((data && data.mode) || "");
+  let reason;
+  let access;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+    access = accountControl.accessPatch(mode);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const userRef = admin.firestore().collection("users").doc(userId);
+  const driverRef = admin.firestore().collection("drivers").doc(userId);
+  const userSnap = await userRef.get();
+  const role = String((userSnap.data() || {}).role || "");
+  if (role === "manager" || role === "assistant") {
+    throw accountControlHttps("permission-denied", "Admin accounts cannot be changed here.");
+  }
+  const userPatch = {
+    accountAccess: access.accountAccess,
+    isBlocked: access.isBlocked,
+    accessUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+    accessReason: reason,
+  };
+  userPatch.rewardEligibility = mode === "active" ? "active" : (access.rewardEligibility || "suspended");
+  await userRef.set(userPatch, { merge: true });
+  const driverSnap = await driverRef.get();
+  if (driverSnap.exists) {
+    const driverPatch = {
+      isBlocked: access.isBlocked,
+      accountAccess: access.accountAccess,
+      blockedAt: access.isBlocked
+        ? admin.firestore.FieldValue.serverTimestamp()
+        : admin.firestore.FieldValue.delete(),
+    };
+    if (access.isBlocked) driverPatch.isOnline = false;
+    await driverRef.set(driverPatch, { merge: true });
+  }
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "account.access",
+    entityType: driverSnap.exists ? "driver" : "user",
+    entityId: userId,
+    details: { reason, mode },
+  });
+  return { ok: true, mode };
+});
+
+exports.adminSetRewardEligibility = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["rewards", "customers", "allDrivers"]);
+  const userId = String((data && data.userId) || "").trim();
+  const eligible = data && data.eligible === true;
+  let reason;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const value = eligible ? "active" : "suspended";
+  await admin.firestore().collection("users").doc(userId).set({
+    rewardEligibility: value,
+    rewardEligibilityUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "account.reward_eligibility",
+    entityType: "user",
+    entityId: userId,
+    details: { reason, rewardEligibility: value },
+  });
+  return { ok: true, rewardEligibility: value };
+});
+
+exports.adminSetWithdrawalFreeze = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["wallet", "earnings"]);
+  const userId = String((data && data.userId) || "").trim();
+  const frozen = data && data.frozen === true;
+  let reason;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!userId) throw accountControlHttps("invalid-argument", "userId required.");
+  const driverRef = admin.firestore().collection("drivers").doc(userId);
+  if (!(await driverRef.get()).exists) {
+    throw accountControlHttps("failed-precondition", "Only driver wallets can freeze withdrawals.");
+  }
+  await driverRef.set({
+    withdrawalsFrozen: frozen,
+    withdrawalsFreezeReason: reason,
+    withdrawalsFreezeUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  }, { merge: true });
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: frozen ? "wallet.withdrawals_frozen" : "wallet.withdrawals_unfrozen",
+    entityType: "driver",
+    entityId: userId,
+    details: { reason, frozen },
+  });
+  return { ok: true, frozen };
+});
+
+exports.adminReviewRewardGrant = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["rewards"]);
+  const grantId = String((data && data.grantId) || "").trim();
+  const collectionName = data && data.collection === "rewardGrants" ? "rewardGrants" : "promotionGrants";
+  const decision = String((data && data.decision) || "");
+  let reason;
+  let idem;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+    idem = accountControl.idempotencyDocId(data && data.idempotencyKey);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!grantId || !["approve", "reject", "recover"].includes(decision)) {
+    throw accountControlHttps("invalid-argument", "grantId and decision are required.");
+  }
+  const receiptRef = admin.firestore().collection("adminActionReceipts").doc(idem);
+  if ((await receiptRef.get()).exists) return { ok: true, duplicate: true };
+  const ref = admin.firestore().collection(collectionName).doc(grantId);
+  const snap = await ref.get();
+  if (!snap.exists) throw accountControlHttps("not-found", "Reward not found.");
+  const grant = snap.data() || {};
+  const amount = Math.trunc(Number(grant.amountIqd) || 0);
+  const userId = String(grant.driverId || grant.userId || "");
+  const status = String(grant.status || "");
+  if (decision === "reject") {
+    if (status === "posted" || status === "recovered") {
+      throw accountControlHttps("failed-precondition", "Posted rewards must be recovered, not rejected.");
+    }
+    await ref.set({
+      status: "rejected",
+      reviewedBy: context.auth.uid,
+      reviewReason: reason,
+      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  } else if (decision === "approve") {
+    if (status === "posted" || status === "recovered") {
+      throw accountControlHttps("failed-precondition", "Reward is already settled.");
+    }
+    if (amount > 0 && userId) {
+      const driverSnap = await admin.firestore().collection("drivers").doc(userId).get();
+      if (driverSnap.exists) {
+        await applyWalletDelta({
+          driverId: userId,
+          amountIqd: amount,
+          type: "bonus",
+          createdBy: context.auth.uid,
+          note: reason,
+          idempotencyKey: `GRANT-${grantId}`,
+          source: "admin_reward_approval",
+          rewardGrantId: grantId,
+        });
+      }
+    }
+    await ref.set({
+      status: "posted",
+      reviewedBy: context.auth.uid,
+      reviewReason: reason,
+      reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  } else if (status !== "recovered") {
+    if (status !== "posted" || amount <= 0 || !userId) {
+      throw accountControlHttps("failed-precondition", "Only a posted cash reward can be recovered.");
+    }
+    const driverSnap = await admin.firestore().collection("drivers").doc(userId).get();
+    if (!driverSnap.exists) {
+      throw accountControlHttps("failed-precondition", "Driver wallet required to recover this reward.");
+    }
+    await applyWalletDelta({
+      driverId: userId,
+      amountIqd: -amount,
+      type: "penalty",
+      createdBy: context.auth.uid,
+      note: reason,
+      idempotencyKey: `RECOVER-${grantId}`,
+      source: "admin_reward_recovery",
+      rewardGrantId: grantId,
+    });
+    await ref.set({
+      status: "recovered",
+      recoveredBy: context.auth.uid,
+      recoverReason: reason,
+      recoveredAt: admin.firestore.FieldValue.serverTimestamp(),
+    }, { merge: true });
+  }
+  await receiptRef.set({
+    kind: "reward",
+    grantId,
+    decision,
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: `reward.${decision}`,
+    entityType: "reward",
+    entityId: grantId,
+    details: { reason, userId, amountIqd: amount, collection: collectionName },
+  });
+  return { ok: true, decision };
+});
+
+exports.adminResetCompetitionProgress = functions.https.onCall(async (data, context) => {
+  await accountControlGate(context, ["rewards", "notifications"]);
+  const competitionId = String((data && data.competitionId) || "").trim();
+  const userId = String((data && data.userId) || "").trim();
+  let reason;
+  try {
+    reason = accountControl.requireReason(data && data.reason);
+  } catch (error) {
+    throw accountControlHttps(error.code, error.message);
+  }
+  if (!competitionId || !userId) {
+    throw accountControlHttps("invalid-argument", "competitionId and userId are required.");
+  }
+  const entryRef = admin.firestore()
+    .collection("competitions").doc(competitionId)
+    .collection("entries").doc(userId);
+  const before = await entryRef.get();
+  const previous = Math.trunc(Number((before.data() || {}).paidRideCount) || 0);
+  await entryRef.set({
+    paidRideCount: 0,
+    progressResetAt: admin.firestore.FieldValue.serverTimestamp(),
+    progressResetBy: context.auth.uid,
+    progressResetReason: reason,
+  }, { merge: true });
+  await writeAdminAuditLog({
+    adminId: context.auth.uid,
+    action: "competition.progress_reset",
+    entityType: "user",
+    entityId: userId,
+    details: { reason, competitionId, previousPaidRideCount: previous },
+  });
+  return { ok: true, previousPaidRideCount: previous, paidRideCount: 0 };
 });

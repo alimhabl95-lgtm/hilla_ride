@@ -62,14 +62,26 @@ class _AdminCancelledRideMonitorPanelState
     return isAr ? '$minutes د $seconds ث' : '${minutes}m ${seconds}s';
   }
 
+  /// Normalizes stored or inferred cancel stage to filter values.
   String _stageOf(Ride ride) {
-    final before = ride.statusBeforeCancel.trim();
-    if (before.isNotEmpty) return before;
+    final raw = ride.statusBeforeCancel.trim().toLowerCase();
+    if (raw.isNotEmpty) {
+      if (raw.contains('progress') || raw == 'started' || raw == 'in_progress') {
+        return 'inProgress';
+      }
+      if (raw.contains('arriv')) return 'arrived';
+      if (raw.contains('accept')) return 'accepted';
+      if (raw.contains('match')) return 'matched';
+      if (raw.contains('search') || raw == 'requested' || raw == 'pending') {
+        return 'searching';
+      }
+      return raw;
+    }
     if (ride.startedAt != null) return 'inProgress';
     if (ride.driverArrivedAtPickupAt != null) return 'arrived';
-    if (ride.acceptedAt != null || (ride.driverId ?? '').isNotEmpty) {
-      return 'accepted';
-    }
+    if (ride.acceptedAt != null) return 'accepted';
+    // Driver assigned / offer matched but not yet accepted.
+    if ((ride.driverId ?? '').isNotEmpty) return 'matched';
     return 'searching';
   }
 
@@ -192,12 +204,16 @@ class _AdminCancelledRideMonitorPanelState
                         child: Text(isAr ? 'قبل القبول' : 'Before accept'),
                       ),
                       DropdownMenuItem(
+                        value: 'matched',
+                        child: Text(isAr ? 'مطابقة' : 'Matched'),
+                      ),
+                      DropdownMenuItem(
                         value: 'accepted',
                         child: Text(isAr ? 'بعد القبول' : 'After accept'),
                       ),
                       DropdownMenuItem(
-                        value: 'matched',
-                        child: Text(isAr ? 'مطابقة' : 'Matched'),
+                        value: 'arrived',
+                        child: Text(isAr ? 'عند نقطة الالتقاط' : 'At pickup'),
                       ),
                       DropdownMenuItem(
                         value: 'inProgress',

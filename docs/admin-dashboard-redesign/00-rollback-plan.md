@@ -1,5 +1,7 @@
 # Stage A — Rollback Plan (Admin Dashboard Redesign)
 
+> **Superseded for final go-live:** use [`04-deployment-rollback-plan.md`](./04-deployment-rollback-plan.md) and [`03-final-verification-report.md`](./03-final-verification-report.md). This Stage A note remains for early redesign abandon / preview rollback.
+
 ## Scope of this project
 
 - Flutter **web admin** UI redesign and Phase 2 management features.  

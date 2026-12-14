@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/business_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/features/admin/screens/admin_customer_detail_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_detail_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
 import 'package:provider/provider.dart';
@@ -225,24 +226,10 @@ void _navigateAdminSearchResult(
     case AdminSearchResultType.customer:
       final customer = result.customer;
       if (customer == null) return;
-      showDialog<void>(
-        context: context,
-        builder: (ctx) {
-          final isAr = Localizations.localeOf(ctx).languageCode == 'ar';
-          return AlertDialog(
-            title: Text(customer.name),
-            content: Text(
-              '${customer.phone}\n${customer.uid}\n'
-              '${isAr ? 'ملغاة' : 'Cancelled'}: ${customer.cancelledRidesCount}',
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: Text(isAr ? 'إغلاق' : 'Close'),
-              ),
-            ],
-          );
-        },
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => AdminCustomerDetailScreen(customer: customer),
+        ),
       );
     case AdminSearchResultType.business:
       final business = result.business;
