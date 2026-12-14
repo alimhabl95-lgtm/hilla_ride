@@ -625,6 +625,47 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /config/promotionalCampaigns {
+      allow read: if signedIn();
+      allow write: if hasPermission('pricing')
+        || hasPermission('appSettings')
+        || hasPermission('overview');
+    }
+
+    match /promotionalCampaigns/{campaignId} {
+      allow read: if signedIn();
+      allow create, update: if hasPermission('pricing')
+        || hasPermission('appSettings')
+        || hasPermission('overview');
+      allow delete: if false;
+
+      match /customers/{customerId} {
+        allow read: if signedIn() && request.auth.uid == customerId;
+        allow write: if false;
+      }
+    }
+
+    match /promotionalReservations/{reservationId} {
+      allow read: if hasPermission('pricing')
+        || hasPermission('overview')
+        || hasPermission('appSettings');
+      allow write: if false;
+    }
+
+    match /promotionalCampaignAudits/{auditId} {
+      allow read: if hasPermission('pricing')
+        || hasPermission('overview')
+        || hasPermission('auditLog');
+      allow create: if hasPermission('pricing')
+        || hasPermission('appSettings')
+        || hasPermission('overview');
+      allow update, delete: if false;
+    }
+
+    match /accountLookupLimits/{limitId} {
+      allow read, write: if false;
+    }
+
     match /config/monthly_prize {
 
       allow read: if signedIn();

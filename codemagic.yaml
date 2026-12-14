@@ -68,7 +68,7 @@ workflows:
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
         BUILD_NAME: "1.1.4"
-        BUILD_NUMBER: "196"
+        BUILD_NUMBER: "197"
         # Xcode 27 altool can fail bundle-ID lookup; 137 uploaded with publishing block.
         APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
       flutter: stable
@@ -85,6 +85,8 @@ workflows:
         - pattern: dev/major-update-21
           include: true
         - pattern: hotfix/1.1.4-cross-area-splash
+          include: true
+        - pattern: dev/1.1.4-customer-campaigns
           include: true
     # Simulator validation runs independently; the internal archive and
     # TestFlight upload do not depend on a simulator runtime.

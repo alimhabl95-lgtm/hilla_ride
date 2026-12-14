@@ -47,7 +47,8 @@ void main() {
 
     expect(find.text('Hello Tuk-Tuk'), findsOneWidget);
     expect(find.text('احجز مشوار'), findsOneWidget);
-    expect(find.text('حساب السائق'), findsOneWidget);
+    expect(find.text('حساب الكابتن'), findsOneWidget);
+    expect(find.text('خاص بالزبائن — اطلب تكتك الآن'), findsOneWidget);
     expect(find.text('تواصل مع الدعم'), findsOneWidget);
     expect(find.text('العربية'), findsOneWidget);
   });

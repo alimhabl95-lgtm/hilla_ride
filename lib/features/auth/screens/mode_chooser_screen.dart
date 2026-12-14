@@ -4,6 +4,7 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/widgets/animated_tuk_tuk.dart';
+import 'package:hilla_ride/features/auth/screens/customer_phone_screen.dart';
 import 'package:hilla_ride/features/shared/screens/help_support_screen.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -49,9 +50,9 @@ class _WelcomeBody extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: BoxConstraints(minHeight: constraints.maxHeight),
                       child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisAlignment: MainAxisAlignment.start,
                         children: [
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 4),
                           const _OfficialLogo(),
                           const SizedBox(height: 8),
                           const Text(
@@ -82,27 +83,34 @@ class _WelcomeBody extends StatelessWidget {
                               color: Color(0xFF4B5563),
                             ),
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: 16),
                           _WelcomeCard(
                             title: isAr ? 'احجز مشوار' : 'Book a ride',
                             subtitle: isAr
-                                ? 'حدد وجهتك واطلب تكتك الآن'
-                                : 'Choose your destination and request a tuk-tuk',
+                                ? 'خاص بالزبائن — اطلب تكتك الآن'
+                                : 'For customers — request a tuk-tuk now',
                             accent: const Color(0xFFF28A1A),
-                            border: const Color(0xFFF6D3B0),
-                            wash: const Color(0xFFFFF8F1),
+                            border: const Color(0xFFF28A1A),
+                            wash: const Color(0xFFF28A1A),
+                            filled: true,
                             icon: const TukTukTileIcon(
                               size: 34,
                               accentColor: Color(0xFF0E948C),
                             ),
-                            onTap: () => _select(context, UserRole.customer),
+                            onTap: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const CustomerPhoneScreen(),
+                                ),
+                              );
+                            },
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           _WelcomeCard(
-                            title: isAr ? 'حساب السائق' : 'Driver account',
+                            title: isAr ? 'حساب الكابتن' : 'Captain account',
                             subtitle: isAr
-                                ? 'تسجيل الدخول أو إنشاء حساب جديد'
-                                : 'Sign in or create a new account',
+                                ? 'عندك تكتك؟ انضم إلى كباتن هلو تكتك'
+                                : 'Have a tuk-tuk? Join the Hello Tuk-Tuk captains',
                             accent: const Color(0xFF1FBF73),
                             border: const Color(0xFFC9EBD9),
                             wash: const Color(0xFFF3FBF7),
@@ -114,19 +122,19 @@ class _WelcomeBody extends StatelessWidget {
                             iconBackground: const Color(0xFF1FBF73),
                             onTap: () => _select(context, UserRole.driver),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           _WelcomeCard(
                             title: isAr ? 'تواصل مع الدعم' : 'Contact support',
                             subtitle: isAr
-                                ? 'نحن هنا لمساعدتك في أي وقت'
-                                : 'We are here to help you anytime',
+                                ? 'نحن هنا لمساعدتك'
+                                : 'We are here to help you',
                             accent: const Color(0xFF3B82F6),
-                            border: const Color(0xFFD5E4FF),
-                            wash: const Color(0xFFF5F9FF),
+                            border: const Color(0xFFD7E4F8),
+                            wash: const Color(0xFFF4F8FF),
                             icon: const Icon(
-                              Icons.headset_mic,
+                              Icons.support_agent,
                               color: Colors.white,
-                              size: 26,
+                              size: 28,
                             ),
                             iconBackground: const Color(0xFF3B82F6),
                             onTap: () {
@@ -137,7 +145,6 @@ class _WelcomeBody extends StatelessWidget {
                               );
                             },
                           ),
-                          const SizedBox(height: 12),
                         ],
                       ),
                     ),
@@ -162,26 +169,12 @@ class _OfficialLogo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 196,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Image.asset(
-            AppBrandAssets.logo,
-            width: 210,
-            height: 180,
-            fit: BoxFit.contain,
-          ),
-          const PositionedDirectional(
-            end: 18,
-            top: 28,
-            child: Icon(
-              Icons.location_on,
-              color: Color(0xFFF28A1A),
-              size: 34,
-            ),
-          ),
-        ],
+      height: 128,
+      child: Image.asset(
+        AppBrandAssets.logo,
+        width: 168,
+        height: 120,
+        fit: BoxFit.contain,
       ),
     );
   }
@@ -252,6 +245,7 @@ class _WelcomeCard extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.iconBackground,
+    this.filled = false,
   });
 
   final String title;
@@ -261,6 +255,7 @@ class _WelcomeCard extends StatelessWidget {
   final Color wash;
   final Widget icon;
   final Color? iconBackground;
+  final bool filled;
   final VoidCallback onTap;
 
   @override
@@ -276,7 +271,7 @@ class _WelcomeCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(22),
         child: Ink(
           decoration: BoxDecoration(
-            color: wash,
+            color: filled ? accent : wash,
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: border, width: 1.4),
             boxShadow: [
@@ -308,25 +303,25 @@ class _WelcomeCard extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 18,
                           fontWeight: FontWeight.w800,
-                          color: Color(0xFF1B2430),
+                          color: filled ? Colors.white : const Color(0xFF1B2430),
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 13.5,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF6B7280),
+                          fontWeight: FontWeight.w600,
+                          color: filled ? Colors.white : const Color(0xFF6B7280),
                         ),
                       ),
                     ],
                   ),
                 ),
-                Icon(forward, color: accent, size: 22),
+                Icon(forward, color: filled ? Colors.white : accent, size: 22),
               ],
             ),
           ),

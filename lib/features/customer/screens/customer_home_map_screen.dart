@@ -26,6 +26,7 @@ import 'package:hilla_ride/features/auth/screens/app_shell.dart';
 import 'package:hilla_ride/features/customer/screens/book_ride_screen.dart';
 import 'package:hilla_ride/features/customer/screens/google_map_pin_picker_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/commercial_ad_surfaces.dart';
+import 'package:hilla_ride/features/customer/widgets/customer_campaign_banner.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_daily_popup.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_dashboard_ads_bar.dart';
 import 'package:hilla_ride/features/customer/widgets/ride_search_panel.dart';
@@ -714,6 +715,7 @@ class _CustomerHomeMapScreenState extends State<CustomerHomeMapScreen> {
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
             child: Column(
               children: [
+                const CustomerCampaignBanner(),
                 const CustomerDashboardAdsBar(),
                 CommercialAdBanner(
                   userId: widget.user.uid,

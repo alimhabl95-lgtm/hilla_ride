@@ -64,6 +64,8 @@ const {
   isNoDriverExpiry,
 } = require("./ride_request_expiry");
 const { driverFreeRideCompensationIqd } = require("./promotions");
+const { createCampaignOps, settlement: campaignSettlement } = require("./promotional_campaigns");
+const { classifyPhoneAccounts, iraqiPhoneVariants, lookupWindowAllows, canonicalIraqiMobile } = require("./customer_account_lookup");
 
 const {
   createSendWhatsAppOtp,
@@ -1342,6 +1344,58 @@ exports.onRideUpdated = functions.firestore
             { loyaltyCompApplied: true, loyaltyCompIqd: 0 },
             { merge: true },
           );
+        }
+      }
+
+      const campaignDiscount = Math.trunc(Number(after.campaignDiscountIqd) || 0);
+      if (
+        !referralRide &&
+        after.status === "completed" &&
+        campaignDiscount > 0 &&
+        after.campaignCompApplied !== true &&
+        after.driverId
+      ) {
+        const money = campaignSettlement(
+          after.originalFareIqd,
+          campaignDiscount,
+          after.commissionPercent,
+        );
+        if (money.companyCompensationIqd > 0) {
+          try {
+            await applyWalletDelta({
+              driverId: String(after.driverId),
+              amountIqd: money.companyCompensationIqd,
+              type: "bonus",
+              createdBy: "system",
+              note: "تعويض خصم من الشركة",
+              description: "تعويض خصم من الشركة",
+              rideId,
+              referenceId: `CAMPAIGN-COMP-${rideId}`,
+              idempotencyKey: `CAMPAIGN-COMP-${rideId}`,
+              source: "promotional_campaign",
+              campaignCompensation: {
+                originalFareIqd: money.originalFareIqd,
+                customerPaymentIqd: money.customerPaymentIqd,
+                discountIqd: money.companyCompensationIqd,
+                compensationIqd: money.companyCompensationIqd,
+                commissionIqd: money.commissionIqd,
+                netDriverEarningsIqd: money.netEarningsIqd,
+              },
+              lockPromotional: false,
+            });
+            await change.after.ref.set(
+              {
+                campaignCompApplied: true,
+                campaignCompIqd: money.companyCompensationIqd,
+              },
+              { merge: true },
+            );
+          } catch (error) {
+            functions.logger.error("campaign compensation failed", {
+              rideId,
+              message: error.message,
+            });
+          }
         }
       }
 
@@ -4663,7 +4717,9 @@ exports.expireUnacceptedRideRequests = functions.pubsub
 
           const release = ride.referralVersion === REFERRAL_VERSION
             ? await referralsRuntime.readTransition(tx, doc.id, "released") : null;
+          const campaignRelease = await createCampaignOps({ admin, functions }).planRelease(tx, ride, doc.id);
           release?.write();
+          campaignRelease?.write();
           tx.update(doc.ref, {
             ...expireRideUpdateFields(admin.firestore.FieldValue),
             ...(release ? { referralSettlement: "released" } : {}),
@@ -5010,6 +5066,7 @@ async function applyWalletDelta({
   idempotencyKey = "",
   lockPromotional = false,
   preservePromotional = false,
+  campaignCompensation = null,
   receiptStoragePath = "",
   paymentMethod = "",
   completedByName = "",
@@ -5152,6 +5209,7 @@ async function applyWalletDelta({
       note: note || "",
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       ...(source ? { source: String(source) } : {}),
+      ...(campaignCompensation ? { campaignCompensation } : {}),
       ...(receiptStoragePath ? { receiptStoragePath } : {}),
       ...(paymentMethod ? { paymentMethod } : {}),
       ...(completedByName ? { completedByName } : {}),
@@ -6715,6 +6773,81 @@ const ridesRuntime = createRidesModule({
   referralWalletConfig: getWalletConfig,
 });
 exports.createRide = ridesRuntime.createRide;
+exports.previewPromotionalCampaign = functions.https.onCall(async (data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+  }
+  try {
+    return await createCampaignOps({ admin, functions }).preview(
+      data || {},
+      context.auth.uid,
+    );
+  } catch (error) {
+    functions.logger.warn("campaign preview failed", {
+      message: error && error.message ? error.message : String(error),
+    });
+    return { applied: false };
+  }
+});
+exports.lookupCustomerAccount = functions.https.onCall(async (data) => {
+  const variants = iraqiPhoneVariants(data && data.phone);
+  if (variants.length === 0) {
+    throw new functions.https.HttpsError("invalid-argument", "invalid_phone");
+  }
+  const local = canonicalIraqiMobile(data.phone);
+  const crypto = require("crypto");
+  const key = crypto.createHash("sha256").update(local).digest("hex").slice(0, 32);
+  const db = admin.firestore();
+  const limitRef = db.collection("accountLookupLimits").doc(key);
+  let allowed = false;
+  try {
+    allowed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(limitRef);
+      const decision = lookupWindowAllows(
+        snap.get("count"),
+        snap.get("windowStartedMs"),
+        Date.now(),
+      );
+      tx.set(limitRef, {
+        count: decision.count,
+        windowStartedMs: decision.windowStartedMs,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      }, { merge: true });
+      return decision.allowed;
+    });
+  } catch (error) {
+    functions.logger.warn("account lookup limit failed", {
+      message: error && error.message ? error.message : String(error),
+    });
+    return { status: "unavailable" };
+  }
+  if (!allowed) return { status: "unavailable" };
+  try {
+    const users = await db.collection("users").where("phone", "in", variants).limit(5).get();
+    let roles = users.docs.map((doc) => String(doc.get("role") || ""));
+    if (roles.length === 0) {
+      const drivers = await db.collection("drivers").where("phone", "in", variants).limit(1).get();
+      if (!drivers.empty) roles = ["driver"];
+    }
+    let authAccountExists = false;
+    if (!roles.includes("customer") && !roles.includes("driver")) {
+      try {
+        await admin.auth().getUserByEmail(`964${local}@hello-tiktok.app`);
+        authAccountExists = true;
+      } catch (error) {
+        if (error && error.code !== "auth/user-not-found") {
+          return { status: "unavailable" };
+        }
+      }
+    }
+    return { status: classifyPhoneAccounts(roles, authAccountExists, false) };
+  } catch (error) {
+    functions.logger.warn("account lookup failed", {
+      message: error && error.message ? error.message : String(error),
+    });
+    return { status: "unavailable" };
+  }
+});
 exports.createReferralRide = ridesRuntime.createReferralRide;
 const { createPlacesAdmin } = require("./places_admin");
 const placesAdmin = createPlacesAdmin({

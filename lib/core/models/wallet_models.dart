@@ -449,8 +449,10 @@ class WalletLedgerEntry {
                 : (rideId.isNotEmpty
                     ? rideId
                     : rewardGrantId)));
-    final isCompensation = data['source'] == 'customer_referral' &&
-        referenceId.startsWith('REFERRAL-COMP-');
+    final isCompensation = (data['source'] == 'customer_referral' &&
+            referenceId.startsWith('REFERRAL-COMP-')) ||
+        (data['source'] == 'promotional_campaign' &&
+            referenceId.startsWith('CAMPAIGN-COMP-'));
     return WalletLedgerEntry(
       id: id,
       driverId: data['driverId'] as String? ?? '',
@@ -472,7 +474,8 @@ class WalletLedgerEntry {
       source: data['source'] as String? ?? '',
       referralCompensation: isCompensation
           ? ReferralCompensationDetails.fromMap(
-            (data['referralCompensation'] as Map?) ?? const {},
+            ((data['campaignCompensation'] ?? data['referralCompensation']) as Map?) ??
+                const {},
           )
           : null,
       createdAt: (data['createdAt'] as Timestamp?)?.toDate(),

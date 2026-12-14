@@ -18,9 +18,16 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 class SignupScreen extends StatefulWidget {
-  const SignupScreen({super.key, required this.selectedMode});
+  const SignupScreen({
+    super.key,
+    required this.selectedMode,
+    this.initialPhone,
+    this.expressCustomer = false,
+  });
 
   final UserRole selectedMode;
+  final String? initialPhone;
+  final bool expressCustomer;
 
   @override
   State<SignupScreen> createState() => _SignupScreenState();
@@ -42,6 +49,15 @@ class _SignupScreenState extends State<SignupScreen> {
   String? _serviceAreaKey;
 
   bool get _isDriver => widget.selectedMode == UserRole.driver;
+
+  @override
+  void initState() {
+    super.initState();
+    final phone = widget.initialPhone;
+    if (phone != null && phone.isNotEmpty) {
+      _phoneController.text = phone;
+    }
+  }
 
   @override
   void dispose() {
@@ -188,6 +204,12 @@ class _SignupScreenState extends State<SignupScreen> {
   Future<void> _signupCustomer() async {
     final l10n = AppLocalizations.of(context)!;
     if (!_validateCommonFields(l10n)) return;
+    if (widget.expressCustomer && !_acceptedTerms) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.registrationTermsRequired)),
+      );
+      return;
+    }
 
     setState(() => _isLoading = true);
     try {
@@ -202,13 +224,14 @@ class _SignupScreenState extends State<SignupScreen> {
         role: UserRole.customer,
         email: _emailController.text.trim(),
       );
-      if (referralCode.isNotEmpty) {
+      if (referralCode.isNotEmpty && !widget.expressCustomer) {
         try {
           await appState.referralService.registerReferral(referralCode);
         } catch (_) {
           referralFailed = true;
         }
       }
+      if (widget.expressCustomer) return;
       await authService.signOut();
       if (!mounted) return;
 
@@ -356,7 +379,13 @@ class _SignupScreenState extends State<SignupScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isDriver ? l10n.driverRegistration : l10n.signupTitle),
+        title: Text(
+          widget.expressCustomer
+              ? (l10n.localeName.startsWith('ar')
+                  ? 'سجل واحجز مشوارك'
+                  : 'Register and book')
+              : (_isDriver ? l10n.driverRegistration : l10n.signupTitle),
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -375,6 +404,7 @@ class _SignupScreenState extends State<SignupScreen> {
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
+                readOnly: widget.initialPhone != null,
                 inputFormatters: const [PhoneDigitFormatter()],
                 decoration: InputDecoration(
                   labelText: l10n.phoneHint,
@@ -382,7 +412,7 @@ class _SignupScreenState extends State<SignupScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (!_isDriver) ...[
+              if (!_isDriver && !widget.expressCustomer) ...[
                 TextField(
                   controller: _emailController,
                   keyboardType: TextInputType.emailAddress,
@@ -525,9 +555,38 @@ class _SignupScreenState extends State<SignupScreen> {
                   ),
                 ),
               ],
+              if (widget.expressCustomer) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    TextButton(
+                      onPressed: () => _openLegal(LegalContentKind.terms),
+                      child: Text(l10n.termsOfService),
+                    ),
+                    TextButton(
+                      onPressed: () => _openLegal(LegalContentKind.privacy),
+                      child: Text(l10n.privacyPolicy),
+                    ),
+                  ],
+                ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _acceptedTerms,
+                  onChanged: _isLoading
+                      ? null
+                      : (value) => setState(() => _acceptedTerms = value ?? false),
+                  title: Text(l10n.acceptDriverTerms),
+                  controlAffinity: ListTileControlAffinity.leading,
+                ),
+              ],
               const SizedBox(height: 24),
               AppPrimaryButton(
-                label: _isDriver ? l10n.submitForApproval : l10n.createAccountButton,
+                label: widget.expressCustomer
+                    ? (l10n.localeName.startsWith('ar')
+                        ? 'سجل واحجز مشوارك'
+                        : 'Register and book your ride')
+                    : (_isDriver ? l10n.submitForApproval : l10n.createAccountButton),
                 onPressed: _signup,
                 isLoading: _isLoading,
               ),

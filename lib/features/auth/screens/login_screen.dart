@@ -15,9 +15,16 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key, required this.selectedMode});
+  const LoginScreen({
+    super.key,
+    required this.selectedMode,
+    this.initialPhone,
+    this.returningCustomer = false,
+  });
 
   final UserRole selectedMode;
+  final String? initialPhone;
+  final bool returningCustomer;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -29,6 +36,15 @@ class _LoginScreenState extends State<LoginScreen> {
   var _rememberMe = true;
   var _isLoading = false;
   var _openingWhatsApp = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final phone = widget.initialPhone;
+    if (phone != null && phone.isNotEmpty) {
+      _phoneController.text = phone;
+    }
+  }
 
   @override
   void dispose() {
@@ -117,6 +133,20 @@ class _LoginScreenState extends State<LoginScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
+              if (widget.returningCustomer)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    l10n.localeName.startsWith('ar')
+                        ? 'أنت مسجل مسبقاً، يرجى إدخال كلمة المرور.'
+                        : 'You already have an account. Enter your password.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: AppBrandAssets.brandNavy,
+                    ),
+                  ),
+                ),
               Text(
                 widget.selectedMode == UserRole.driver
                     ? l10n.roleDriver
@@ -131,6 +161,7 @@ class _LoginScreenState extends State<LoginScreen> {
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
+                readOnly: widget.initialPhone != null,
                 textInputAction: TextInputAction.next,
                 inputFormatters: const [PhoneDigitFormatter()],
                 decoration: InputDecoration(
@@ -192,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   isLoading: _openingWhatsApp,
                   onPressed: _contactAdminForRegistration,
                 ),
-              ] else
+              ] else if (!widget.returningCustomer)
                 AppSecondaryButton(
                   label: l10n.createAccountButton,
                   onPressed: () {

@@ -765,10 +765,12 @@ class _ActiveRidePanel extends StatelessWidget {
                     actionButton(
                       rideId: ride.id,
                       action: 'cash',
-                      label: ride.isLoyaltyFreeRide
+                      label: ride.isLoyaltyFreeRide ||
+                              (ride.campaignDiscountIqd > 0 &&
+                                  ride.fareAmountIqd == 0)
                           ? (l10n.localeName.startsWith('ar')
-                              ? 'تأكيد المشوار المجاني'
-                              : 'Confirm free ride')
+                              ? 'لا تجمع نقداً من الزبون'
+                              : 'Do not collect cash from the customer')
                           : l10n.cashCollected,
                       icon: Icons.payments_outlined,
                       onPressed: () => onConfirmCash(ride),

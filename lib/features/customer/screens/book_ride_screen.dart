@@ -8,6 +8,7 @@ import 'package:hilla_ride/core/models/fare_escalation_config.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/services/promotional_campaign_service.dart';
 import 'package:hilla_ride/core/services/referral_service.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
@@ -71,6 +72,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
   }
 
   PromoApplication? _promoApplication;
+  PromotionalFarePreview? _campaign;
   ReferralRideQuote? _referralQuote;
   String? _referralRequestId;
   var _referralNeedsRefresh = false;
@@ -85,7 +87,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
     return _escalation.offersFor(
       distanceKm: quote.distanceKm,
       subDistrictId: widget.subDistrictId,
-      loyaltyOrReferral: loyalty || _referralQuote != null,
+      loyaltyOrReferral: loyalty || _referralQuote != null || _campaign != null,
     );
   }
 
@@ -114,6 +116,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
         subDistrictId: widget.subDistrictId,
       );
       _promoApplication = null;
+      _campaign = null;
       _referralQuote = null;
       _referralRequestId = null;
       _referralNeedsRefresh = false;
@@ -190,6 +193,18 @@ class _BookRideScreenState extends State<BookRideScreen> {
       } catch (_) {}
 
       if (!mounted) return;
+      PromotionalFarePreview? campaign;
+      if (promo?.hasDiscount != true && referral == null && quote.fareIqd != null) {
+        campaign = await PromotionalCampaignService().preview(
+          originalFareIqd: quote.fareIqd!,
+          pickupAreaId: widget.subDistrictId,
+          destinationAreaId: widget.subDistrictId,
+          destinationLat: widget.destination.latitude,
+          destinationLng: widget.destination.longitude,
+          otherDiscount: false,
+        );
+      }
+      if (!mounted) return;
       final loyalty = promo?.promoCode == 'LOYALTY' ||
           widget.user.hasLoyaltyFreeRide;
       final canEscalate = escalation.offersFor(
@@ -201,6 +216,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
       setState(() {
         _quote = quote;
         _promoApplication = promo;
+        _campaign = campaign;
         _referralQuote = referral;
         _maxDistanceKm = pricingConfig.maxDistanceKm;
         _escalation = escalation;
@@ -256,11 +272,13 @@ class _BookRideScreenState extends State<BookRideScreen> {
 
     final promo = _promoApplication;
     final referral = _referralQuote;
+    final campaign = _campaign;
     if (referral != null) _referralRequestId ??= const Uuid().v4();
     final baseFare = quote.fareIqd!;
     final isLoyalty = promo?.promoCode == 'LOYALTY';
     final finalFare =
         referral?.finalFareIqd ??
+        campaign?.customerPaysIqd ??
         (promo?.hasDiscount == true ? promo!.finalFareIqd : baseFare);
 
     setState(() => _isBooking = true);
@@ -290,9 +308,13 @@ class _BookRideScreenState extends State<BookRideScreen> {
 
         distanceKm: quote.distanceKm,
 
-        originalFareIqd: promo?.hasDiscount == true ? baseFare : 0,
+        originalFareIqd: campaign != null || promo?.hasDiscount == true
+            ? baseFare
+            : 0,
 
         promoDiscountIqd: promo?.discountIqd ?? 0,
+        campaignId: campaign?.campaignId ?? '',
+        campaignDiscountIqd: campaign?.discountIqd ?? 0,
 
         promoCode: promo?.promoCode ?? '',
 
@@ -310,6 +332,40 @@ class _BookRideScreenState extends State<BookRideScreen> {
     } catch (error) {
       if (!mounted) return;
       final isAr = l10n.localeName.startsWith('ar');
+      if (campaign != null &&
+          error is StateError &&
+          error.message == 'campaign_unavailable') {
+        final accept = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(isAr ? 'العرض لم يعد متاحاً' : 'The offer is no longer available'),
+            content: Text(
+              isAr
+                  ? 'أجرة المشوار بدون العرض: ${context.read<AppState>().pricingService.formatIqd(baseFare, locale: l10n.localeName)}\nهل تؤكد الحجز بهذا المبلغ؟'
+                  : 'The ride fare without the offer is ${context.read<AppState>().pricingService.formatIqd(baseFare, locale: l10n.localeName)}. Confirm this fare?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(isAr ? 'إلغاء' : 'Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(isAr ? 'تأكيد الأجرة' : 'Confirm fare'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted) return;
+        setState(() {
+          _campaign = null;
+          _isBooking = false;
+        });
+        if (accept == true) {
+          await _book();
+        }
+        return;
+      }
       final referralChanged =
           referral != null &&
           error is StateError &&
@@ -388,6 +444,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
     final referral = _referralQuote;
     final displayFare =
         referral?.finalFareIqd ??
+        _campaign?.customerPaysIqd ??
         (promo?.hasDiscount == true ? promo!.finalFareIqd : quote?.fareIqd);
     final isAr = l10n.localeName.startsWith('ar');
 
@@ -522,6 +579,30 @@ class _BookRideScreenState extends State<BookRideScreen> {
                                     ),
                               ),
                               const SizedBox(height: AppSpacing.sm),
+                            ] else if (_campaign != null) ...[
+                              Text(
+                                isAr
+                                    ? 'أجرة المشوار: ${pricing.formatIqd(quote.fareIqd!, locale: l10n.localeName)}'
+                                    : 'Ride fare: ${pricing.formatIqd(quote.fareIqd!, locale: l10n.localeName)}',
+                                textAlign: TextAlign.center,
+                              ),
+                              Text(
+                                isAr
+                                    ? 'خصم العرض: ${pricing.formatIqd(_campaign!.discountIqd, locale: l10n.localeName)}'
+                                    : 'Offer discount: ${pricing.formatIqd(_campaign!.discountIqd, locale: l10n.localeName)}',
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                _campaign!.isFree
+                                    ? (isAr ? 'مشوارك مجاني' : 'Your ride is free')
+                                    : (isAr
+                                        ? 'المبلغ المطلوب منك: ${pricing.formatIqd(_campaign!.customerPaysIqd, locale: l10n.localeName)}'
+                                        : 'Amount due: ${pricing.formatIqd(_campaign!.customerPaysIqd, locale: l10n.localeName)}'),
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
                             ] else if (referral != null) ...[
                               Text(
                                 '${isAr ? 'الأجرة الأصلية' : 'Original fare'}: ${pricing.formatIqd(referral.originalFareIqd, locale: l10n.localeName)}',
@@ -591,7 +672,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
                               const SizedBox(height: AppSpacing.sm),
                               Text(
                                 isAr
-                                    ? 'الأجرة الأصلية ${pricing.formatIqd(displayFare!, locale: l10n.localeName)} • الحد الأقصى ${pricing.formatIqd(displayFare + _escalation.maximumFareIncreaseIqd, locale: l10n.localeName)}'
+                                    ? 'الأجرة الأصلية ${pricing.formatIqd(displayFare, locale: l10n.localeName)} • الحد الأقصى ${pricing.formatIqd(displayFare + _escalation.maximumFareIncreaseIqd, locale: l10n.localeName)}'
                                     : 'Original fare ${pricing.formatIqd(displayFare, locale: l10n.localeName)} • Maximum ${pricing.formatIqd(displayFare + _escalation.maximumFareIncreaseIqd, locale: l10n.localeName)}',
                               ),
                               SwitchListTile(

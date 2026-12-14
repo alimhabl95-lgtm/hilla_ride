@@ -11,6 +11,7 @@ import 'package:hilla_ride/core/auth/phone_auth_credentials.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/map_presence_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/customer_account_lookup.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/utils/android_location_disclosure.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
@@ -250,6 +251,28 @@ class AuthService {
     }
 
     return credential;
+  }
+
+  /// Returns only a status. A failure is unavailable, never a new customer.
+  Future<CustomerAccountStatus> lookupCustomerAccount(String phoneRaw) async {
+    try {
+      final result = await _functions
+          .httpsCallable(
+            'lookupCustomerAccount',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 12)),
+          )
+          .call({'phone': phoneRaw});
+      final data = result.data;
+      final status = data is Map ? data['status'] : null;
+      return switch (status) {
+        'customer' => CustomerAccountStatus.customer,
+        'driver_only' => CustomerAccountStatus.driverOnly,
+        'new' => CustomerAccountStatus.available,
+        _ => CustomerAccountStatus.unavailable,
+      };
+    } catch (_) {
+      return CustomerAccountStatus.unavailable;
+    }
   }
 
   Future<void> sendPasswordResetEmail({required String email}) async {
@@ -1477,6 +1500,8 @@ class RideService {
     String? referralRequestId,
     bool fareEscalationConsent = false,
     int fareEscalationMaxIqd = 0,
+    String campaignId = '',
+    int campaignDiscountIqd = 0,
   }) async {
     if (referral != null &&
         (referralRequestId == null ||
@@ -1576,6 +1601,10 @@ class RideService {
         if (promoDiscountIqd > 0) 'promoDiscountIqd': promoDiscountIqd,
         if (promoCode.isNotEmpty) 'promoCode': promoCode,
         if (loyaltyFreeRide) 'loyaltyFreeRide': true,
+        if (campaignId.isNotEmpty && campaignDiscountIqd > 0) ...{
+          'campaignId': campaignId,
+          'campaignDiscountIqd': campaignDiscountIqd,
+        },
         if (fareEscalationConsent) ...{
           'fareEscalationConsent': true,
           'fareEscalationMaxIqd': fareEscalationMaxIqd,

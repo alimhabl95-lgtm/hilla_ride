@@ -25,6 +25,7 @@ enum AdminMainNav {
   announcements,
   commercialAds,
   competitions,
+  campaigns,
   reports,
   costs,
   support,
@@ -51,6 +52,8 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
         return 'rewards';
+      case AdminMainNav.campaigns:
+        return 'campaigns';
       case AdminMainNav.finance:
       case AdminMainNav.driverWallets:
       case AdminMainNav.platformRevenue:
@@ -79,6 +82,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الأشخاص' : 'People';
       case 'rewards':
         return isAr ? 'المكافآت' : 'Rewards';
+      case 'campaigns':
+        return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
       case 'money':
         return isAr ? 'المالية' : 'Finance';
       default:
@@ -134,6 +139,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'إدارة الإعلانات التجارية' : 'Commercial ads';
       case AdminMainNav.competitions:
         return isAr ? 'المسابقات' : 'Competitions';
+      case AdminMainNav.campaigns:
+        return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
       case AdminMainNav.reports:
         return isAr ? 'التقارير المالية' : 'Financial reports';
       case AdminMainNav.costs:
@@ -193,6 +200,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.storefront_outlined;
       case AdminMainNav.competitions:
         return Icons.emoji_events_outlined;
+      case AdminMainNav.campaigns:
+        return Icons.card_giftcard;
       case AdminMainNav.reports:
         return Icons.insights_outlined;
       case AdminMainNav.costs:
@@ -245,6 +254,10 @@ extension AdminMainNavX on AdminMainNav {
         return can(AdminPermissions.notifications) ||
             can(AdminPermissions.rewards) ||
             can(AdminPermissions.appSettings);
+      case AdminMainNav.campaigns:
+        return can(AdminPermissions.pricing) ||
+            can(AdminPermissions.appSettings) ||
+            can(AdminPermissions.overview);
       case AdminMainNav.finance:
         return can(AdminPermissions.wallet) || can(AdminPermissions.earnings);
       case AdminMainNav.driverWallets:

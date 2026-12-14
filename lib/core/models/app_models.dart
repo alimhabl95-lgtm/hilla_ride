@@ -707,6 +707,9 @@ class Ride {
     this.promoCode = '',
     this.loyaltyFreeRide = false,
     this.loyaltyCompensationIqd = 0,
+    this.campaignDiscountIqd = 0,
+    this.campaignName = '',
+    this.campaignId = '',
     this.fareEscalationAmountIqd = 0,
     this.fareEscalationBaseFareIqd = 0,
     this.offeredDriverIds = const [],
@@ -764,6 +767,9 @@ class Ride {
   final String promoCode;
   final bool loyaltyFreeRide;
   final int loyaltyCompensationIqd;
+  final int campaignDiscountIqd;
+  final String campaignName;
+  final String campaignId;
   final int fareEscalationAmountIqd;
   final int fareEscalationBaseFareIqd;
   final String rideNumber;
@@ -883,6 +889,9 @@ class Ride {
       loyaltyFreeRide: data['loyaltyFreeRide'] as bool? ?? false,
       loyaltyCompensationIqd:
           (data['loyaltyCompensationIqd'] as num?)?.toInt() ?? 0,
+      campaignDiscountIqd: (data['campaignDiscountIqd'] as num?)?.toInt() ?? 0,
+      campaignName: asText(data['campaignName']),
+      campaignId: asText(data['campaignId']),
       fareEscalationAmountIqd:
           (data['fareEscalationAmountIqd'] as num?)?.toInt() ?? 0,
       fareEscalationBaseFareIqd:
@@ -953,6 +962,9 @@ class Ride {
       if (loyaltyFreeRide) 'loyaltyFreeRide': true,
       if (loyaltyCompensationIqd > 0)
         'loyaltyCompensationIqd': loyaltyCompensationIqd,
+      if (campaignDiscountIqd > 0) 'campaignDiscountIqd': campaignDiscountIqd,
+      if (campaignName.isNotEmpty) 'campaignName': campaignName,
+      if (campaignId.isNotEmpty) 'campaignId': campaignId,
       if (fareEscalationAmountIqd > 0)
         'fareEscalationAmountIqd': fareEscalationAmountIqd,
       if (fareEscalationBaseFareIqd > 0)
