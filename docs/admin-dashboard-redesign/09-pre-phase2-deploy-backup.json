@@ -1,0 +1,16 @@
+{
+  "capturedAt": "2026-12-14T17:27:36.516Z",
+  "project": "hello-tiktok-57dc5",
+  "configSnapshot": {
+    "loyaltyEnabled": {
+      "booleanValue": true
+    }
+  },
+  "functionVersionsBeforeDeploy": {
+    "adminReviewRides": "Resource 'projects/hello-tiktok-57dc5/locations/us-central1/functions/adminReviewRides' was not found",
+    "adminCancelActiveRide": "Resource 'projects/hello-tiktok-57dc5/locations/us-central1/functions/adminCancelActiveRide' was not found",
+    "submitWalletWithdrawalRequest": "2026-12-10T07:01:13.256Z",
+    "lookupCustomerAccount": "2026-12-14T15:47:25.522Z",
+    "onPhoneAuthUserCreated": "2026-12-14T17:01:49.450Z"
+  }
+}

@@ -7715,16 +7715,21 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
   const db = admin.firestore();
   const { accrueCustomerRewardsAfterApproval } = require("./ride_approval_accrual");
   const reviewed = [];
+  const newlyApprovedRideIds = [];
   const loyaltySnap = await db.collection("config").doc("loyalty").get();
   const loyaltyConfig = loyaltySnap.data() || {};
   for (const rideId of rideIds) {
     const ref = db.collection("rides").doc(rideId);
+    let becameApproved = false;
     await db.runTransaction(async (tx) => {
       const snap = await tx.get(ref);
       if (!snap.exists) return;
       const ride = snap.data() || {};
       const previous = String(ride.rewardApprovalStatus || "");
       const delta = accountControl.rewardCountDelta(previous, patch.rewardApprovalStatus);
+      if (delta > 0 && patch.rewardApprovalStatus === "approved") {
+        becameApproved = true;
+      }
       const participantIds = [
         ...new Set(
           [String(ride.customerId || ""), String(ride.driverId || "")]
@@ -7754,9 +7759,12 @@ exports.adminReviewRides = functions.https.onCall(async (data, context) => {
       }
     });
     reviewed.push(rideId);
+    if (becameApproved) {
+      newlyApprovedRideIds.push(rideId);
+    }
   }
-  if (patch.rewardApprovalStatus === "approved") {
-    for (const rideId of reviewed) {
+  if (newlyApprovedRideIds.length > 0) {
+    for (const rideId of newlyApprovedRideIds) {
       try {
         const rideSnap = await db.collection("rides").doc(rideId).get();
         if (!rideSnap.exists) continue;
