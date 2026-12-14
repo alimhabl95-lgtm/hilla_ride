@@ -161,6 +161,21 @@ class AuthService {
     final docRef = _firestore.collection('users').doc(uid);
     final existing = await docRef.get();
     if (existing.exists && existing.data() != null) {
+      final data = existing.data()!;
+      final patch = <String, dynamic>{};
+      if (fullName.isNotEmpty && (data['name'] as String? ?? '').trim().isEmpty) {
+        patch['name'] = fullName;
+      }
+      if (phone.isNotEmpty && (data['phone'] as String? ?? '').trim().isEmpty) {
+        patch['phone'] = phone;
+      }
+      if (patch.isNotEmpty) {
+        patch['role'] = role.value;
+        if (role == UserRole.customer) {
+          patch['age'] = (data['age'] as num?)?.toInt() ?? 0;
+        }
+        await docRef.set(patch, SetOptions(merge: true));
+      }
       return;
     }
 
@@ -168,7 +183,7 @@ class AuthService {
       'phone': phone,
       'role': role.value,
       'name': fullName,
-      'age': age,
+      'age': role == UserRole.customer ? 0 : age,
       if (email != null && email.trim().isNotEmpty) 'email': email.trim(),
       'createdAt': FieldValue.serverTimestamp(),
       if (role == UserRole.customer) ...await _customerPromoFields(),

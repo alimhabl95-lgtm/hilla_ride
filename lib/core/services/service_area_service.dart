@@ -89,6 +89,27 @@ class ServiceAreaService {
     );
   }
 
+  /// One-shot server read so governorate/district labels populate without an
+  /// app restart when snapshot listeners are still warming up.
+  Future<void> warmCatalogFromServer() async {
+    try {
+      final results = await Future.wait([
+        _firestore.collection('serviceCountries').get(),
+        _firestore.collection('serviceProvinces').get(),
+        _firestore.collection('serviceDistricts').get(),
+        _firestore.collection('serviceSubDistricts').get(),
+      ]);
+      ServiceAreaCatalog.instance.replaceFromFirestore(
+        countries: results[0].docs.map(ServiceCountry.fromDoc).toList(),
+        provinces: results[1].docs.map(ServiceProvince.fromDoc).toList(),
+        districts: results[2].docs.map(ServiceDistrict.fromDoc).toList(),
+        subs: results[3].docs.map(ServiceSubDistrict.fromDoc).toList(),
+      );
+    } catch (error, stackTrace) {
+      debugPrint('ServiceAreaService warmCatalog failed: $error\n$stackTrace');
+    }
+  }
+
   void dispose() {
     _countriesSub?.cancel();
     _provincesSub?.cancel();

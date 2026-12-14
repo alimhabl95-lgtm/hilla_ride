@@ -45,7 +45,7 @@ class _HillaRideAppState extends State<HillaRideApp> {
     if (_profileUid != uid) {
       _profileUid = uid;
       _profileStream = uid == null
-          ? null
+          ? Stream<AppUser?>.value(null)
           : context.read<AppState>().authService.watchUser(uid);
     }
     return _profileStream;

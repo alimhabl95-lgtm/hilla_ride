@@ -249,14 +249,15 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
       ));
     }
 
-    if (slides.isEmpty) {
-      slides.add(_OfferSlide(
-        title: theme.title(isAr),
-        body: theme.body(isAr),
-      ));
-    }
-
     return slides;
+  }
+
+  bool _hasPromotionalContent({
+    required AppUser? user,
+    required List<_OfferSlide> slides,
+  }) {
+    if (user != null && user.loyaltyFreeRidesRemaining > 0) return true;
+    return slides.isNotEmpty;
   }
 
   @override
@@ -296,13 +297,20 @@ class _CustomerDashboardAdsBarState extends State<CustomerDashboardAdsBar> {
                           return audience.isEmpty || audience == 'customer';
                         })
                         .toList();
+                    final ads = announcementSnap.data ?? const [];
                     final slides = _slides(
                       user: user,
-                      ads: announcementSnap.data ?? const [],
+                      ads: ads,
                       progressDocs: progressDocs,
                       isAr: isAr,
                       theme: theme,
                     );
+                    if (!_hasPromotionalContent(
+                      user: user,
+                      slides: slides,
+                    )) {
+                      return const SizedBox.shrink();
+                    }
                     if (_lastSlideCount != slides.length) {
                       _lastSlideCount = slides.length;
                       if (_page >= slides.length) _page = 0;

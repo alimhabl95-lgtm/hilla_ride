@@ -141,12 +141,41 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
   }
 
   List<ServiceSubDistrict> get _subs {
-    final list = ServiceAreaCatalog.instance
+    final catalog = ServiceAreaCatalog.instance;
+    final list = catalog
         .activeSubsForDistrict(null)
         .where((sub) => sub.supportsRide)
         .toList();
-    list.sort((a, b) => a.nameAr.compareTo(b.nameAr));
-    return list;
+    if (list.isNotEmpty) {
+      list.sort((a, b) => a.nameAr.compareTo(b.nameAr));
+      return list;
+    }
+    if (catalog.hasSynced) return list;
+    return _seedSubsFromBabil();
+  }
+
+  List<ServiceSubDistrict> _seedSubsFromBabil() {
+    final out = <ServiceSubDistrict>[];
+    for (final district in BabilRegions.customerDistricts) {
+      for (final sub in district.subDistricts) {
+        out.add(
+          ServiceSubDistrict(
+            id: sub.id,
+            districtId: district.id,
+            provinceId: '',
+            countryId: 'iq',
+            nameAr: sub.nameAr,
+            nameEn: sub.nameEn,
+            center: sub.center,
+            searchRadiusKm: sub.searchRadiusKm,
+            boundary: sub.boundary,
+            status: ServiceAreaStatus.active,
+          ),
+        );
+      }
+    }
+    out.sort((a, b) => a.nameAr.compareTo(b.nameAr));
+    return out;
   }
 
   String _districtFor(String subId) {
@@ -398,10 +427,15 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
 
   String _provinceLabel(String? subId, bool isAr) {
     final districtId = _districtFor(subId ?? '');
-    final provinceId = ServiceAreaCatalog.instance.provinceIdForDistrict(districtId) ?? '';
-    if (provinceId.isEmpty) return '';
-    final name = ServiceAreaCatalog.instance.localizedProvinceName(provinceId, isAr: isAr);
-    return name == provinceId ? '' : name;
+    final catalog = ServiceAreaCatalog.instance;
+    if (catalog.hasSynced) {
+      final provinceId = catalog.provinceIdForDistrict(districtId) ?? '';
+      if (provinceId.isNotEmpty) {
+        final name = catalog.localizedProvinceName(provinceId, isAr: isAr);
+        if (name.isNotEmpty && name != provinceId) return name;
+      }
+    }
+    return isAr ? BabilRegions.provinceNameAr : BabilRegions.provinceNameEn;
   }
 
   String _districtLabel(String? subId, bool isAr, AppLocalizations l10n) {

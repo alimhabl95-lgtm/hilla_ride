@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
-import 'package:hilla_ride/core/providers/app_mode_provider.dart';
+import 'package:hilla_ride/core/auth/app_logout.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/theme/customer_palette.dart';
 import 'package:hilla_ride/features/driver/screens/driver_rewards_screen.dart';
@@ -36,10 +36,7 @@ class DriverAndroidSideMenu extends StatelessWidget {
     }
 
     Future<void> logout() async {
-      await context.read<AppState>().authService.signOut();
-      if (navigator.mounted) {
-        navigator.context.read<AppModeProvider>().clearMode();
-      }
+      await logoutFromApp(navigator.context);
     }
 
     Widget item({

@@ -746,11 +746,18 @@ class PricingService {
     }
 
     // A missing road route is an estimate. It is not an out-of-area result.
+    final fareGuard = (subDistrictId != null && subDistrictId.trim().isNotEmpty)
+        ? <String, Object>{
+            'districtId': districtId,
+            'subDistrictId': subDistrictId.trim(),
+          }
+        : null;
     DrivingRouteInfo route;
     try {
       route = await _drivingDistanceService.getDrivingRoute(
         pickup,
         destination,
+        fareGuard: fareGuard,
       );
     } catch (_) {
       route = _drivingDistanceService.estimateRouteSync(pickup, destination);

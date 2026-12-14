@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/auth/app_logout.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -75,10 +76,7 @@ class _MissingProfileRecoveryScreenState
   }
 
   Future<void> _signOut() async {
-    await context.read<AppState>().authService.signOut();
-    if (mounted) {
-      context.read<AppModeProvider>().clearMode();
-    }
+    await logoutFromApp(context);
   }
 
   @override

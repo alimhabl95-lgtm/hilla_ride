@@ -35,6 +35,7 @@ import 'package:hilla_ride/features/shared/screens/ride_history_screen.dart';
 import 'package:hilla_ride/features/shared/screens/help_support_screen.dart';
 import 'package:hilla_ride/features/shared/screens/user_profile_screen.dart';
 import 'package:hilla_ride/features/shared/screens/announcements_screen.dart';
+import 'package:hilla_ride/core/auth/app_logout.dart';
 import 'package:hilla_ride/features/auth/widgets/session_guard.dart';
 import 'package:hilla_ride/features/shared/widgets/announcement_icon_button.dart';
 import 'package:hilla_ride/features/shared/widgets/current_ride_icon_button.dart';
@@ -642,12 +643,7 @@ class LogoutButton extends StatelessWidget {
 
     return IconButton(
       tooltip: l10n.logout,
-      onPressed: () async {
-        await context.read<AppState>().authService.signOut();
-        if (context.mounted) {
-          context.read<AppModeProvider>().clearMode();
-        }
-      },
+      onPressed: () => logoutFromApp(context),
       icon: const Icon(Icons.logout),
     );
   }
@@ -680,10 +676,7 @@ class MobileFloatingChrome extends StatelessWidget {
     if (uid == null) return const SizedBox.shrink();
 
     Future<void> logout() async {
-      await context.read<AppState>().authService.signOut();
-      if (context.mounted) {
-        context.read<AppModeProvider>().clearMode();
-      }
+      await logoutFromApp(context);
     }
 
     Future<void> openCustomerMenu() async {

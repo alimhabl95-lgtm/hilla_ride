@@ -212,7 +212,13 @@ class AppUser {
   bool get isPendingAssistant =>
       role == UserRole.assistant && approvalStatus == 'pending';
 
-  bool get isProfileComplete => name.trim().isNotEmpty && age > 0;
+  /// Customers need only a display name (phone comes from auth). Drivers and
+  /// staff keep the age gate for registration workflows.
+  bool get isProfileComplete {
+    if (name.trim().isEmpty) return false;
+    if (role == UserRole.customer) return true;
+    return age > 0;
+  }
 
   bool get isAdminUser =>
       role == UserRole.manager || role == UserRole.assistant;

@@ -99,6 +99,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
 
   Future<void> _loadQuote() async {
     if (!mounted || _isBooking) return;
+    final l10n = AppLocalizations.of(context)!;
     final app = context.read<AppState>();
     final pricing = app.pricingService;
     final pickup = LatLng(widget.pickup.latitude, widget.pickup.longitude);
@@ -109,12 +110,7 @@ class _BookRideScreenState extends State<BookRideScreen> {
 
     setState(() {
       _quoteError = null;
-      _quote = pricing.quickQuote(
-        pickup: pickup,
-        destination: destination,
-        districtId: widget.districtId,
-        subDistrictId: widget.subDistrictId,
-      );
+      _quote = null;
       _promoApplication = null;
       _campaign = null;
       _referralQuote = null;
@@ -141,6 +137,17 @@ class _BookRideScreenState extends State<BookRideScreen> {
           .timeout(const Duration(seconds: 12));
 
       if (!mounted) return;
+
+      if (quote.isEstimatedDistance) {
+        setState(() {
+          _quote = null;
+          _quoteError = l10n.localeName.startsWith('ar')
+              ? 'تعذر حساب مسافة الطريق. تحقق من الإنترنت وحاول مرة أخرى.'
+              : 'Could not calculate the road route. Check your connection and retry.';
+          _isLoadingQuote = false;
+        });
+        return;
+      }
 
       PromoApplication? promo;
       if (widget.user.hasLoyaltyFreeRide &&

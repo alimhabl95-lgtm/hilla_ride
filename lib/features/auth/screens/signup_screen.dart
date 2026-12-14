@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -223,6 +225,7 @@ class _SignupScreenState extends State<SignupScreen> {
         fullName: _nameController.text.trim(),
         role: UserRole.customer,
         email: _emailController.text.trim(),
+        age: 0,
       );
       if (referralCode.isNotEmpty && !widget.expressCustomer) {
         try {
@@ -232,6 +235,7 @@ class _SignupScreenState extends State<SignupScreen> {
         }
       }
       if (widget.expressCustomer) {
+        unawaited(appState.serviceAreaService.warmCatalogFromServer());
         // Stay signed in and clear the auth stack so AppShell can show.
         if (!mounted) return;
         Navigator.of(context).popUntil((route) => route.isFirst);
