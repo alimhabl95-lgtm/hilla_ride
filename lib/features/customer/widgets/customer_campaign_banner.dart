@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/services/promotional_campaign_service.dart';
 
 /// One read of active campaigns. A rules or network failure hides the card
 /// and leaves the existing rewards and ads in place.
@@ -21,11 +22,9 @@ class _CustomerCampaignBannerState extends State<CustomerCampaignBanner> {
 
   Future<void> _load() async {
     try {
-      final master = await FirebaseFirestore.instance
-          .collection('config')
-          .doc('promotionalCampaigns')
-          .get();
-      if (master.data()?['enabled'] != true || !mounted) return;
+      if (!await PromotionalCampaignService.masterEnabled() || !mounted) {
+        return;
+      }
       final snap = await FirebaseFirestore.instance
           .collection('promotionalCampaigns')
           .where('status', isEqualTo: 'active')

@@ -4,12 +4,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/models/cross_area_pricing.dart';
+import 'package:hilla_ride/core/models/fare_escalation_config.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -29,7 +31,14 @@ class PricingService {
   static const _legacyDocPath = 'config/pricing';
   static const _legacySubcollection = 'cities';
   final Map<String, PricingConfig> _configCache = {};
+  final Map<String, DateTime> _configCacheAt = {};
+  final Map<String, ({PricingConfig? config, DateTime at})> _crossAreaCache = {};
   double? _globalMaxTripKm;
+  DateTime? _globalMaxAt;
+  FareEscalationConfig _fareEscalation = FareEscalationConfig.disabled;
+  static const _configTtl = Duration(seconds: 90);
+
+  FareEscalationConfig get cachedFareEscalation => _fareEscalation;
 
   String _configCacheKey(String districtId, String? subDistrictId) {
     final sub = subDistrictId?.trim();
@@ -210,17 +219,29 @@ class PricingService {
   }
 
   Future<double?> readGlobalMaxTripDistanceKm({bool preferServer = false}) async {
+    if (!preferServer &&
+        _globalMaxTripKm != null &&
+        _globalMaxAt != null &&
+        DateTime.now().difference(_globalMaxAt!) < _configTtl) {
+      return _globalMaxTripKm;
+    }
     try {
       final snapshot = await _firestore.doc(_legacyDocPath).get(
             preferServer
                 ? const GetOptions(source: Source.server)
                 : const GetOptions(),
           );
-      final n = (snapshot.data()?['maxTripDistanceKm'] as num?)?.toDouble();
+      final data = snapshot.data();
+      final n = (data?['maxTripDistanceKm'] as num?)?.toDouble();
       if (n != null && n > 0) {
         _globalMaxTripKm = n;
-        return n;
       }
+      final raw = data?['fareEscalation'];
+      _fareEscalation = FareEscalationConfig.fromMap(
+        raw is Map ? Map<String, dynamic>.from(raw) : null,
+      );
+      _globalMaxAt = DateTime.now();
+      if (n != null && n > 0) return n;
     } catch (error) {
       if (kDebugMode) {
         debugPrint('Global max trip distance read failed: $error');
@@ -265,11 +286,15 @@ class PricingService {
     bool? preferServer,
   }) async {
     final cacheKey = _configCacheKey(districtId, subDistrictId);
-    final useServer = preferServer ?? !kIsWeb;
+    final cached = _configCache[cacheKey];
+    final cachedAt = _configCacheAt[cacheKey];
+    final fresh = cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < _configTtl;
+    final useServer = preferServer ?? (!kIsWeb && !fresh);
     await readGlobalMaxTripDistanceKm(preferServer: useServer);
-    if (!useServer) {
-      final cached = _configCache[cacheKey];
-      if (cached != null) return _withGlobalMax(cached);
+    if (!useServer && cached != null) {
+      return _withGlobalMax(cached);
     }
 
     final sub = subDistrictId?.trim();
@@ -299,6 +324,7 @@ class PricingService {
         if (subConfig != null) {
           final resolved = _withGlobalMax(subConfig);
           _configCache[cacheKey] = resolved;
+          _configCacheAt[cacheKey] = DateTime.now();
           return resolved;
         }
       }
@@ -307,6 +333,7 @@ class PricingService {
       if (districtConfig != null) {
         final resolved = _withGlobalMax(districtConfig);
         _configCache[cacheKey] = resolved;
+        _configCacheAt[cacheKey] = DateTime.now();
         return resolved;
       }
 
@@ -314,6 +341,7 @@ class PricingService {
       if (legacyCityConfig != null) {
         final resolved = _withGlobalMax(legacyCityConfig);
         _configCache[cacheKey] = resolved;
+        _configCacheAt[cacheKey] = DateTime.now();
         return resolved;
       }
 
@@ -323,6 +351,7 @@ class PricingService {
           PricingConfig.fromMap(legacySnapshot.data()!),
         );
         _configCache[cacheKey] = legacyConfig;
+        _configCacheAt[cacheKey] = DateTime.now();
         return legacyConfig;
       }
     } catch (error) {
@@ -333,6 +362,7 @@ class PricingService {
 
     final fallback = _withGlobalMax(PricingConfig.defaults);
     _configCache[cacheKey] = fallback;
+    _configCacheAt[cacheKey] = DateTime.now();
     return fallback;
   }
 
@@ -477,36 +507,69 @@ class PricingService {
 
   Future<PricingConfig?> getCrossAreaConfig({
     String? pickupSubDistrictId,
+    String? destinationSubDistrictId,
   }) async {
-    final sub = pickupSubDistrictId?.trim();
+    final origin = pickupSubDistrictId?.trim() ?? '';
+    final destination = destinationSubDistrictId?.trim() ?? '';
+    final cacheKey = '$origin|$destination';
+    final cached = _crossAreaCache[cacheKey];
+    if (cached != null &&
+        DateTime.now().difference(cached.at) < _configTtl) {
+      return cached.config;
+    }
+    final pairId = crossAreaPairDocId(origin, destination);
     final reads = <Future<PricingConfig?>>[
-      if (sub != null && sub.isNotEmpty)
-        _readDoc(_firestore.collection('config').doc(_crossAreaOverrideId(sub))),
+      if (pairId.isNotEmpty)
+        _readDoc(_firestore.collection('config').doc(pairId)),
+      if (origin.isNotEmpty)
+        _readDoc(_firestore.collection('config').doc(_crossAreaOverrideId(origin))),
       _readDoc(_firestore.collection('config').doc(crossAreaDocId)),
     ];
     final results = await Future.wait(reads);
-    return selectCrossAreaPricing(
-      areaOverride: results.length == 2 ? results.first : null,
+    final selected = selectCrossAreaPricing(
+      directional: pairId.isNotEmpty ? results.first : null,
+      areaOverride: origin.isNotEmpty
+          ? results[pairId.isNotEmpty ? 1 : 0]
+          : null,
       globalDefault: results.last,
     );
+    _crossAreaCache[cacheKey] = (config: selected, at: DateTime.now());
+    return selected;
   }
 
   Future<PricingConfig?> readCrossAreaDocument({
     String? pickupSubDistrictId,
+    String? destinationSubDistrictId,
   }) {
-    final sub = pickupSubDistrictId?.trim();
-    final docId = sub != null && sub.isNotEmpty
-        ? _crossAreaOverrideId(sub)
-        : crossAreaDocId;
     return _readDoc(
-      _firestore.collection('config').doc(docId),
+      _firestore.collection('config').doc(
+            _crossAreaDocId(
+              pickupSubDistrictId: pickupSubDistrictId,
+              destinationSubDistrictId: destinationSubDistrictId,
+            ),
+          ),
       preferServer: true,
     );
+  }
+
+  String _crossAreaDocId({
+    String? pickupSubDistrictId,
+    String? destinationSubDistrictId,
+  }) {
+    final pair = crossAreaPairDocId(
+      pickupSubDistrictId ?? '',
+      destinationSubDistrictId ?? '',
+    );
+    if (pair.isNotEmpty) return pair;
+    final sub = pickupSubDistrictId?.trim() ?? '';
+    if (sub.isNotEmpty) return _crossAreaOverrideId(sub);
+    return crossAreaDocId;
   }
 
   Future<void> saveCrossAreaConfig({
     required PricingConfig config,
     String? pickupSubDistrictId,
+    String? destinationSubDistrictId,
   }) async {
     final globalMax = await readGlobalMaxTripDistanceKm(preferServer: true);
     final requiredMax = globalMax != null && globalMax > config.maxDistanceKm
@@ -524,14 +587,19 @@ class PricingService {
         ),
       ]);
     }
-    final sub = pickupSubDistrictId?.trim();
-    final docId = sub != null && sub.isNotEmpty
-        ? _crossAreaOverrideId(sub)
-        : crossAreaDocId;
+    final origin = pickupSubDistrictId?.trim() ?? '';
+    final destination = destinationSubDistrictId?.trim() ?? '';
+    final docId = _crossAreaDocId(
+      pickupSubDistrictId: origin,
+      destinationSubDistrictId: destination,
+    );
     await _firestore.collection('config').doc(docId).set({
       ...config.toMap(),
       'kind': 'cross_area',
-      if (sub != null && sub.isNotEmpty) 'subDistrictId': sub,
+      if (origin.isNotEmpty) 'subDistrictId': origin,
+      if (origin.isNotEmpty) 'originSubDistrictId': origin,
+      if (destination.isNotEmpty && destination != origin)
+        'destinationSubDistrictId': destination,
       'updatedAt': FieldValue.serverTimestamp(),
     });
     await _recordPricingHistory(
@@ -729,7 +797,10 @@ class PricingService {
       destinationAreaId: destinationArea?.id,
     );
     final crossArea = category == RidePricingCategory.crossArea
-        ? await getCrossAreaConfig(pickupSubDistrictId: pickupArea?.id)
+        ? await getCrossAreaConfig(
+            pickupSubDistrictId: pickupArea?.id ?? subDistrictId,
+            destinationSubDistrictId: destinationArea?.id,
+          )
         : null;
     final pricingConfig = category == RidePricingCategory.crossArea
         ? (crossArea ?? localConfig)
@@ -745,24 +816,18 @@ class PricingService {
       );
     }
 
-    // A missing road route is an estimate. It is not an out-of-area result.
-    final fareGuard = (subDistrictId != null && subDistrictId.trim().isNotEmpty)
-        ? <String, Object>{
-            'districtId': districtId,
-            'subDistrictId': subDistrictId.trim(),
-          }
-        : null;
+    // Build 206: live getDrivingRoute without purpose:fare, then brackets.
     DrivingRouteInfo route;
     try {
-      route = await _drivingDistanceService.getDrivingRoute(
-        pickup,
-        destination,
-        fareGuard: fareGuard,
+      route = await PerfTrace.runAsync(
+        'fare.getDrivingRoute',
+        () => _drivingDistanceService.getDrivingRoute(
+          pickup,
+          destination,
+        ),
       );
     } catch (error) {
       final text = error.toString();
-      // Do not convert real area blocks into a straight-line estimate — that
-      // produced wrong quotes and looked like an outside-area failure later.
       if (text.contains('outside_area')) {
         return RideQuote(
           distanceKm: straightKm,
@@ -771,12 +836,6 @@ class PricingService {
           isEstimatedDistance: true,
           block: RideQuoteBlock.outsideArea,
         );
-      }
-      if (text.contains('location_required') ||
-          text.contains('location_stale') ||
-          text.contains('location_inaccurate') ||
-          text.contains('area_mismatch')) {
-        rethrow;
       }
       route = _drivingDistanceService.estimateRouteSync(pickup, destination);
     }

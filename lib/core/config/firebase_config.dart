@@ -1,31 +1,55 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:hilla_ride/firebase_options.dart';
+import 'package:hilla_ride/firebase_options_staging.dart';
 
 class FirebaseConfig {
   FirebaseConfig._();
 
+  /// Compile-time switch for the isolated admin/backend staging project.
+  /// Production Android/iOS 209 must not pass this define.
+  static const useStaging = bool.fromEnvironment('HILLA_STAGING');
+
+  static FirebaseOptions get options => useStaging
+      ? StagingFirebaseOptions.currentPlatform
+      : DefaultFirebaseOptions.currentPlatform;
+
   static bool get isConfigured {
-    final options = DefaultFirebaseOptions.currentPlatform;
-    return options.apiKey != 'REPLACE_ME' &&
-        options.appId != 'REPLACE_ME' &&
-        options.messagingSenderId != 'REPLACE_ME';
+    final current = options;
+    return current.apiKey != 'REPLACE_ME' &&
+        current.appId != 'REPLACE_ME' &&
+        current.messagingSenderId != 'REPLACE_ME';
   }
 
   /// Safe init for Android/iOS where the native Google Services plugin may
   /// already have created the `[DEFAULT]` Firebase app.
   static Future<FirebaseApp> ensureInitialized() async {
     if (Firebase.apps.isNotEmpty) {
+      _configureFirestore();
       return Firebase.app();
     }
     try {
-      return await Firebase.initializeApp(
-        options: DefaultFirebaseOptions.currentPlatform,
+      final app = await Firebase.initializeApp(
+        options: options,
       );
+      _configureFirestore();
+      return app;
     } on FirebaseException catch (error) {
       if (error.code == 'duplicate-app' && Firebase.apps.isNotEmpty) {
+        _configureFirestore();
         return Firebase.app();
       }
       rethrow;
     }
+  }
+
+  /// Bound persistence so low-end phones do not keep an unbounded cache.
+  static void _configureFirestore() {
+    try {
+      FirebaseFirestore.instance.settings = const Settings(
+        persistenceEnabled: true,
+        cacheSizeBytes: 20 * 1024 * 1024,
+      );
+    } catch (_) {}
   }
 }

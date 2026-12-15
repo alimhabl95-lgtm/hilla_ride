@@ -10,7 +10,7 @@ class AdminMainSideNav extends StatelessWidget {
     required this.onSelected,
     this.collapsed = false,
     this.onToggleCollapse,
-    this.width = 280,
+    this.width = 250,
   });
 
   final List<AdminMainNav> items;
@@ -32,29 +32,16 @@ class AdminMainSideNav extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(collapsed ? 12 : 20, 24, collapsed ? 12 : 20, 16),
+            padding: EdgeInsets.fromLTRB(collapsed ? 12 : 12, 16, collapsed ? 12 : 12, 18),
             child: collapsed
-                ? const Icon(Icons.two_wheeler, color: Colors.white, size: 28)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        isAr ? 'هلو تك تك' : 'Hello Tuk-Tuk',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 20,
-                        ),
-                      ),
-                      Text(
-                        isAr ? 'إدارة التوصيل' : 'Ride operations',
-                        style: const TextStyle(
-                          color: AdminChrome.sidebarMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+                ? const Icon(Icons.two_wheeler, color: AdminChrome.sidebarAccent, size: 28)
+                : const Text(
+                    'Hello Tuk-Tuk Admin',
+                    style: TextStyle(
+                      color: AdminChrome.sidebarAccent,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 18,
+                    ),
                   ),
           ),
           const Divider(height: 1, color: Color(0x33FFFFFF)),
@@ -68,12 +55,12 @@ class AdminMainSideNav extends StatelessWidget {
                     Padding(
                       padding: EdgeInsets.fromLTRB(8, i == 0 ? 4 : 14, 8, 6),
                       child: Text(
-                        items[i].groupTitle(isAr).toUpperCase(),
+                        items[i].groupTitle(isAr),
                         style: const TextStyle(
                           color: AdminChrome.sidebarMuted,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          height: 2.1,
                         ),
                       ),
                     ),
@@ -120,8 +107,8 @@ class _NavTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final title = item.title(isAr);
-    final bg = selected ? const Color(0xFF243044) : Colors.transparent;
-    final fg = selected ? AdminChrome.sidebarAccent : AdminChrome.sidebarText;
+    final bg = selected ? AdminChrome.sidebarItem : Colors.transparent;
+    final fg = selected ? AdminChrome.sidebarAccent : AdminChrome.sidebarMuted;
 
     final child = collapsed
         ? Icon(item.icon, color: fg, size: 22)
@@ -148,14 +135,14 @@ class _NavTile extends StatelessWidget {
         message: collapsed ? title : '',
         child: Material(
           color: bg,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(8),
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(8),
             child: Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: collapsed ? 12 : 14,
-                vertical: 13,
+                horizontal: collapsed ? 12 : 8,
+                vertical: 6,
               ),
               child: collapsed ? Center(child: child) : child,
             ),

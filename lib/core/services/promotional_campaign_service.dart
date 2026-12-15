@@ -1,4 +1,6 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/models/promotional_campaign.dart';
 import 'package:hilla_ride/core/services/app_client_version.dart';
 
@@ -53,6 +55,8 @@ class PromotionalCampaignService {
       : _functions = functions ?? FirebaseFunctions.instance;
 
   final FirebaseFunctions _functions;
+  static DateTime? _enabledAt;
+  static bool? _enabled;
 
   /// A missing function or a disabled campaign returns null. Booking continues
   /// at the normal fare.
@@ -65,12 +69,13 @@ class PromotionalCampaignService {
     required bool otherDiscount,
   }) async {
     if (otherDiscount || originalFareIqd <= 0) return null;
+    if (!await masterEnabled()) return null;
     try {
       final version = await appClientVersionPayload();
       final result = await _functions
           .httpsCallable(
             'previewPromotionalCampaign',
-            options: HttpsCallableOptions(timeout: const Duration(seconds: 8)),
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 4)),
           )
           .call({
         'originalFareIqd': originalFareIqd,
@@ -85,6 +90,31 @@ class PromotionalCampaignService {
     } catch (_) {
       return null;
     }
+  }
+
+  @visibleForTesting
+  static void debugSetMasterEnabled(bool? value) {
+    _enabled = value;
+    _enabledAt = value == null ? null : DateTime.now();
+  }
+
+  /// Production keeps the master switch off. Skip the callable until it is on.
+  static Future<bool> masterEnabled() async {
+    if (_enabled != null &&
+        _enabledAt != null &&
+        DateTime.now().difference(_enabledAt!) < const Duration(minutes: 2)) {
+      return _enabled!;
+    }
+    try {
+      final snap = await FirebaseFirestore.instance
+          .doc('config/promotionalCampaigns')
+          .get();
+      _enabled = snap.data()?['enabled'] == true;
+    } catch (_) {
+      _enabled = false;
+    }
+    _enabledAt = DateTime.now();
+    return _enabled!;
   }
 }
 

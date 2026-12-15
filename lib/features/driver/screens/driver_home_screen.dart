@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
+import 'package:hilla_ride/core/models/ride_offline_sync.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
+import 'package:hilla_ride/core/services/ride_action_outbox.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
@@ -44,6 +46,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   late final Stream<WalletConfig> _walletConfig;
   Stream<Ride?>? _assignedRideStream;
   StreamSubscription<Ride?>? _locationKickSubscription;
+  Ride? _cachedAssignedRide;
 
   String _actionKey(String rideId, String action) => '$rideId:$action';
 
@@ -350,10 +353,16 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                       valueListenable:
                           NotificationService.androidOptimisticActiveRideId,
                       builder: (context, _, _) {
-                        return StreamBuilder<Ride?>(
+                        return ValueListenableBuilder<int>(
+                          valueListenable: RideActionOutbox.instance.revision,
+                          builder: (context, _, _) {
+                            return StreamBuilder<Ride?>(
                           stream: _assignedRideStream,
                           builder: (context, snapshot) {
-                            final ride = snapshot.data;
+                            final raw = snapshot.data ?? _cachedAssignedRide;
+                            final ride = raw == null
+                                ? null
+                                : RideActionOutbox.instance.overlay(raw);
                             NotificationService.syncAndroidOptimisticActiveRide(
                               ride,
                             );
@@ -387,9 +396,15 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                               );
                             }
                             if (activeRide != null) {
+                              _cachedAssignedRide = activeRide;
                               final panelRide = activeRide;
                               final arrived = _arrivedAtPickupRideIds
-                                  .contains(panelRide.id);
+                                      .contains(panelRide.id) ||
+                                  RideActionOutbox.instance.has(
+                                    panelRide.id,
+                                    RideOfflineAction.arrived,
+                                  ) ||
+                                  panelRide.driverArrivedAtPickupAt != null;
                               void markArrived() {
                                 setState(() {
                                   _arrivedAtPickupRideIds.add(panelRide.id);
@@ -432,6 +447,8 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                               onToggleOnline: _toggleOnline,
                               onChangeWorkArea: () => _changeWorkArea(driver),
                             );
+                          },
+                        );
                           },
                         );
                       },
@@ -733,7 +750,9 @@ class _ActiveRidePanel extends StatelessWidget {
                         action: 'start',
                         label: l10n.startRide,
                         icon: Icons.play_arrow_rounded,
-                        onPressed: () => rideService.startRide(ride.id),
+                        onPressed: () async {
+                          rideService.startRide(ride.id);
+                        },
                       ),
                   ],
                   if (ride.status == RideStatus.inProgress) ...[
@@ -756,8 +775,9 @@ class _ActiveRidePanel extends StatelessWidget {
                           ? 'إكمال الرحلة'
                           : 'Complete trip',
                       icon: Icons.flag_circle_outlined,
-                      onPressed: () =>
-                          rideService.endRideAwaitingCash(ride.id),
+                      onPressed: () async {
+                        rideService.endRideAwaitingCash(ride.id);
+                      },
                     ),
                   ],
                   if (ride.status == RideStatus.awaitingCashPayment &&

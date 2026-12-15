@@ -12,11 +12,38 @@ class AdminChrome {
   static const Color sidebarMuted = Color(0xFF98A2B3);
   static const Color contentBg = Color(0xFFF2F4F7);
   static const Color cardBorder = Color(0xFFE4E7EC);
+  static const Color teal = Color(0xFF0D9488);
+  static const Color preview = Color(0xFF0E8C7B);
+  static const Color label = Color(0xFF475467);
+  static const Color inputBorder = Color(0xFFD0D5DD);
+  static const Color muted = Color(0xFF667085);
   static const LinearGradient sidebarGradient = LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    colors: [Color(0xFF0B1220), Color(0xFF1D2939)],
+    colors: [Color(0xFF101828), Color(0xFF101828)],
   );
+
+  static InputDecoration field(String labelText) {
+    return InputDecoration(
+      labelText: labelText,
+      labelStyle: const TextStyle(fontSize: 13, color: label),
+      filled: true,
+      fillColor: Colors.white,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: inputBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: inputBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(8),
+        borderSide: const BorderSide(color: teal, width: 1.5),
+      ),
+    );
+  }
   static const Color danger = Color(0xFFDC2626);
   static const Color success = Color(0xFF16A34A);
   static const Color warning = Color(0xFFF59E0B);
@@ -167,6 +194,92 @@ class AdminKpiTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
       child: tile,
+    );
+  }
+}
+
+class AdminGuideNote extends StatelessWidget {
+  const AdminGuideNote({
+    super.key,
+    required this.text,
+    this.tone = AdminGuideNoteTone.info,
+  });
+
+  final String text;
+  final AdminGuideNoteTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color bg, Color border, Color fg) = switch (tone) {
+      AdminGuideNoteTone.warn => (
+          const Color(0xFFFFF7ED),
+          const Color(0xFFFDBA74),
+          const Color(0xFF9A3412),
+        ),
+      AdminGuideNoteTone.caution => (
+          const Color(0xFFFEF3C7),
+          const Color(0xFFF59E0B),
+          const Color(0xFF92400E),
+        ),
+      AdminGuideNoteTone.ok => (
+          const Color(0xFFECFDF3),
+          const Color(0xFF16A34A),
+          const Color(0xFF166534),
+        ),
+      AdminGuideNoteTone.info => (
+          Colors.white,
+          AdminChrome.cardBorder,
+          const Color(0xFF344054),
+        ),
+    };
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(fontSize: 13, height: 1.5, color: fg),
+      ),
+    );
+  }
+}
+
+enum AdminGuideNoteTone { info, warn, caution, ok }
+
+class AdminGuideChip extends StatelessWidget {
+  const AdminGuideChip({
+    super.key,
+    required this.label,
+    this.selected = false,
+    this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final child = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: selected ? const Color(0xFFECFDF3) : AdminChrome.contentBg,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: selected ? AdminChrome.success : AdminChrome.cardBorder,
+        ),
+      ),
+      child: Text(label, style: const TextStyle(fontSize: 13)),
+    );
+    if (onTap == null) return child;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: child,
     );
   }
 }

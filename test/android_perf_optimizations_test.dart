@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/map_presence_config.dart';
+import 'package:hilla_ride/core/services/driving_distance_service.dart';
+import 'package:hilla_ride/core/services/promotional_campaign_service.dart';
+import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:hilla_ride/core/widgets/marker_animator.dart';
 
 void main() {
@@ -47,5 +52,59 @@ void main() {
       expect(ticks, movingTicks);
       animator.dispose();
     });
+  });
+
+  test('fare quotes still match published 1.1.3 getDrivingRoute payload', () {
+    final payload = DrivingDistanceService.cloudRouteRequestPayload(
+      originLat: 32.45,
+      originLng: 44.45,
+      destLat: 32.46,
+      destLng: 44.46,
+    );
+    expect(payload.containsKey('purpose'), isFalse);
+    expect(payload.keys.toList(), [
+      'originLat',
+      'originLng',
+      'destLat',
+      'destLng',
+      'language',
+    ]);
+  });
+
+  test('campaign preview is skipped while the master switch is off', () async {
+    PromotionalCampaignService.debugSetMasterEnabled(false);
+    addTearDown(() => PromotionalCampaignService.debugSetMasterEnabled(null));
+    expect(await PromotionalCampaignService.masterEnabled(), isFalse);
+  });
+
+  test('perf traces record elapsed milliseconds', () async {
+    final value = await PerfTrace.runAsync('lab.sleep', () async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return 7;
+    });
+    expect(value, 7);
+    expect(PerfTrace.lastMs['lab.sleep'], greaterThanOrEqualTo(20));
+  });
+
+  test('Build 209 keeps 208 distance and cuts extra work', () {
+    final pricing =
+        File('lib/core/services/pricing_service.dart').readAsStringSync();
+    expect(pricing.contains("purpose: 'fare'"), isFalse);
+    expect(pricing.contains('getDrivingRoute('), isTrue);
+    expect(pricing.contains('Duration(seconds: 90)'), isTrue);
+
+    final waiting = File(
+      'lib/features/customer/widgets/customer_ride_waiting_map_view.dart',
+    ).readAsStringSync();
+    expect(waiting.contains('DrivingDistanceService'), isFalse);
+    expect(waiting.contains('getDrivingRouteDetails'), isFalse);
+
+    final map = File('lib/core/widgets/google_map_view.dart').readAsStringSync();
+    expect(map.contains('buildingsEnabled: false'), isTrue);
+    expect(map.contains('mapToolbarEnabled: false'), isTrue);
+
+    final gps = File('lib/core/services/app_services.dart').readAsStringSync();
+    expect(gps.contains('LocationAccuracy.best'), isFalse);
+    expect(gps.contains('LocationAccuracy.high'), isTrue);
   });
 }

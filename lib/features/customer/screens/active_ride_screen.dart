@@ -70,10 +70,18 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                   children: [
                     Text(l10n.searchingDriver),
                     const SizedBox(height: 24),
-                    if (customerCanCancelRide(ride.status))
+                    if (customerCanCancelRide(
+                      ride.status,
+                      rideId: ride.id,
+                      reported: ride.customerReportedTripCompleted,
+                    ))
                       OutlinedButton(
                         onPressed: () =>
-                            cancelCustomerRideAndExit(context, widget.rideId),
+                            cancelCustomerRideAndExit(
+                              context,
+                              widget.rideId,
+                              ride: ride,
+                            ),
                         child: Text(l10n.cancel),
                       ),
                   ],
@@ -204,11 +212,16 @@ class _ActiveRideScreenState extends State<ActiveRideScreen> {
                             ),
                           ],
                           const SizedBox(height: 12),
-                          if (customerCanCancelRide(ride.status))
+                          if (customerCanCancelRide(
+                            ride.status,
+                            rideId: ride.id,
+                            reported: ride.customerReportedTripCompleted,
+                          ))
                             OutlinedButton(
                               onPressed: () => cancelCustomerRideAndExit(
                                 context,
                                 widget.rideId,
+                                ride: ride,
                               ),
                               child: Text(l10n.cancel),
                             ),

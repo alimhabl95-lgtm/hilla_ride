@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
 import 'package:hilla_ride/features/customer/screens/customer_splash_screen.dart';
 import 'package:hilla_ride/features/customer/widgets/customer_active_ride_shell.dart';
@@ -36,6 +37,7 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
   @override
   void initState() {
     super.initState();
+    unawaited(CustomerTripReports.load());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final areas = context.read<AppState>().serviceAreaService;

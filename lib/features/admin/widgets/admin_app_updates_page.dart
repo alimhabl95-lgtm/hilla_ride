@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_config_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
+import 'package:hilla_ride/core/utils/app_update_policy.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:provider/provider.dart';
 
 class AdminAppUpdatesPage extends StatelessWidget {
@@ -147,6 +149,24 @@ class _UpdateEditorState extends State<_UpdateEditor> {
   }
 
   Future<void> _save() async {
+    final isAr = Localizations.localeOf(context).languageCode == 'ar';
+    if (!canActivateMandatoryUpdate(
+      androidMode: _androidMode,
+      iosMode: _iosMode,
+      androidStoreConfirmed: _androidConfirmed,
+      iosStoreConfirmed: _iosConfirmed,
+    )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isAr
+                ? 'التحديث الإجباري يُفعّل فقط بعد تأكيد توفر الإصدار في متجرَي Google Play وApp Store.'
+                : 'Mandatory updates can be turned on only after the release is confirmed on both Google Play and the App Store.',
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     try {
       final appState = context.read<AppState>();
@@ -197,69 +217,119 @@ class _UpdateEditorState extends State<_UpdateEditor> {
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     return ListView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
       children: [
         Text(
           isAr ? 'إدارة تحديثات التطبيق' : 'App updates',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF101828),
+          ),
         ),
         const SizedBox(height: 4),
         Text(
           isAr
-              ? 'التحديث الإجباري لا يظهر إلا بعد تأكيد توفر الإصدار في متجر بلد المستخدم، وينتظر انتهاء المشوار الحالي.'
-              : 'A required update appears only after the release is confirmed in the user\'s store country, and it waits until the current trip finishes.',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: const Color(0xFF6B7280),
+              ? 'التحديث الإجباري يُحفظ فقط بعد تأكيد الإصدار في Google Play وApp Store. لا يقطع المشوار الحالي.'
+              : 'Mandatory updates can be saved only after both Google Play and the App Store list the release. An active trip is not interrupted.',
+        ),
+        const SizedBox(height: 12),
+        AdminGuideNote(
+          tone: AdminGuideNoteTone.caution,
+          text: isAr
+              ? 'الحفظ يُرفض إذا اخترت «إجباري» قبل تأكيد المتجرين معاً.'
+              : 'Save is rejected if you choose Mandatory before both stores are confirmed.',
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cards = [
+              _PlatformCard(
+                title: 'Android',
+                mode: _androidMode,
+                confirmed: _androidConfirmed,
+                latestVersion: _androidLatestVersion,
+                latestBuild: _androidLatestBuild,
+                minimumBuild: _androidMinimum,
+                storeUrl: _androidUrl,
+                mandatoryAr: _androidMandatoryAr,
+                mandatoryEn: _androidMandatoryEn,
+                optionalAr: _androidOptionalAr,
+                optionalEn: _androidOptionalEn,
+                isAr: isAr,
+                onMode: (mode) => setState(() => _androidMode = mode),
+                onConfirmed: (value) => setState(() => _androidConfirmed = value),
               ),
+              _PlatformCard(
+                title: 'iOS',
+                mode: _iosMode,
+                confirmed: _iosConfirmed,
+                latestVersion: _iosLatestVersion,
+                latestBuild: _iosLatestBuild,
+                minimumBuild: _iosMinimum,
+                storeUrl: _iosUrl,
+                mandatoryAr: _iosMandatoryAr,
+                mandatoryEn: _iosMandatoryEn,
+                optionalAr: _iosOptionalAr,
+                optionalEn: _iosOptionalEn,
+                isAr: isAr,
+                onMode: (mode) => setState(() => _iosMode = mode),
+                onConfirmed: (value) => setState(() => _iosConfirmed = value),
+              ),
+            ];
+            if (constraints.maxWidth < 800) {
+              return Column(
+                children: [
+                  cards[0],
+                  const SizedBox(height: 12),
+                  cards[1],
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: cards[0]),
+                const SizedBox(width: 12),
+                Expanded(child: cards[1]),
+              ],
+            );
+          },
         ),
         const SizedBox(height: 12),
+        AdminGuideNote(
+          tone: AdminGuideNoteTone.ok,
+          text: isAr
+              ? 'بعد ظهور 1.1.4 في Play وApp Store: فعّل مربعي التأكيد ثم احفظ. لا تفعّل قبل موافقة النشر.'
+              : 'After 1.1.4 is listed on Play and the App Store: confirm both boxes then save. Do not enable before a publish approval.',
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton(
+              onPressed: _saving ? null : _save,
+              child: Text(isAr ? 'حفظ' : 'Save'),
+            ),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF101828),
+                side: const BorderSide(color: AdminChrome.inputBorder),
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: _saving ? null : _disableEnforcement,
+              child: Text(
+                isAr ? 'إيقاف التحديث الإجباري فوراً' : 'Turn mandatory updates off now',
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
         const _VersionAdoption(),
-        const SizedBox(height: 16),
-        _PlatformCard(
-          title: 'Android',
-          mode: _androidMode,
-          confirmed: _androidConfirmed,
-          latestVersion: _androidLatestVersion,
-          latestBuild: _androidLatestBuild,
-          minimumBuild: _androidMinimum,
-          storeUrl: _androidUrl,
-          mandatoryAr: _androidMandatoryAr,
-          mandatoryEn: _androidMandatoryEn,
-          optionalAr: _androidOptionalAr,
-          optionalEn: _androidOptionalEn,
-          isAr: isAr,
-          onMode: (mode) => setState(() => _androidMode = mode),
-          onConfirmed: (value) => setState(() => _androidConfirmed = value),
-        ),
-        const SizedBox(height: 12),
-        _PlatformCard(
-          title: 'iOS',
-          mode: _iosMode,
-          confirmed: _iosConfirmed,
-          latestVersion: _iosLatestVersion,
-          latestBuild: _iosLatestBuild,
-          minimumBuild: _iosMinimum,
-          storeUrl: _iosUrl,
-          mandatoryAr: _iosMandatoryAr,
-          mandatoryEn: _iosMandatoryEn,
-          optionalAr: _iosOptionalAr,
-          optionalEn: _iosOptionalEn,
-          isAr: isAr,
-          onMode: (mode) => setState(() => _iosMode = mode),
-          onConfirmed: (value) => setState(() => _iosConfirmed = value),
-        ),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: _saving ? null : _save,
-          child: Text(isAr ? 'حفظ' : 'Save'),
-        ),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: _saving ? null : _disableEnforcement,
-          child: Text(isAr ? 'إيقاف التحديث الإجباري فوراً' : 'Turn mandatory updates off now'),
-        ),
       ],
     );
   }
@@ -362,107 +432,124 @@ class _PlatformCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0xFFE5E7EB)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<AppUpdateMode>(
-              // ignore: deprecated_member_use
-              value: mode,
-              decoration: InputDecoration(
-                labelText: isAr ? 'نوع التحديث' : 'Update type',
+    return AdminSurfaceCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+          ),
+          const SizedBox(height: 8),
+          DropdownButtonFormField<AppUpdateMode>(
+            // ignore: deprecated_member_use
+            value: mode,
+            decoration: AdminChrome.field(
+              isAr ? 'نوع التحديث' : 'Update type',
+            ),
+            items: [
+              DropdownMenuItem(
+                value: AppUpdateMode.off,
+                child: Text(isAr ? 'متوقف' : 'Off'),
               ),
-              items: [
-                DropdownMenuItem(
-                  value: AppUpdateMode.off,
-                  child: Text(isAr ? 'متوقف' : 'Off'),
+              DropdownMenuItem(
+                value: AppUpdateMode.optional,
+                child: Text(isAr ? 'اختياري' : 'Optional'),
+              ),
+              DropdownMenuItem(
+                value: AppUpdateMode.mandatory,
+                child: Text(isAr ? 'إجباري' : 'Mandatory'),
+              ),
+            ],
+            onChanged: (value) => onMode(value ?? AppUpdateMode.off),
+          ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(
+              isAr
+                  ? 'الإصدار متوفر في متجر بلد المستخدم'
+                  : 'Release is available in the user\'s store country',
+            ),
+            value: confirmed,
+            activeThumbColor: AdminChrome.success,
+            onChanged: onConfirmed,
+          ),
+          const SizedBox(height: 4),
+          TextField(
+            controller: latestVersion,
+            decoration: AdminChrome.field(
+              isAr ? 'أحدث إصدار' : 'Latest version',
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: latestBuild,
+            keyboardType: TextInputType.number,
+            decoration: AdminChrome.field(
+              isAr ? 'رقم بناء أحدث إصدار' : 'Latest build number',
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: minimumBuild,
+            keyboardType: TextInputType.number,
+            decoration: AdminChrome.field(
+              isAr ? 'أدنى بناء مدعوم' : 'Minimum supported build',
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: storeUrl,
+            decoration: AdminChrome.field(
+              isAr ? 'رابط المتجر' : 'Store link',
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: mandatoryAr,
+            maxLines: 2,
+            decoration: AdminChrome.field(
+              isAr ? 'رسالة التحديث الإجباري' : 'Mandatory message (Arabic)',
+            ),
+          ),
+          ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            title: Text(
+              isAr ? 'رسائل إضافية' : 'Additional messages',
+              style: const TextStyle(fontSize: 14),
+            ),
+            children: [
+              TextField(
+                controller: mandatoryEn,
+                maxLines: 2,
+                decoration: AdminChrome.field(
+                  isAr
+                      ? 'رسالة التحديث الإجباري بالإنجليزية'
+                      : 'Mandatory message (English)',
                 ),
-                DropdownMenuItem(
-                  value: AppUpdateMode.optional,
-                  child: Text(isAr ? 'اختياري' : 'Optional'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: optionalAr,
+                maxLines: 2,
+                decoration: AdminChrome.field(
+                  isAr ? 'رسالة التحديث الاختياري' : 'Optional message (Arabic)',
                 ),
-                DropdownMenuItem(
-                  value: AppUpdateMode.mandatory,
-                  child: Text(isAr ? 'إجباري' : 'Mandatory'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: optionalEn,
+                maxLines: 2,
+                decoration: AdminChrome.field(
+                  isAr
+                      ? 'رسالة التحديث الاختياري بالإنجليزية'
+                      : 'Optional message (English)',
                 ),
-              ],
-              onChanged: (value) => onMode(value ?? AppUpdateMode.off),
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(
-                isAr
-                    ? 'الإصدار متوفر في متجر بلد المستخدم'
-                    : 'Release is available in the user\'s store country',
               ),
-              value: confirmed,
-              onChanged: onConfirmed,
-            ),
-            TextField(
-              controller: latestVersion,
-              decoration: InputDecoration(
-                labelText: isAr ? 'أحدث إصدار' : 'Latest version',
-              ),
-            ),
-            TextField(
-              controller: latestBuild,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رقم بناء أحدث إصدار' : 'Latest build number',
-              ),
-            ),
-            TextField(
-              controller: minimumBuild,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: isAr ? 'أدنى بناء مدعوم' : 'Minimum supported build',
-              ),
-            ),
-            TextField(
-              controller: storeUrl,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رابط المتجر' : 'Store link',
-              ),
-            ),
-            TextField(
-              controller: mandatoryAr,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رسالة التحديث الإجباري' : 'Mandatory message (Arabic)',
-              ),
-            ),
-            TextField(
-              controller: mandatoryEn,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رسالة التحديث الإجباري بالإنجليزية' : 'Mandatory message (English)',
-              ),
-            ),
-            TextField(
-              controller: optionalAr,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رسالة التحديث الاختياري' : 'Optional message (Arabic)',
-              ),
-            ),
-            TextField(
-              controller: optionalEn,
-              maxLines: 2,
-              decoration: InputDecoration(
-                labelText: isAr ? 'رسالة التحديث الاختياري بالإنجليزية' : 'Optional message (English)',
-              ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ),
     );
   }

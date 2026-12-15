@@ -25,6 +25,10 @@ void main() {
     expect(items, contains(AdminMainNav.monthlyLeaderboard));
     expect(items, contains(AdminMainNav.rewards));
     expect(items, contains(AdminMainNav.referralRewards));
+    expect(items, contains(AdminMainNav.campaigns));
+    expect(items, contains(AdminMainNav.appUpdates));
+    expect(items, contains(AdminMainNav.pricing));
+    expect(AdminMainNav.campaigns.title(true), 'العروض والحملات الترويجية');
     expect(AdminMainNav.settings.title(true), 'إدارة النظام');
     expect(AdminMainNav.monthlyLeaderboard.title(true), 'لوحة المتصدرين الشهرية');
   });
@@ -50,6 +54,20 @@ void main() {
       permissions: [AdminPermissions.pricing],
     );
     expect(AdminMainNav.campaigns.visibleFor(assistant), isTrue);
+  });
+
+  test('sidebar keeps campaigns under finance next to trip pricing', () {
+    final manager = _user(role: UserRole.manager);
+    final items = AdminMainNavX.forUser(manager);
+    expect(AdminMainNav.campaigns.groupId(), 'money');
+    expect(AdminMainNav.pricing.groupId(), 'money');
+    expect(AdminMainNav.pricing.groupTitle(true), 'المالية');
+    expect(AdminMainNav.appUpdates.groupTitle(true), 'النظام');
+    final pricingAt = items.indexOf(AdminMainNav.pricing);
+    final campaignsAt = items.indexOf(AdminMainNav.campaigns);
+    expect(pricingAt, greaterThanOrEqualTo(0));
+    expect(campaignsAt, pricingAt + 1);
+    expect(items.indexOf(AdminMainNav.appUpdates), lessThan(items.indexOf(AdminMainNav.settings)));
   });
 
   test('manager is owner for assistant create policy', () {

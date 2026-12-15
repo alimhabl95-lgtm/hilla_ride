@@ -21,4 +21,25 @@ void main() {
     );
     expect(PhoneAuthCredentials.isValidIraqiPhone(''), isFalse);
   });
+
+  test('iPhone Safari phone formats normalize to the staging manager email', () {
+    const expected = '9647700000209@hello-tiktok.app';
+    for (final raw in [
+      '7700000209',
+      '07700000209',
+      '+9647700000209',
+      '9647700000209',
+      '770 000 0209',
+      '٧٧٠٠٠٠٠٢٠٩',
+    ]) {
+      expect(PhoneAuthCredentials.isValidIraqiPhone(raw), isTrue, reason: raw);
+      expect(
+        PhoneAuthCredentials.toAuthEmail(
+          PhoneAuthCredentials.normalizePhone(raw),
+        ),
+        expected,
+        reason: raw,
+      );
+    }
+  });
 }

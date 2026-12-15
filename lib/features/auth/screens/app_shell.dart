@@ -18,6 +18,7 @@ import 'package:hilla_ride/features/admin/screens/admin_dashboard_screen.dart';
 import 'package:hilla_ride/features/auth/screens/missing_profile_recovery_screen.dart';
 import 'package:hilla_ride/features/auth/screens/mode_chooser_screen.dart';
 import 'package:hilla_ride/features/auth/screens/admin_login_screen.dart';
+import 'package:hilla_ride/features/auth/widgets/admin_web_credentials.dart';
 import 'package:hilla_ride/features/auth/screens/login_screen.dart';
 import 'package:hilla_ride/features/auth/screens/required_password_change_screen.dart';
 import 'package:hilla_ride/features/customer/screens/customer_splash_screen.dart';
@@ -149,8 +150,14 @@ class _AdminShell extends StatelessWidget {
       builder: (context, authSnapshot) {
         final firebaseUser = authSnapshot.data;
         if (firebaseUser == null) {
+          if (authSnapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
           return const AdminLoginScreen();
         }
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          AdminWebCredentials.hideNativeOverlay();
+        });
 
         return StreamBuilder<AppUser?>(
           stream: authService.watchCurrentProfile(),

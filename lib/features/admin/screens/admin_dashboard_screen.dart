@@ -1,5 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/admin/admin_main_nav.dart';
 import 'package:hilla_ride/features/admin/referral/admin_referral_programme_screen.dart';
@@ -38,7 +39,6 @@ import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart
 import 'package:hilla_ride/features/admin/widgets/admin_rides_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_workspace.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
-import 'package:intl/intl.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key, required this.adminUser});
@@ -165,9 +165,6 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       });
     }
 
-    final dateLabel =
-        DateFormat.yMMMMEEEEd(l10n.localeName).format(DateTime.now());
-
     final sideNav = AdminMainSideNav(
       items: navItems,
       selected: _nav,
@@ -189,9 +186,38 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         columnSpacing: 16,
       ),
       colorScheme: Theme.of(context).colorScheme.copyWith(
-            primary: const Color(0xFF0E8C7B),
+            primary: AdminChrome.teal,
             secondary: AdminChrome.sidebarAccent,
           ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        labelStyle: const TextStyle(fontSize: 13, color: AdminChrome.label),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AdminChrome.inputBorder),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AdminChrome.inputBorder),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AdminChrome.teal, width: 1.5),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: AdminChrome.teal,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          textStyle: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+      ),
     );
 
     return Theme(
@@ -215,16 +241,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Material(
-                      color: Colors.white,
+                      color: AdminChrome.teal,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
+                          horizontal: 20,
                           vertical: 10,
-                        ),
-                        decoration: const BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(color: AdminChrome.cardBorder),
-                          ),
                         ),
                         child: Row(
                           children: [
@@ -232,27 +253,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               IconButton(
                                 onPressed: () =>
                                     _scaffoldKey.currentState?.openDrawer(),
-                                icon: const Icon(Icons.menu),
+                                icon: const Icon(Icons.menu, color: Colors.white),
                               ),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _nav.title(isAr),
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.w800),
-                                  ),
-                                  Text(
-                                    dateLabel,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
-                                        ?.copyWith(color: const Color(0xFF6B7280)),
-                                  ),
-                                ],
+                              child: Text(
+                                FirebaseConfig.useStaging
+                                    ? (isAr
+                                        ? 'لوحة الإدارة التجريبية · بناء 209 · ليست بيانات الإنتاج'
+                                        : 'Isolated staging admin · Build 209 · not production data')
+                                    : _nav.title(isAr),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
                             SizedBox(
@@ -265,7 +279,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                             if (AdminMainNav.settings.visibleFor(widget.adminUser))
                               IconButton(
                                 tooltip: isAr ? 'إدارة النظام' : 'System management',
-                                icon: const Icon(Icons.settings_suggest_outlined),
+                                icon: const Icon(
+                                  Icons.settings_suggest_outlined,
+                                  color: Colors.white,
+                                ),
                                 onPressed: () {
                                   if (AdminMainNav.settings.visibleFor(
                                     widget.adminUser,
@@ -280,7 +297,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               ),
                             IconButton(
                               tooltip: isAr ? 'المزيد' : 'More',
-                              icon: const Icon(Icons.more_horiz),
+                              icon: const Icon(
+                                Icons.more_horiz,
+                                color: Colors.white,
+                              ),
                               onPressed: () =>
                                   showAdminMoreMenu(context, widget.adminUser),
                             ),

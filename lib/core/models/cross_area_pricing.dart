@@ -47,12 +47,17 @@ List<String> validatePricingBrackets({
   return issues;
 }
 
-/// Area override wins. A missing cross-area table returns null so the
-/// caller keeps the existing local pickup price.
+/// Directional origin→destination table, then pickup-area override, then
+/// the global cross-area default. Missing tables return null so the caller
+/// keeps the local pickup price.
 PricingConfig? selectCrossAreaPricing({
+  PricingConfig? directional,
   PricingConfig? areaOverride,
   PricingConfig? globalDefault,
 }) {
+  if (directional != null && directional.brackets.isNotEmpty) {
+    return directional;
+  }
   if (areaOverride != null && areaOverride.brackets.isNotEmpty) {
     return areaOverride;
   }
@@ -60,6 +65,53 @@ PricingConfig? selectCrossAreaPricing({
     return globalDefault;
   }
   return null;
+}
+
+/// Firestore id for an independent A→B table. B→A is a different document.
+String crossAreaPairDocId(String originId, String destinationId) {
+  final origin = originId.trim();
+  final destination = destinationId.trim();
+  if (origin.isEmpty || destination.isEmpty || origin == destination) {
+    return '';
+  }
+  return 'cross_area_pricing_${origin}_to_$destination';
+}
+
+/// The eight independent Hashimiya directions managed in admin.
+const standardDirectionalRoutePairs = <(String, String)>[
+  ('shumali', 'madhatiyah'),
+  ('madhatiyah', 'shumali'),
+  ('madhatiyah', 'hashimiya_center'),
+  ('hashimiya_center', 'madhatiyah'),
+  ('madhatiyah', 'qasim'),
+  ('qasim', 'madhatiyah'),
+  ('hashimiya_center', 'qasim'),
+  ('qasim', 'hashimiya_center'),
+];
+
+/// Where the displayed fare comes from. Does not change quote selection.
+enum CrossAreaPriceSource {
+  directional,
+  originOverride,
+  globalDefault,
+  localPickup,
+}
+
+CrossAreaPriceSource crossAreaPriceSource({
+  PricingConfig? directional,
+  PricingConfig? originOverride,
+  PricingConfig? globalDefault,
+}) {
+  if (directional != null && directional.brackets.isNotEmpty) {
+    return CrossAreaPriceSource.directional;
+  }
+  if (originOverride != null && originOverride.brackets.isNotEmpty) {
+    return CrossAreaPriceSource.originOverride;
+  }
+  if (globalDefault != null && globalDefault.brackets.isNotEmpty) {
+    return CrossAreaPriceSource.globalDefault;
+  }
+  return CrossAreaPriceSource.localPickup;
 }
 
 RideQuote quoteForCategory({

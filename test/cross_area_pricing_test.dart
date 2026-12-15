@@ -49,6 +49,86 @@ void main() {
     expect(quote.fareIqd, 4000);
   });
 
+  test('origin and destination selectors use independent directional tables', () {
+    expect(crossAreaPairDocId('qasim', 'madhatiyah'), 'cross_area_pricing_qasim_to_madhatiyah');
+    expect(
+      crossAreaPairDocId('madhatiyah', 'qasim'),
+      'cross_area_pricing_madhatiyah_to_qasim',
+    );
+    expect(crossAreaPairDocId('qasim', 'qasim'), '');
+    expect(crossAreaPairDocId('', 'qasim'), '');
+
+    const qasimToMadhatiyah = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 8000)],
+    );
+    const pickupOverride = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 9000)],
+    );
+    expect(
+      selectCrossAreaPricing(
+        directional: qasimToMadhatiyah,
+        areaOverride: pickupOverride,
+        globalDefault: crossArea,
+      )?.brackets.first.priceIqd,
+      8000,
+    );
+    expect(
+      quoteForCategory(
+        category: RidePricingCategory.crossArea,
+        distanceKm: 12,
+        local: local,
+        crossArea: qasimToMadhatiyah,
+      ).fareIqd,
+      8000,
+    );
+    expect(
+      quoteForCategory(
+        category: RidePricingCategory.crossArea,
+        distanceKm: 12,
+        local: local,
+        crossArea: pickupOverride,
+      ).fareIqd,
+      9000,
+    );
+  });
+
+  test('the eight directional routes are independent and reverse fares differ', () {
+    expect(standardDirectionalRoutePairs, hasLength(8));
+    final ids = [
+      for (final pair in standardDirectionalRoutePairs)
+        crossAreaPairDocId(pair.$1, pair.$2),
+    ];
+    expect(ids.toSet(), hasLength(8));
+    expect(ids[0], 'cross_area_pricing_shumali_to_madhatiyah');
+    expect(ids[1], 'cross_area_pricing_madhatiyah_to_shumali');
+    const originFallback = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 9000)],
+    );
+    expect(
+      crossAreaPriceSource(
+        directional: const PricingConfig(
+          maxDistanceKm: 20,
+          brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 7100)],
+        ),
+        originOverride: originFallback,
+        globalDefault: crossArea,
+      ),
+      CrossAreaPriceSource.directional,
+    );
+    expect(
+      crossAreaPriceSource(originOverride: originFallback, globalDefault: crossArea),
+      CrossAreaPriceSource.originOverride,
+    );
+    expect(
+      crossAreaPriceSource(globalDefault: crossArea),
+      CrossAreaPriceSource.globalDefault,
+    );
+    expect(crossAreaPriceSource(), CrossAreaPriceSource.localPickup);
+  });
+
   test('an area override beats the global cross-area table', () {
     const override = PricingConfig(
       maxDistanceKm: 20,

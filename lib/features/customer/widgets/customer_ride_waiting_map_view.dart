@@ -4,14 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
-import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
 import 'package:hilla_ride/core/widgets/hilla_map_commands.dart';
 import 'package:hilla_ride/core/widgets/map_camera_follow.dart';
 import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
-import 'package:latlong2/latlong.dart' as ll;
 
 /// Map with pickup → destination road route while waiting for a driver.
 class CustomerRideWaitingMapView extends StatefulWidget {
@@ -32,7 +30,6 @@ class CustomerRideWaitingMapView extends StatefulWidget {
 }
 
 class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView> {
-  final _routeService = DrivingDistanceService();
   final _cameraFollow = MapCameraFollowController();
   final _mapCommands = HillaMapCommands();
   GoogleMapController? _mapController;
@@ -91,60 +88,26 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
   }
 
   Future<void> _loadRoute() async {
-    // Show the booked road distance immediately (no wait / no wrong estimate).
+    // Booked road distance is already on the ride from the 208 quote path.
+    // Do not call getDrivingRoute again — that doubled Maps cost on waiting.
     final bookedKm = widget.ride.distanceKm;
-    if (bookedKm >= 0.05 && mounted) {
-      final bookedMinutes = (bookedKm * 3).ceil().clamp(3, 90);
-      final booked = TripDistanceLabel.between(
-        fromLat: _pickup.latitude,
-        fromLng: _pickup.longitude,
-        toLat: _destination.latitude,
-        toLng: _destination.longitude,
-        arabic: true,
-        roadKm: bookedKm,
-        roadMinutes: bookedMinutes,
-      );
-      setState(() {
-        _etaMinutes = booked?.durationMinutes;
-        _distanceKm = booked?.distanceKm;
-        _routeApproximate = booked?.approximate ?? false;
-        if (_routePoints.isEmpty) {
-          _routePoints = [_pickup, _destination];
-        }
-      });
-    }
-
-    DrivingRouteInfo? info;
-    try {
-      final origin = ll.LatLng(_pickup.latitude, _pickup.longitude);
-      final dest = ll.LatLng(_destination.latitude, _destination.longitude);
-      info = await _routeService.getDrivingRouteDetails(origin, dest);
-    } catch (_) {}
-    if (!mounted) return;
+    final bookedMinutes =
+        bookedKm >= 0.05 ? (bookedKm * 3).ceil().clamp(3, 90) : null;
     final shown = TripDistanceLabel.between(
       fromLat: _pickup.latitude,
       fromLng: _pickup.longitude,
       toLat: _destination.latitude,
       toLng: _destination.longitude,
       arabic: true,
-      roadKm: info != null && info.hasRoadMetrics
-          ? info.distanceKm
-          : (bookedKm >= 0.05 ? bookedKm : null),
-      roadMinutes: info != null && info.hasRoadMetrics
-          ? info.durationMinutes
-          : (bookedKm >= 0.05 ? (bookedKm * 3).ceil().clamp(3, 90) : null),
+      roadKm: bookedKm >= 0.05 ? bookedKm : null,
+      roadMinutes: bookedMinutes,
     );
+    if (!mounted) return;
     setState(() {
       _etaMinutes = shown?.durationMinutes;
       _distanceKm = shown?.distanceKm;
       _routeApproximate = shown?.approximate ?? false;
-      _routePoints = info != null && info.isRoadRoute
-          ? info.polylinePoints
-              .map((p) => LatLng(p.latitude, p.longitude))
-              .toList(growable: false)
-          : (shown == null
-              ? const <LatLng>[]
-              : [_pickup, _destination]);
+      _routePoints = [_pickup, _destination];
     });
     if (!_didInitialFit) {
       _didInitialFit = true;

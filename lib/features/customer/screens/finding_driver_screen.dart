@@ -250,7 +250,11 @@ class _FindingDriverScreenState extends State<FindingDriverScreen>
                               },
                       ),
                     ],
-                    if (customerCanCancelRide(ride.status)) ...[
+                    if (customerCanCancelRide(
+                      ride.status,
+                      rideId: ride.id,
+                      reported: ride.customerReportedTripCompleted,
+                    )) ...[
                       const SizedBox(height: AppSpacing.md),
                       AppSecondaryButton(
                         label: l10n.cancel,
@@ -259,6 +263,7 @@ class _FindingDriverScreenState extends State<FindingDriverScreen>
                           final cancelled = await cancelCustomerRideAndExit(
                             context,
                             widget.rideId,
+                            ride: ride,
                           );
                           if (!cancelled || !mounted) return;
                           _retryTimer?.cancel();

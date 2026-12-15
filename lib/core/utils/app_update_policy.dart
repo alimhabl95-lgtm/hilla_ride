@@ -29,6 +29,20 @@ class AppUpdateDecision {
   );
 }
 
+/// Mandatory enforcement is saved only after Play and App Store listings are
+/// both confirmed. Optional prompts stay per platform. Active trips defer.
+bool canActivateMandatoryUpdate({
+  required AppUpdateMode androidMode,
+  required AppUpdateMode iosMode,
+  required bool androidStoreConfirmed,
+  required bool iosStoreConfirmed,
+}) {
+  final wantsMandatory = androidMode == AppUpdateMode.mandatory ||
+      iosMode == AppUpdateMode.mandatory;
+  if (!wantsMandatory) return true;
+  return androidStoreConfirmed && iosStoreConfirmed;
+}
+
 /// Pure update decision. [storeListsVersion] is true when the store page for
 /// the device country shows the configured release, false when it does not,
 /// and null when the lookup could not be completed.

@@ -54,13 +54,12 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.competitions:
       case AdminMainNav.monthlyLeaderboard:
         return 'rewards';
-      case AdminMainNav.campaigns:
-        return 'campaigns';
       case AdminMainNav.finance:
       case AdminMainNav.driverWallets:
       case AdminMainNav.platformRevenue:
       case AdminMainNav.financialRequests:
       case AdminMainNav.pricing:
+      case AdminMainNav.campaigns:
       case AdminMainNav.fareEscalation:
       case AdminMainNav.reports:
       case AdminMainNav.costs:
@@ -84,8 +83,6 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الأشخاص' : 'People';
       case 'rewards':
         return isAr ? 'المكافآت' : 'Rewards';
-      case 'campaigns':
-        return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
       case 'money':
         return isAr ? 'المالية' : 'Finance';
       default:
@@ -302,8 +299,42 @@ extension AdminMainNavX on AdminMainNav {
     }
   }
 
+  /// Sidebar order matches the Arabic guide: Finance → trip pricing →
+  /// campaigns, then System → app updates, without dropping other pages.
+  static const List<AdminMainNav> sidebarOrder = [
+    AdminMainNav.overview,
+    AdminMainNav.liveMap,
+    AdminMainNav.trips,
+    AdminMainNav.failedBookings,
+    AdminMainNav.rideFeedback,
+    AdminMainNav.customers,
+    AdminMainNav.drivers,
+    AdminMainNav.finance,
+    AdminMainNav.pricing,
+    AdminMainNav.campaigns,
+    AdminMainNav.fareEscalation,
+    AdminMainNav.driverWallets,
+    AdminMainNav.platformRevenue,
+    AdminMainNav.financialRequests,
+    AdminMainNav.reports,
+    AdminMainNav.costs,
+    AdminMainNav.rewards,
+    AdminMainNav.referralRewards,
+    AdminMainNav.announcements,
+    AdminMainNav.commercialAds,
+    AdminMainNav.competitions,
+    AdminMainNav.monthlyLeaderboard,
+    AdminMainNav.appUpdates,
+    AdminMainNav.serviceAreas,
+    AdminMainNav.places,
+    AdminMainNav.notifications,
+    AdminMainNav.support,
+    AdminMainNav.helpCenter,
+    AdminMainNav.settings,
+  ];
+
   static List<AdminMainNav> forUser(AppUser user) =>
-      AdminMainNav.values.where((n) => n.visibleFor(user)).toList();
+      sidebarOrder.where((n) => n.visibleFor(user)).toList();
 }
 
 typedef AdminNavigate = void Function(

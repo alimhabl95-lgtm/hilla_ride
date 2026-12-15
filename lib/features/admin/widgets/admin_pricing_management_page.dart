@@ -5,6 +5,7 @@ import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/input_parsers.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_fare_escalation_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_pricing_panel.dart';
 import 'package:provider/provider.dart';
@@ -27,6 +28,12 @@ class AdminPricingManagementPage extends StatelessWidget {
             color: Colors.white,
             child: TabBar(
               isScrollable: true,
+              labelColor: AdminChrome.teal,
+              unselectedLabelColor: AdminChrome.muted,
+              indicatorColor: AdminChrome.teal,
+              indicatorWeight: 2,
+              labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w400, fontSize: 14),
               tabs: [
                 Tab(text: isAr ? 'تسعير محلي' : 'Local'),
                 Tab(text: isAr ? 'تسعير بين المناطق' : 'Cross-area'),
@@ -83,20 +90,40 @@ class _CrossAreaPricingTab extends StatefulWidget {
   State<_CrossAreaPricingTab> createState() => _CrossAreaPricingTabState();
 }
 
+class _RouteCard {
+  const _RouteCard({
+    required this.originId,
+    required this.destinationId,
+    required this.source,
+    this.display,
+  });
+
+  final String originId;
+  final String destinationId;
+  final CrossAreaPriceSource source;
+  final PricingConfig? display;
+
+  bool get configured => source == CrossAreaPriceSource.directional;
+}
+
 class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
   final _max = TextEditingController(text: '20');
   final _previewKm = TextEditingController(text: '12');
   final List<_BracketFields> _brackets = [_BracketFields.empty()];
-  String? _areaId;
+  final _editorKey = GlobalKey();
+  String? _originId;
+  String? _destinationId;
   var _loading = true;
+  var _cardsLoading = true;
   var _saving = false;
   String? _message;
   var _messageIsError = false;
+  List<_RouteCard> _cards = const [];
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _loadCards();
   }
 
   @override
@@ -109,13 +136,71 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
     super.dispose();
   }
 
+  Future<void> _loadCards() async {
+    setState(() => _cardsLoading = true);
+    try {
+      final pricing = context.read<AppState>().pricingService;
+      final catalog = ServiceAreaCatalog.instance;
+      final globalDefault = await pricing.readCrossAreaDocument();
+      final cards = <_RouteCard>[];
+      for (final pair in standardDirectionalRoutePairs) {
+        final origin = pair.$1;
+        final destination = pair.$2;
+        final directional = await pricing.readCrossAreaDocument(
+          pickupSubDistrictId: origin,
+          destinationSubDistrictId: destination,
+        );
+        final originOverride = await pricing.readCrossAreaDocument(
+          pickupSubDistrictId: origin,
+        );
+        PricingConfig? local;
+        try {
+          local = await pricing.getConfig(
+            districtId:
+                catalog.subDistrictConfig(origin)?.districtId ?? 'hashimiya',
+            subDistrictId: origin,
+            preferServer: false,
+          );
+        } catch (_) {}
+        final source = crossAreaPriceSource(
+          directional: directional,
+          originOverride: originOverride,
+          globalDefault: globalDefault,
+        );
+        cards.add(
+          _RouteCard(
+            originId: origin,
+            destinationId: destination,
+            source: source,
+            display: selectCrossAreaPricing(
+                  directional: directional,
+                  areaOverride: originOverride,
+                  globalDefault: globalDefault,
+                ) ??
+                local,
+          ),
+        );
+      }
+      if (!mounted) return;
+      setState(() => _cards = cards);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _cards = const []);
+    } finally {
+      if (mounted) setState(() => _cardsLoading = false);
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
       final config = await context
           .read<AppState>()
           .pricingService
-          .readCrossAreaDocument(pickupSubDistrictId: _areaId);
+          .readCrossAreaDocument(
+            pickupSubDistrictId: _originId,
+            destinationSubDistrictId: _destinationId,
+          );
       if (!mounted) return;
       _apply(config);
     } catch (_) {
@@ -124,6 +209,25 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _editRoute(String originId, String destinationId) async {
+    setState(() {
+      _originId = originId;
+      _destinationId = destinationId;
+      _message = null;
+    });
+    await _load();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _editorKey.currentContext;
+      if (context != null) {
+        Scrollable.ensureVisible(
+          context,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOut,
+        );
+      }
+    });
   }
 
   void _apply(PricingConfig? config) {
@@ -217,7 +321,8 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
     try {
       await context.read<AppState>().pricingService.saveCrossAreaConfig(
             config: draft,
-            pickupSubDistrictId: _areaId,
+            pickupSubDistrictId: _originId,
+            destinationSubDistrictId: _destinationId,
           );
       if (!mounted) return;
       setState(() {
@@ -226,6 +331,7 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
             ? 'تم حفظ تسعير المشاوير الجديدة بين المناطق.'
             : 'Cross-area pricing for new bookings was saved.';
       });
+      await _loadCards();
     } on TripDistanceNotCovered catch (error) {
       if (!mounted) return;
       setState(() {
@@ -289,24 +395,83 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
     return ListenableBuilder(
       listenable: ServiceAreaCatalog.instance,
       builder: (context, _) {
-        final areas = ServiceAreaCatalog.instance.activeSubsForDistrict(null);
+        final catalog = ServiceAreaCatalog.instance;
+        final areas = catalog.activeSubsForDistrict(null);
+        final tableId = (_originId != null && _destinationId != null)
+            ? crossAreaPairDocId(_originId!, _destinationId!)
+            : (_originId != null
+                ? 'cross_area_pricing_$_originId'
+                : 'cross_area_pricing');
         return ListView(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
           children: [
+            Text(
+              isAr
+                  ? 'أسعار المشاوير ← تبويب تسعير بين المناطق'
+                  : 'Trip pricing → Cross-area tab',
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF101828),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              isAr
+                  ? 'ثمانية جداول اتجاهية مستقلة. السعر المحفوظ لهذا الاتجاه يختلف عن السعر الاحتياطي من جدول الانطلاق أو التسعير المحلي.'
+                  : 'Eight independent directional tables. A saved direction is distinct from fallback origin or local pickup prices.',
+              style: const TextStyle(fontSize: 14, height: 1.7, color: Color(0xFF344054)),
+            ),
+            const SizedBox(height: 14),
+            if (_cardsLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final card in _cards)
+                    _DirectionalRouteCard(
+                      card: card,
+                      isAr: isAr,
+                      selected: _originId == card.originId &&
+                          _destinationId == card.destinationId,
+                      originName: catalog.localizedSubName(
+                        card.originId,
+                        isAr: isAr,
+                      ),
+                      destinationName: catalog.localizedSubName(
+                        card.destinationId,
+                        isAr: isAr,
+                      ),
+                      onEdit: _saving
+                          ? null
+                          : () => _editRoute(card.originId, card.destinationId),
+                    ),
+                ],
+              ),
+            const SizedBox(height: 18),
+            AdminSurfaceCard(
+              key: _editorKey,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
             Text(
               isAr
                   ? 'ينطبق على المشاوير الجديدة فقط عندما تكون نقطة الانطلاق والوجهة في منطقتين نشطتين مختلفتين. المشاوير الحالية تحتفظ بالأجرة المتفق عليها. إذا لم يُحفظ جدول، يبقى تسعير منطقة الانطلاق كما هو.'
                   : 'Applies only to new bookings whose pickup and destination are in different active areas. Existing bookings keep the agreed fare. Until a table is saved, the pickup-area price stays unchanged.',
-              style: Theme.of(context).textTheme.bodyMedium,
+              style: const TextStyle(fontSize: 14, height: 1.7, color: Color(0xFF344054)),
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String?>(
-              key: ValueKey(_areaId),
-              initialValue: _areaId,
-              decoration: InputDecoration(
-                labelText: isAr
-                    ? 'الجدول: الافتراضي أو منطقة الانطلاق'
-                    : 'Table: default or pickup area',
+              key: ValueKey('origin-$_originId'),
+              initialValue: _originId,
+              decoration: AdminChrome.field(
+                isAr ? 'منطقة الانطلاق' : 'Origin area',
               ),
               items: [
                 DropdownMenuItem<String?>(
@@ -323,16 +488,63 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
               onChanged: _saving
                   ? null
                   : (value) {
-                      setState(() => _areaId = value);
+                      setState(() {
+                        _originId = value;
+                        if (_destinationId != null &&
+                            _destinationId == value) {
+                          _destinationId = null;
+                        }
+                      });
                       _load();
                     },
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String?>(
+              key: ValueKey('dest-$_destinationId-$_originId'),
+              initialValue: _destinationId,
+              decoration: AdminChrome.field(
+                isAr
+                    ? 'منطقة الوصول (اتجاه مستقل)'
+                    : 'Destination area (independent direction)',
+              ),
+              items: [
+                DropdownMenuItem<String?>(
+                  value: null,
+                  child: Text(
+                    isAr
+                        ? 'كل الوجهات من منطقة الانطلاق'
+                        : 'All destinations from this origin',
+                  ),
+                ),
+                ...areas
+                    .where((area) => area.id != _originId)
+                    .map(
+                      (ServiceSubDistrict area) => DropdownMenuItem<String?>(
+                        value: area.id,
+                        child: Text(isAr ? area.nameAr : area.nameEn),
+                      ),
+                    ),
+              ],
+              onChanged: _saving || _originId == null
+                  ? null
+                  : (value) {
+                      setState(() => _destinationId = value);
+                      _load();
+                    },
+            ),
+            const SizedBox(height: 8),
+            Text(
+              isAr
+                  ? 'هذا الجدول يُحفظ باسم $tableId ولا يغيّر الاتجاه المعاكس.'
+                  : 'This table is saved as $tableId and does not change the reverse direction.',
+              style: const TextStyle(fontSize: 14, height: 1.7, color: Color(0xFF344054)),
             ),
             const SizedBox(height: 8),
             TextField(
               controller: _max,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: isAr ? 'الحد الأقصى لمسافة المشوار (كم)' : 'Maximum trip distance (km)',
+              decoration: AdminChrome.field(
+                isAr ? 'الحد الأقصى لمسافة المشوار (كم)' : 'Maximum trip distance (km)',
               ),
               onChanged: (_) => setState(() {}),
             ),
@@ -341,7 +553,11 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
               children: [
                 Text(
                   isAr ? 'شرائح المسافة' : 'Distance brackets',
-                  style: Theme.of(context).textTheme.titleMedium,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF344054),
+                  ),
                 ),
                 const Spacer(),
                 OutlinedButton.icon(
@@ -369,10 +585,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                         child: TextField(
                           controller: field.minController,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: InputDecoration(
-                            labelText: isAr ? 'من كم' : 'From km',
-                            isDense: true,
-                          ),
+                          decoration: AdminChrome.field(
+                            isAr ? 'من كم' : 'From km',
+                          ).copyWith(isDense: true),
                           onChanged: (_) => setState(() {}),
                         ),
                       ),
@@ -381,10 +596,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                         child: TextField(
                           controller: field.maxController,
                           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          decoration: InputDecoration(
-                            labelText: isAr ? 'إلى كم' : 'To km',
-                            isDense: true,
-                          ),
+                          decoration: AdminChrome.field(
+                            isAr ? 'إلى كم' : 'To km',
+                          ).copyWith(isDense: true),
                           onChanged: (_) => setState(() {}),
                         ),
                       ),
@@ -393,10 +607,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                         child: TextField(
                           controller: field.priceController,
                           keyboardType: TextInputType.number,
-                          decoration: InputDecoration(
-                            labelText: isAr ? 'الأجرة' : 'Fare',
-                            isDense: true,
-                          ),
+                          decoration: AdminChrome.field(
+                            isAr ? 'الأجرة' : 'Fare',
+                          ).copyWith(isDense: true),
                           onChanged: (_) => setState(() {}),
                         ),
                       ),
@@ -413,10 +626,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
             TextField(
               controller: _previewKm,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: isAr ? 'معاينة المسافة (كم)' : 'Preview distance (km)',
-                isDense: true,
-              ),
+              decoration: AdminChrome.field(
+                isAr ? 'معاينة المسافة (كم)' : 'Preview distance (km)',
+              ).copyWith(isDense: true),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 8),
@@ -434,6 +646,10 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                     : (isAr
                         ? 'المعاينة: خارج التسعير. لن يُستخدم سعر الشريحة الأخيرة.'
                         : 'Preview: outside the table. The last bracket fare is not applied.'),
+                style: const TextStyle(
+                  color: AdminChrome.preview,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             if (_message != null) ...[
               const SizedBox(height: 8),
@@ -447,20 +663,153 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
               ),
             ],
             const SizedBox(height: 12),
-            FilledButton.icon(
+            FilledButton(
               onPressed: _saving || _loading ? null : _save,
-              icon: _saving
+              child: _saving
                   ? const SizedBox(
                       width: 18,
                       height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
                     )
-                  : const Icon(Icons.save),
-              label: Text(isAr ? 'حفظ التسعير بين المناطق' : 'Save cross-area pricing'),
+                  : Text(isAr ? 'حفظ التسعير بين المناطق' : 'Save cross-area pricing'),
+            ),
+                ],
+              ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+class _DirectionalRouteCard extends StatelessWidget {
+  const _DirectionalRouteCard({
+    required this.card,
+    required this.isAr,
+    required this.selected,
+    required this.originName,
+    required this.destinationName,
+    required this.onEdit,
+  });
+
+  final _RouteCard card;
+  final bool isAr;
+  final bool selected;
+  final String originName;
+  final String destinationName;
+  final VoidCallback? onEdit;
+
+  String get _sourceLabel {
+    switch (card.source) {
+      case CrossAreaPriceSource.directional:
+        return isAr ? 'سعر محفوظ لهذا الاتجاه' : 'Configured for this direction';
+      case CrossAreaPriceSource.originOverride:
+        return isAr
+            ? 'سعر احتياطي من جدول منطقة الانطلاق'
+            : 'Fallback: origin-area table';
+      case CrossAreaPriceSource.globalDefault:
+        return isAr
+            ? 'سعر احتياطي من الجدول العام بين المناطق'
+            : 'Fallback: global cross-area table';
+      case CrossAreaPriceSource.localPickup:
+        return isAr
+            ? 'سعر احتياطي من التسعير المحلي لمنطقة الانطلاق'
+            : 'Fallback: local pickup price';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final configured = card.configured;
+    final brackets = card.display?.brackets ?? const <PricingBracket>[];
+    return SizedBox(
+      width: 360,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? AdminChrome.teal
+                : configured
+                    ? const Color(0xFF86EFAC)
+                    : const Color(0xFFF7D070),
+            width: selected ? 2 : 1,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$originName → $destinationName',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 15,
+                color: Color(0xFF101828),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: configured
+                      ? const Color(0xFFECFDF3)
+                      : const Color(0xFFFFFBEB),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  _sourceLabel,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: configured
+                        ? AdminChrome.success
+                        : const Color(0xFFB45309),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            if (brackets.isEmpty)
+              Text(
+                isAr ? 'لا توجد شرائح معروضة.' : 'No brackets to show.',
+                style: const TextStyle(color: AdminChrome.muted, fontSize: 13),
+              )
+            else
+              ...brackets.map(
+                (bracket) => Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    isAr
+                        ? '${bracket.minKm}–${bracket.maxKm} كم: ${bracket.priceIqd} د.ع'
+                        : '${bracket.minKm}–${bracket.maxKm} km: ${bracket.priceIqd} IQD',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: configured
+                          ? const Color(0xFF101828)
+                          : AdminChrome.muted,
+                    ),
+                  ),
+                ),
+              ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: OutlinedButton(
+                onPressed: onEdit,
+                child: Text(isAr ? 'تعديل' : 'Edit'),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

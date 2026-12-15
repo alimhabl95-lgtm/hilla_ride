@@ -429,7 +429,11 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                       ride.fareAmountIqd,
                       locale: l10n.localeName,
                     );
-              final canCancel = customerCanCancelRide(ride.status);
+              final canCancel = customerCanCancelRide(
+                ride.status,
+                rideId: ride.id,
+                reported: ride.customerReportedTripCompleted,
+              );
 
               return LayoutBuilder(
                 builder: (context, constraints) {
@@ -549,6 +553,7 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                             onCancel: () => cancelCustomerRideAndExit(
                               context,
                               widget.rideId,
+                              ride: ride,
                             ),
                             details: AssignedTukTukDetails(
                               driver: showIdentity ? driver : null,

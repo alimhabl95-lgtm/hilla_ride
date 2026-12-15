@@ -219,6 +219,29 @@ void main() {
     expect(canonicalIraqiMobile('+9647801234567'), '7801234567');
   });
 
+  test('per-customer quota and stacking block duplicate benefits', () {
+    expect(
+      campaignEligibility(
+        campaign: sample(maxDiscountIqd: 2000),
+        appBuild: 197,
+        pickupAreaId: 'shomali',
+        destinationAreaId: 'shomali',
+        customerCompletedRides: 1,
+        customerReservedOrCompleted: 1,
+        otherDiscountApplied: false,
+        now: DateTime.utc(2026, 1, 2),
+      ),
+      CampaignBlockReason.customerLimit,
+    );
+    final stacked = quotePromotionalFare(
+      originalFareIqd: 3000,
+      maxDiscountIqd: 2000,
+    );
+    expect(stacked.customerPaysIqd, 1000);
+    expect(stacked.companyCompensationIqd, 2000);
+    expect(stacked.discountIqd + stacked.customerPaysIqd, stacked.originalFareIqd);
+  });
+
   test('abuse flags are reports, not a ban decision', () {
     expect(
       promotionalAbuseFlags(

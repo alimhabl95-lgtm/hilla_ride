@@ -726,6 +726,7 @@ class Ride {
     this.statusBeforeCancel = '',
     this.acceptedAt,
     this.driverArrivedAtPickupAt,
+    this.customerReportedTripCompleted = false,
     this.startedAt,
     this.distanceKm = 0,
     this.acceptanceDistanceToPickupM,
@@ -785,6 +786,7 @@ class Ride {
   final String statusBeforeCancel;
   final DateTime? acceptedAt;
   final DateTime? driverArrivedAtPickupAt;
+  final bool customerReportedTripCompleted;
   final DateTime? startedAt;
   final double distanceKm;
   final double? acceptanceDistanceToPickupM;
@@ -916,6 +918,8 @@ class Ride {
       acceptedAt: (data['acceptedAt'] as dynamic)?.toDate() as DateTime?,
       driverArrivedAtPickupAt:
           (data['driverArrivedAtPickupAt'] as dynamic)?.toDate() as DateTime?,
+      customerReportedTripCompleted:
+          data['customerReportedTripCompleted'] == true,
       startedAt: (data['startedAt'] as dynamic)?.toDate() as DateTime?,
       distanceKm: (data['distanceKm'] as num?)?.toDouble() ?? 0,
       acceptanceDistanceToPickupM:
@@ -979,6 +983,84 @@ class Ride {
       if (cancelledBy.isNotEmpty) 'cancelledBy': cancelledBy,
       if (cancelledAt != null) 'cancelledAt': cancelledAt,
     };
+  }
+
+  Ride copyWith({
+    String? driverId,
+    RideStatus? status,
+    List<String>? offeredDriverIds,
+    int? fareAmountIqd,
+    bool? cashCollectedByDriver,
+    bool? cashConfirmedByCustomer,
+    int? driverRating,
+    String? driverFeedback,
+    DateTime? ratedAt,
+    bool? loyaltyFreeRide,
+    bool? customerReportedTripCompleted,
+    DateTime? driverArrivedAtPickupAt,
+  }) {
+    return Ride(
+      id: id,
+      customerId: customerId,
+      driverId: driverId ?? this.driverId,
+      offeredDriverIds: offeredDriverIds ?? this.offeredDriverIds,
+      pickupLabel: pickupLabel,
+      destinationLabel: destinationLabel,
+      pickupLabelAr: pickupLabelAr,
+      destinationLabelAr: destinationLabelAr,
+      pickupLat: pickupLat,
+      pickupLng: pickupLng,
+      destinationLat: destinationLat,
+      destinationLng: destinationLng,
+      status: status ?? this.status,
+      createdAt: createdAt,
+      fareAmountIqd: fareAmountIqd ?? this.fareAmountIqd,
+      paymentMethod: paymentMethod,
+      cashCollectedByDriver:
+          cashCollectedByDriver ?? this.cashCollectedByDriver,
+      cashConfirmedByCustomer:
+          cashConfirmedByCustomer ?? this.cashConfirmedByCustomer,
+      commissionPercent: commissionPercent,
+      platformCommissionIqd: platformCommissionIqd,
+      driverEarningsIqd: driverEarningsIqd,
+      completedAt: completedAt,
+      driverRating: driverRating ?? this.driverRating,
+      driverFeedback: driverFeedback ?? this.driverFeedback,
+      ratedAt: ratedAt ?? this.ratedAt,
+      districtId: districtId,
+      subDistrictId: subDistrictId,
+      originalFareIqd: originalFareIqd,
+      promoDiscountIqd: promoDiscountIqd,
+      promoCode: promoCode,
+      loyaltyFreeRide: loyaltyFreeRide ?? this.loyaltyFreeRide,
+      loyaltyCompensationIqd: loyaltyCompensationIqd,
+      campaignDiscountIqd: campaignDiscountIqd,
+      campaignName: campaignName,
+      campaignId: campaignId,
+      fareEscalationAmountIqd: fareEscalationAmountIqd,
+      fareEscalationBaseFareIqd: fareEscalationBaseFareIqd,
+      rideNumber: rideNumber,
+      cancelledBy: cancelledBy,
+      cancelledAt: cancelledAt,
+      cancelReason: cancelReason,
+      statusBeforeCancel: statusBeforeCancel,
+      acceptedAt: acceptedAt,
+      driverArrivedAtPickupAt:
+          driverArrivedAtPickupAt ?? this.driverArrivedAtPickupAt,
+      customerReportedTripCompleted: customerReportedTripCompleted ??
+          this.customerReportedTripCompleted,
+      startedAt: startedAt,
+      distanceKm: distanceKm,
+      acceptanceDistanceToPickupM: acceptanceDistanceToPickupM,
+      acceptanceGpsAccuracyM: acceptanceGpsAccuracyM,
+      acceptanceGpsAtMs: acceptanceGpsAtMs,
+      cancelDistanceToPickupM: cancelDistanceToPickupM,
+      cancelDistanceToDestinationM: cancelDistanceToDestinationM,
+      cancelDistanceToCustomerM: cancelDistanceToCustomerM,
+      cancelGpsAccuracyM: cancelGpsAccuracyM,
+      cancelGpsAtMs: cancelGpsAtMs,
+      cancelNearDestinationReview: cancelNearDestinationReview,
+    );
   }
 }
 

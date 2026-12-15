@@ -12,8 +12,10 @@ import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/constants/map_presence_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/customer_account_lookup.dart';
+import 'package:hilla_ride/core/models/ride_offline_sync.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/utils/android_location_disclosure.dart';
+import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
@@ -25,6 +27,7 @@ import 'package:hilla_ride/core/services/local_places_service.dart';
 import 'package:hilla_ride/core/services/pricing_service.dart';
 import 'package:hilla_ride/core/services/promo_service.dart';
 import 'package:hilla_ride/core/services/referral_service.dart';
+import 'package:hilla_ride/core/services/ride_action_outbox.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/services/session_service.dart';
 import 'package:hilla_ride/core/utils/geohash.dart';
@@ -249,19 +252,35 @@ class AuthService {
     return promoService.signupPromoFields(config);
   }
 
+  Future<void> _prepareWebAuthPersistence() async {
+    if (!kIsWeb) return;
+    try {
+      await _auth.setPersistence(Persistence.INDEXED_DB);
+    } catch (_) {
+      try {
+        await _auth.setPersistence(Persistence.LOCAL);
+      } catch (_) {
+        try {
+          await _auth.setPersistence(Persistence.SESSION);
+        } catch (_) {}
+      }
+    }
+  }
+
   Future<UserCredential> signInWithPhonePassword({
     required String phoneRaw,
     required String password,
   }) async {
     final phone = PhoneAuthCredentials.normalizePhone(phoneRaw);
     final authEmail = PhoneAuthCredentials.toAuthEmail(phone);
+    await _prepareWebAuthPersistence();
     final credential = await _auth.signInWithEmailAndPassword(
       email: authEmail,
       password: password,
     );
 
     final uid = credential.user?.uid;
-    if (uid != null) {
+    if (uid != null && !kIsWeb) {
       await _sessionService.claimSession(uid);
     }
 
@@ -1038,7 +1057,7 @@ class DriverService {
     try {
       final position = await Geolocator.getCurrentPosition(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.best,
+          accuracy: LocationAccuracy.high,
           timeLimit: Duration(seconds: 15),
         ),
       );
@@ -1095,7 +1114,7 @@ class DriverService {
   LocationSettings _tripLocationSettings(int distanceFilter) {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
-        accuracy: LocationAccuracy.best,
+        accuracy: LocationAccuracy.high,
         distanceFilter: distanceFilter,
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Hello Tuk-Tuk',
@@ -1107,7 +1126,7 @@ class DriverService {
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return AppleSettings(
-        accuracy: LocationAccuracy.best,
+        accuracy: LocationAccuracy.high,
         activityType: ActivityType.automotiveNavigation,
         distanceFilter: distanceFilter,
         pauseLocationUpdatesAutomatically: false,
@@ -1116,7 +1135,7 @@ class DriverService {
       );
     }
     return LocationSettings(
-      accuracy: LocationAccuracy.best,
+      accuracy: LocationAccuracy.high,
       distanceFilter: distanceFilter,
     );
   }
@@ -1440,6 +1459,8 @@ class RideService {
     // Optional commissionService kept so AppState call sites stay unchanged.
     // Ride earnings/commission now apply only in Cloud Functions.
     assert(commissionService == null || true);
+    RideActionOutbox.instance.sender ??= _syncDriverRideActions;
+    unawaited(RideActionOutbox.instance.ensureStarted());
   }
 
   final FirebaseFirestore _firestore;
@@ -1571,25 +1592,34 @@ class RideService {
     var destinationLabelAr = '';
     try {
       final places = LocalPlacesService();
-      pickupLabelAr = await places.arabicNameNear(
-        label: pickupLabel,
-        latitude: pickup.latitude,
-        longitude: pickup.longitude,
-      );
-      destinationLabelAr = await places.arabicNameNear(
-        label: destinationLabel,
-        latitude: destination.latitude,
-        longitude: destination.longitude,
-      );
+      final names = await Future.wait([
+        places.arabicNameNear(
+          label: pickupLabel,
+          latitude: pickup.latitude,
+          longitude: pickup.longitude,
+        ),
+        places.arabicNameNear(
+          label: destinationLabel,
+          latitude: destination.latitude,
+          longitude: destination.longitude,
+        ),
+      ]);
+      pickupLabelAr = names[0];
+      destinationLabelAr = names[1];
     } catch (_) {}
 
     try {
-      final result = await _functions
-          .httpsCallable(
-            referral == null ? 'createRide' : 'createReferralRide',
-            options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
-          )
-          .call({
+      final result = await PerfTrace.runAsync('booking.createRide', () async {
+        final extras = await Future.wait<Map<String, Object>>([
+          _customerLocationPayload(),
+          appClientVersionPayload(),
+        ]);
+        return _functions
+            .httpsCallable(
+              referral == null ? 'createRide' : 'createReferralRide',
+              options: HttpsCallableOptions(timeout: const Duration(seconds: 20)),
+            )
+            .call({
         'pickupLabel': pickupLabel,
         'destinationLabel': destinationLabel,
         if (pickupLabelAr.isNotEmpty && pickupLabelAr != pickupLabel.trim())
@@ -1603,8 +1633,8 @@ class RideService {
         'destinationLng': destination.longitude,
         'districtId': resolvedDistrictId,
         'subDistrictId': resolvedSubDistrictId,
-        ...await _customerLocationPayload(),
-        ...await appClientVersionPayload(),
+        ...extras[0],
+        ...extras[1],
         'fareAmountIqd': fareAmountIqd,
         'distanceKm': distanceKm,
         if (referral != null) ...{
@@ -1624,6 +1654,7 @@ class RideService {
           'fareEscalationConsent': true,
           'fareEscalationMaxIqd': fareEscalationMaxIqd,
         },
+      });
       });
       final data = Map<String, dynamic>.from(result.data as Map? ?? {});
       final rideId = data['rideId'] as String? ?? '';
@@ -1815,13 +1846,16 @@ class RideService {
               (walletEligible
                   ? _driverVisibleRide(pendingOffer, driverId: driverId)
                   : null);
-          if (next?.id == current?.id &&
-              next?.status == current?.status &&
-              next?.driverId == current?.driverId) {
+          final visible = next == null
+              ? null
+              : RideActionOutbox.instance.overlay(next);
+          if (visible?.id == current?.id &&
+              visible?.status == current?.status &&
+              visible?.driverId == current?.driverId) {
             return;
           }
-          current = next;
-          controller.add(next);
+          current = visible;
+          controller.add(visible);
         }
 
         void applyOffered(QuerySnapshot<Map<String, dynamic>> snapshot) {
@@ -1915,7 +1949,11 @@ class RideService {
             .listen(
           (snapshot) {
           if (snapshot.docs.isEmpty) {
-            assignedRide = null;
+            final keep = assignedRide;
+            if (keep == null ||
+                !RideActionOutbox.instance.hasPending(keep.id)) {
+              assignedRide = null;
+            }
           } else {
             final doc = snapshot.docs.first;
             assignedRide = Ride.fromMap(doc.id, doc.data());
@@ -1972,7 +2010,10 @@ class RideService {
           publish();
         });
 
+        RideActionOutbox.instance.revision.addListener(publish);
+
         controller.onCancel = () {
+          RideActionOutbox.instance.revision.removeListener(publish);
           assignedSubscription?.cancel();
           offeredSubscription?.cancel();
           subDistrictSubscription?.cancel();
@@ -2082,44 +2123,69 @@ class RideService {
     }
   }
 
-  Future<void> markArrivedAtPickup(String rideId) async {
+  Future<void> _callExistingDriverAction(
+    String rideId,
+    RideOfflineAction action,
+  ) async {
+    final name = switch (action) {
+      RideOfflineAction.arrived => 'markArrivedAtPickup',
+      RideOfflineAction.start => 'startRide',
+      RideOfflineAction.complete => 'endRideAwaitingCash',
+      RideOfflineAction.cash => 'confirmCashCollected',
+    };
     try {
       await _functions
-          .httpsCallable('markArrivedAtPickup')
+          .httpsCallable(
+            name,
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 8)),
+          )
           .call({'rideId': rideId});
     } catch (error) {
       _rethrowRideCallable(error);
     }
+  }
+
+  Future<void> _syncDriverRideActions(
+    String rideId,
+    List<RideQueuedAction> actions,
+  ) async {
+    try {
+      await _functions
+          .httpsCallable(
+            'syncDriverRideActions',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 8)),
+          )
+          .call({
+        'rideId': rideId,
+        'actions': [for (final item in actions) item.toMap()],
+      });
+      return;
+    } catch (error) {
+      if (!isMissingRideSyncCallable(error)) {
+        _rethrowRideCallable(error);
+      }
+    }
+    for (final item in actions) {
+      await _callExistingDriverAction(rideId, item.action);
+    }
+  }
+
+  Future<void> markArrivedAtPickup(String rideId) async {
+    RideActionOutbox.instance.enqueueNow(rideId, RideOfflineAction.arrived);
   }
 
   Future<void> startRide(String rideId) async {
-    try {
-      await _functions.httpsCallable('startRide').call({'rideId': rideId});
-    } catch (error) {
-      _rethrowRideCallable(error);
-    }
+    RideActionOutbox.instance.enqueueNow(rideId, RideOfflineAction.start);
   }
 
   Future<void> endRideAwaitingCash(String rideId) async {
-    try {
-      await _functions
-          .httpsCallable('endRideAwaitingCash')
-          .call({'rideId': rideId});
-    } catch (error) {
-      _rethrowRideCallable(error);
-    }
+    RideActionOutbox.instance.enqueueNow(rideId, RideOfflineAction.complete);
   }
 
   Future<void> confirmCashCollected(String rideId) async {
-    try {
-      // Cloud Function already bumps monthlyRideCount + monthlyMonthKey.
-      // Do not increment again from the client (double-counts the leaderboard).
-      await _functions
-          .httpsCallable('confirmCashCollected')
-          .call({'rideId': rideId});
-    } catch (error) {
-      _rethrowRideCallable(error);
-    }
+    // Cloud Function already bumps monthlyRideCount + monthlyMonthKey.
+    // Do not increment again from the client (double-counts the leaderboard).
+    RideActionOutbox.instance.enqueueNow(rideId, RideOfflineAction.cash);
   }
 
   Future<void> submitDriverRating({
@@ -2171,6 +2237,7 @@ class RideService {
   Future<void> cancelRide(
     String rideId, {
     UserRole cancelledBy = UserRole.customer,
+    bool tripCompleted = false,
   }) async {
     try {
       await _functions
@@ -2181,61 +2248,26 @@ class RideService {
           .call({
         'rideId': rideId,
         'cancelledBy': cancelledBy.value,
+        if (tripCompleted) 'tripCompleted': true,
       });
       NotificationService.clearDriverRideOffer(rideId);
     } catch (error) {
       _rethrowRideCallable(error);
     }
   }
-}
 
-extension RideCopy on Ride {
-  Ride copyWith({
-    String? driverId,
-    RideStatus? status,
-    List<String>? offeredDriverIds,
-    int? fareAmountIqd,
-    bool? cashCollectedByDriver,
-    bool? cashConfirmedByCustomer,
-    int? driverRating,
-    String? driverFeedback,
-    DateTime? ratedAt,
-    bool? loyaltyFreeRide,
-  }) {
-    return Ride(
-      id: id,
-      customerId: customerId,
-      driverId: driverId ?? this.driverId,
-      offeredDriverIds: offeredDriverIds ?? this.offeredDriverIds,
-      pickupLabel: pickupLabel,
-      destinationLabel: destinationLabel,
-      pickupLat: pickupLat,
-      pickupLng: pickupLng,
-      destinationLat: destinationLat,
-      destinationLng: destinationLng,
-      status: status ?? this.status,
-      createdAt: createdAt,
-      fareAmountIqd: fareAmountIqd ?? this.fareAmountIqd,
-      paymentMethod: paymentMethod,
-      cashCollectedByDriver:
-          cashCollectedByDriver ?? this.cashCollectedByDriver,
-      cashConfirmedByCustomer:
-          cashConfirmedByCustomer ?? this.cashConfirmedByCustomer,
-      commissionPercent: commissionPercent,
-      platformCommissionIqd: platformCommissionIqd,
-      driverEarningsIqd: driverEarningsIqd,
-      completedAt: completedAt,
-      driverRating: driverRating ?? this.driverRating,
-      driverFeedback: driverFeedback ?? this.driverFeedback,
-      ratedAt: ratedAt ?? this.ratedAt,
-      districtId: districtId,
-      subDistrictId: subDistrictId,
-      originalFareIqd: originalFareIqd,
-      promoDiscountIqd: promoDiscountIqd,
-      promoCode: promoCode,
-      loyaltyFreeRide: loyaltyFreeRide ?? this.loyaltyFreeRide,
-      loyaltyCompensationIqd: loyaltyCompensationIqd,
-      rideNumber: rideNumber,
-    );
+  /// Marks a completed trip without cancelling. Safe no-op when the callable
+  /// is not deployed yet; the local customer report still hides Cancel.
+  Future<void> reportCustomerTripCompleted(String rideId) async {
+    try {
+      await _functions
+          .httpsCallable(
+            'reportCustomerTripCompleted',
+            options: HttpsCallableOptions(timeout: const Duration(seconds: 8)),
+          )
+          .call({'rideId': rideId});
+    } catch (_) {
+      // Local report is the source of truth until this callable exists.
+    }
   }
 }

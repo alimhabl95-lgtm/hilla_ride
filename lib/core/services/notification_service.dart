@@ -10,6 +10,7 @@ import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/core/utils/geo_polygon.dart';
+import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
@@ -628,6 +629,10 @@ class NotificationService {
 
   static void setPendingDriverOffer(Ride ride) {
     pendingDriverOfferRide = ride;
+    if (ride.createdAt != null) {
+      PerfTrace.lastMs['notify.offerFromCreate'] =
+          DateTime.now().difference(ride.createdAt!).inMilliseconds;
+    }
     pendingDriverOfferId.republish(ride.id);
     _watchPendingOfferRide(ride.id);
   }
@@ -637,6 +642,11 @@ class NotificationService {
     if (rideId.isEmpty) return;
     if (ride != null && ride.id == rideId) {
       pendingDriverOfferRide = ride;
+    }
+    final createdAt = ride?.createdAt ?? pendingDriverOfferRide?.createdAt;
+    if (createdAt != null) {
+      PerfTrace.lastMs['notify.offerFromCreate'] =
+          DateTime.now().difference(createdAt).inMilliseconds;
     }
     pendingDriverOfferId.republish(rideId);
     _watchPendingOfferRide(rideId);

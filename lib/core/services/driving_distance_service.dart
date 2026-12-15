@@ -57,15 +57,28 @@ class DrivingDistanceService {
 
   Future<DrivingRouteInfo> getDrivingRoute(
     LatLng origin,
-    LatLng destination, {
-    Map<String, Object>? fareGuard,
-  }) async {
-    final detailed = await getDrivingRouteDetails(
-      origin,
-      destination,
-      fareGuard: fareGuard,
-    );
-    return detailed;
+    LatLng destination,
+  ) async {
+    return getDrivingRouteDetails(origin, destination);
+  }
+
+  /// Payload for live `getDrivingRoute`. Must match published 1.1.3:
+  /// origin/destination/language only. Sending `purpose: fare` trips the
+  /// production GPS gate (`location_required`) and breaks fare quotes.
+  static Map<String, Object> cloudRouteRequestPayload({
+    required double originLat,
+    required double originLng,
+    required double destLat,
+    required double destLng,
+    String languageCode = 'ar',
+  }) {
+    return {
+      'originLat': originLat,
+      'originLng': originLng,
+      'destLat': destLat,
+      'destLng': destLng,
+      'language': languageCode,
+    };
   }
 
   /// Single call that returns ETA/distance plus road polyline when possible.
@@ -73,7 +86,6 @@ class DrivingDistanceService {
     LatLng origin,
     LatLng destination, {
     String languageCode = 'ar',
-    Map<String, Object>? fareGuard,
   }) async {
     if (!MapsConfig.useGooglePlacesHttp) {
       return _estimateFromStraightLine(origin, destination);
@@ -95,21 +107,8 @@ class DrivingDistanceService {
     }
 
     // 1.1.4 test builds only: walking Directions on-device. Production
-    // getDrivingRoute stays driving for published 1.1.3. Fare-area checks
-    // still call the cloud function when fareGuard is set; metrics come from walking.
+    // getDrivingRoute stays driving for published 1.1.3.
     if (MapsConfig.useWalkingRouteTest && !kIsWeb) {
-      if (fareGuard != null) {
-        try {
-          await _tryCloudFunctionRouteDetails(
-            origin,
-            destination,
-            languageCode: languageCode,
-            fareGuard: fareGuard,
-          );
-        } catch (error) {
-          if (_isServiceAreaBlock(error)) rethrow;
-        }
-      }
       final key = MapsConfig.placesWebApiKey;
       final walking = await _tryDirectionsRouteDetails(
         origin,
@@ -133,16 +132,12 @@ class DrivingDistanceService {
         origin,
         destination,
         languageCode: languageCode,
-        fareGuard: fareGuard,
       );
       if (cloudRoute != null && cloudRoute.hasRoadMetrics) {
         if (cloudRoute.isRoadRoute) {
           _routeCache[cacheKey] = (info: cloudRoute, at: DateTime.now());
         }
         return cloudRoute;
-      }
-      if (fareGuard != null) {
-        return _estimateFromStraightLine(origin, destination);
       }
     }
 
@@ -208,20 +203,19 @@ class DrivingDistanceService {
     LatLng origin,
     LatLng destination, {
     String languageCode = 'ar',
-    Map<String, Object>? fareGuard,
   }) async {
     try {
       final callable = _functions.httpsCallable('getDrivingRoute');
       final result = await callable
-          .call({
-            'originLat': origin.latitude,
-            'originLng': origin.longitude,
-            'destLat': destination.latitude,
-            'destLng': destination.longitude,
-            'language': languageCode,
-            if (fareGuard != null) 'purpose': 'fare',
-            if (fareGuard != null) ...fareGuard,
-          })
+          .call(
+            cloudRouteRequestPayload(
+              originLat: origin.latitude,
+              originLng: origin.longitude,
+              destLat: destination.latitude,
+              destLng: destination.longitude,
+              languageCode: languageCode,
+            ),
+          )
           .timeout(_cloudTimeout);
       final data = Map<String, dynamic>.from(result.data as Map);
       final distanceKm = (data['distanceKm'] as num?)?.toDouble();
@@ -238,25 +232,13 @@ class DrivingDistanceService {
       return DrivingRouteInfo(
         distanceKm: distanceKm,
         durationMinutes: durationMinutes,
-        isEstimated: false,
         polylinePoints: points,
         steps: steps,
       );
     } catch (error) {
-      if (fareGuard != null && _isServiceAreaBlock(error)) rethrow;
       if (kDebugMode) debugPrint('Cloud driving route failed: $error');
       return null;
     }
-  }
-
-  bool _isServiceAreaBlock(Object error) {
-    final text = error.toString();
-    return text.contains('outside_area') ||
-        text.contains('location_required') ||
-        text.contains('location_inaccurate') ||
-        text.contains('location_stale') ||
-        text.contains('area_mismatch') ||
-        text.contains('duplicate_request');
   }
 
   Future<DrivingRouteInfo?> _tryDirectionsRouteDetails(

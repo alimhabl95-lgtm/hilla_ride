@@ -93,7 +93,7 @@ class _DriverRideMapPanelState extends State<DriverRideMapPanel> {
     if (driverId.isEmpty) {
       _gpsSub = Geolocator.getPositionStream(
         locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.best,
+          accuracy: LocationAccuracy.high,
           distanceFilter: 5,
         ),
       ).listen(_onDriverFix, onError: (_) {});

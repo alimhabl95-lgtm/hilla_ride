@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,6 +9,7 @@ import 'package:hilla_ride/core/models/promo_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/promotional_campaign_service.dart';
 import 'package:hilla_ride/core/services/referral_service.dart';
+import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:hilla_ride/core/utils/ride_location_utils.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
@@ -99,7 +99,6 @@ class _BookRideScreenState extends State<BookRideScreen> {
 
   Future<void> _loadQuote() async {
     if (!mounted || _isBooking) return;
-    final l10n = AppLocalizations.of(context)!;
     final app = context.read<AppState>();
     final pricing = app.pricingService;
     final pickup = LatLng(widget.pickup.latitude, widget.pickup.longitude);
@@ -126,28 +125,26 @@ class _BookRideScreenState extends State<BookRideScreen> {
             subDistrictId: widget.subDistrictId,
           )
           .timeout(const Duration(seconds: 10));
-      final quote = await pricing
-          .quoteRide(
-            pickup: pickup,
-            destination: destination,
-            districtId: widget.districtId,
-            subDistrictId: widget.subDistrictId,
-            config: pricingConfig,
-          )
-          .timeout(const Duration(seconds: 12));
+      final quote = await PerfTrace.runAsync(
+        'fare.quoteRide',
+        () => pricing
+            .quoteRide(
+              pickup: pickup,
+              destination: destination,
+              districtId: widget.districtId,
+              subDistrictId: widget.subDistrictId,
+              config: pricingConfig,
+            )
+            .timeout(const Duration(seconds: 12)),
+      );
 
       if (!mounted) return;
-
-      if (quote.isEstimatedDistance) {
-        setState(() {
-          _quote = null;
-          _quoteError = l10n.localeName.startsWith('ar')
-              ? 'تعذر حساب مسافة الطريق. تحقق من الإنترنت وحاول مرة أخرى.'
-              : 'Could not calculate the road route. Check your connection and retry.';
-          _isLoadingQuote = false;
-        });
-        return;
-      }
+      setState(() {
+        _quote = quote;
+        _maxDistanceKm = pricingConfig.maxDistanceKm;
+        _escalation = pricing.cachedFareEscalation;
+        _isLoadingQuote = false;
+      });
 
       PromoApplication? promo;
       if (widget.user.hasLoyaltyFreeRide &&
@@ -187,19 +184,6 @@ class _BookRideScreenState extends State<BookRideScreen> {
           ? null
           : await _quoteReferral(app.referralService, quote);
       if (!mounted) return;
-      var escalation = FareEscalationConfig.disabled;
-      try {
-        final doc = await FirebaseFirestore.instance
-            .collection('config')
-            .doc('pricing')
-            .get();
-        final raw = doc.data()?['fareEscalation'];
-        escalation = FareEscalationConfig.fromMap(
-          raw is Map ? Map<String, dynamic>.from(raw) : null,
-        );
-      } catch (_) {}
-
-      if (!mounted) return;
       PromotionalFarePreview? campaign;
       if (promo?.hasDiscount != true && referral == null && quote.fareIqd != null) {
         campaign = await PromotionalCampaignService().preview(
@@ -214,19 +198,16 @@ class _BookRideScreenState extends State<BookRideScreen> {
       if (!mounted) return;
       final loyalty = promo?.promoCode == 'LOYALTY' ||
           widget.user.hasLoyaltyFreeRide;
-      final canEscalate = escalation.offersFor(
+      final canEscalate = _escalation.offersFor(
         distanceKm: quote.distanceKm,
         subDistrictId: widget.subDistrictId,
-        loyaltyOrReferral: loyalty || referral != null,
+        loyaltyOrReferral: loyalty || referral != null || campaign != null,
       );
 
       setState(() {
-        _quote = quote;
         _promoApplication = promo;
         _campaign = campaign;
         _referralQuote = referral;
-        _maxDistanceKm = pricingConfig.maxDistanceKm;
-        _escalation = escalation;
         if (!canEscalate) _approveEscalation = false;
       });
     } catch (error) {

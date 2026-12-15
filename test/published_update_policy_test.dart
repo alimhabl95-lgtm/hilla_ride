@@ -137,6 +137,36 @@ void main() {
     }
   });
 
+  test('mandatory activation waits for both store listings', () {
+    expect(
+      canActivateMandatoryUpdate(
+        androidMode: AppUpdateMode.mandatory,
+        iosMode: AppUpdateMode.off,
+        androidStoreConfirmed: true,
+        iosStoreConfirmed: false,
+      ),
+      isFalse,
+    );
+    expect(
+      canActivateMandatoryUpdate(
+        androidMode: AppUpdateMode.mandatory,
+        iosMode: AppUpdateMode.off,
+        androidStoreConfirmed: true,
+        iosStoreConfirmed: true,
+      ),
+      isTrue,
+    );
+    expect(
+      canActivateMandatoryUpdate(
+        androidMode: AppUpdateMode.optional,
+        iosMode: AppUpdateMode.off,
+        androidStoreConfirmed: false,
+        iosStoreConfirmed: false,
+      ),
+      isTrue,
+    );
+  });
+
   test('build 196 is not prompted when it is the minimum', () {
     final decision = decideAppUpdate(
       config: mandatoryRelease(minimum: 196),

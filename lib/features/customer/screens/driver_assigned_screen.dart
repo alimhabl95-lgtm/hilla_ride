@@ -122,7 +122,11 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                                 color: AppBrandAssets.brandMuted,
                               ),
                         ),
-                        if (customerCanCancelRide(ride.status)) ...[
+                        if (customerCanCancelRide(
+                          ride.status,
+                          rideId: ride.id,
+                          reported: ride.customerReportedTripCompleted,
+                        )) ...[
                           const SizedBox(height: AppSpacing.xxxl),
                           AppSecondaryButton(
                             label: l10n.cancel,
@@ -130,6 +134,7 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                             onPressed: () => cancelCustomerRideAndExit(
                               context,
                               widget.rideId,
+                              ride: ride,
                             ),
                           ),
                         ],
@@ -264,12 +269,20 @@ class _DriverAssignedScreenState extends State<DriverAssignedScreen> {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xxxl),
-                    if (customerCanCancelRide(ride.status))
+                    if (customerCanCancelRide(
+                      ride.status,
+                      rideId: ride.id,
+                      reported: ride.customerReportedTripCompleted,
+                    ))
                       AppSecondaryButton(
                         label: l10n.cancel,
                         destructive: true,
                         onPressed: () =>
-                            cancelCustomerRideAndExit(context, widget.rideId),
+                            cancelCustomerRideAndExit(
+                              context,
+                              widget.rideId,
+                              ride: ride,
+                            ),
                       ),
                   ],
                 ),

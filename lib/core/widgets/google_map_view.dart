@@ -83,7 +83,10 @@ class _GoogleMapViewState extends State<GoogleMapView> {
 
     return GoogleMap(
       mapType: MapType.normal,
-      buildingsEnabled: true,
+      buildingsEnabled: false,
+      indoorViewEnabled: false,
+      trafficEnabled: false,
+      mapToolbarEnabled: false,
       initialCameraPosition: CameraPosition(
         target: widget.initialPosition,
         zoom: widget.zoom,
