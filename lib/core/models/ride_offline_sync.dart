@@ -9,6 +9,7 @@ class RideQueuedAction {
     required this.clientEventId,
     required this.atMs,
     required this.seq,
+    this.synced = false,
   });
 
   final String rideId;
@@ -16,6 +17,18 @@ class RideQueuedAction {
   final String clientEventId;
   final int atMs;
   final int seq;
+  final bool synced;
+
+  RideQueuedAction copyWith({bool? synced}) {
+    return RideQueuedAction(
+      rideId: rideId,
+      action: action,
+      clientEventId: clientEventId,
+      atMs: atMs,
+      seq: seq,
+      synced: synced ?? this.synced,
+    );
+  }
 
   Map<String, Object> toMap() => {
         'rideId': rideId,
@@ -23,6 +36,7 @@ class RideQueuedAction {
         'clientEventId': clientEventId,
         'atMs': atMs,
         'seq': seq,
+        'synced': synced,
       };
 
   static RideQueuedAction? fromMap(Map<String, dynamic> data) {
@@ -38,6 +52,7 @@ class RideQueuedAction {
       clientEventId: '${data['clientEventId'] ?? ''}',
       atMs: (data['atMs'] as num?)?.toInt() ?? 0,
       seq: (data['seq'] as num?)?.toInt() ?? 0,
+      synced: data['synced'] == true,
     );
   }
 }
@@ -75,6 +90,44 @@ RideStatus overlayRideStatus(
     }
   }
   return next;
+}
+
+/// Driver home must not fall back to a cached assigned ride after the live
+/// stream has emitted (including a confirmed null). Overlay-completed and
+/// cash-collected rides close immediately.
+Ride? resolveDriverHomeRide({
+  required Ride? streamRide,
+  required Ride? cachedRide,
+  required bool streamReady,
+  required String driverId,
+  required Ride Function(Ride ride) overlay,
+  bool optimisticActive = false,
+}) {
+  final raw = streamReady ? streamRide : cachedRide;
+  if (raw == null) return null;
+  final ride = overlay(raw);
+  final assignedDriverId = ride.driverId;
+  if (assignedDriverId != null &&
+      assignedDriverId.isNotEmpty &&
+      assignedDriverId != driverId) {
+    return null;
+  }
+  if (ride.status == RideStatus.completed ||
+      ride.status == RideStatus.cancelled ||
+      ride.cashCollectedByDriver) {
+    return null;
+  }
+  if (ride.status == RideStatus.accepted ||
+      ride.status == RideStatus.inProgress ||
+      ride.status == RideStatus.awaitingCashPayment) {
+    return ride;
+  }
+  if (optimisticActive &&
+      (ride.status == RideStatus.matched ||
+          ride.status == RideStatus.searching)) {
+    return ride;
+  }
+  return null;
 }
 
 enum CustomerRideLeavePlan { noop, cancel, reportCompleted, blocked }

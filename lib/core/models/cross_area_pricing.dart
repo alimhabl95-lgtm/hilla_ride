@@ -114,6 +114,17 @@ CrossAreaPriceSource crossAreaPriceSource({
   return CrossAreaPriceSource.localPickup;
 }
 
+/// Editor contents for a directional card. Fallback fares are display-only
+/// and must not be copied into the independent directional table.
+PricingConfig? directionalEditorConfig({
+  required CrossAreaPriceSource source,
+  PricingConfig? display,
+}) {
+  if (source != CrossAreaPriceSource.directional) return null;
+  if (display == null || display.brackets.isEmpty) return null;
+  return display;
+}
+
 RideQuote quoteForCategory({
   required RidePricingCategory category,
   required double distanceKm,

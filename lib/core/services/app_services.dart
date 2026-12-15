@@ -1846,12 +1846,20 @@ class RideService {
               (walletEligible
                   ? _driverVisibleRide(pendingOffer, driverId: driverId)
                   : null);
-          final visible = next == null
+          final overlaid = next == null
               ? null
               : RideActionOutbox.instance.overlay(next);
+          final visible = overlaid == null ||
+                  overlaid.status == RideStatus.completed ||
+                  overlaid.status == RideStatus.cancelled ||
+                  overlaid.cashCollectedByDriver
+              ? null
+              : overlaid;
           if (visible?.id == current?.id &&
               visible?.status == current?.status &&
-              visible?.driverId == current?.driverId) {
+              visible?.driverId == current?.driverId &&
+              visible?.cashCollectedByDriver ==
+                  current?.cashCollectedByDriver) {
             return;
           }
           current = visible;
@@ -1950,13 +1958,22 @@ class RideService {
           (snapshot) {
           if (snapshot.docs.isEmpty) {
             final keep = assignedRide;
-            if (keep == null ||
-                !RideActionOutbox.instance.hasPending(keep.id)) {
+            if (keep != null &&
+                RideActionOutbox.instance.hasUnsynced(keep.id)) {
+              // Offline cash/complete still overlays the last known ride.
+            } else {
+              if (keep != null) {
+                RideActionOutbox.instance.acknowledgeRideClosed(keep.id);
+              }
               assignedRide = null;
             }
           } else {
             final doc = snapshot.docs.first;
             assignedRide = Ride.fromMap(doc.id, doc.data());
+            if (assignedRide!.cashCollectedByDriver ||
+                assignedRide!.status == RideStatus.completed) {
+              RideActionOutbox.instance.acknowledgeRideClosed(assignedRide!.id);
+            }
           }
           publish();
         },

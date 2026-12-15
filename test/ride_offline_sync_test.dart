@@ -122,6 +122,9 @@ void main() {
     expect(flushed, [
       ['arrived', 'start', 'complete'],
     ]);
+    expect(restarted.pending.where((item) => !item.synced), isEmpty);
+    expect(restarted.has('r1', RideOfflineAction.complete), isTrue);
+    restarted.acknowledgeRideClosed('r1');
     expect(restarted.pending, isEmpty);
   });
 
@@ -144,6 +147,8 @@ void main() {
     expect(flushed, [
       ['arrived', 'start'],
     ]);
+    expect(outbox.pending.where((item) => !item.synced), isEmpty);
+    outbox.acknowledgeRideClosed('r1');
     expect(outbox.pending, isEmpty);
   });
 
@@ -233,6 +238,65 @@ void main() {
     expect(
       isMissingRideSyncCallable(StateError('ride_not_found')),
       isFalse,
+    );
+  });
+
+  test('flush keeps cash overlay until Firestore acknowledges the closed ride', () async {
+    SharedPreferences.setMockInitialValues({});
+    var sends = 0;
+    final outbox = RideActionOutbox(
+      prefs: SharedPreferences.getInstance,
+      send: (rideId, actions) async {
+        sends += 1;
+      },
+    );
+    await outbox.enqueue('r1', RideOfflineAction.cash);
+    await outbox.flush();
+    expect(sends, 1);
+    final awaiting = _ride(status: RideStatus.awaitingCashPayment);
+    final overlaid = outbox.overlay(awaiting);
+    expect(overlaid.status, RideStatus.completed);
+    expect(overlaid.cashCollectedByDriver, isTrue);
+    await outbox.flush();
+    expect(sends, 1);
+    outbox.acknowledgeRideClosed('r1');
+    expect(outbox.overlay(awaiting).status, RideStatus.awaitingCashPayment);
+  });
+
+  test('driver home hides a cached ride after cash overlay or a null stream', () {
+    Ride overlay(Ride ride) => ride.copyWith(
+          status: RideStatus.completed,
+          cashCollectedByDriver: true,
+        );
+    expect(
+      resolveDriverHomeRide(
+        streamRide: _ride(status: RideStatus.awaitingCashPayment),
+        cachedRide: _ride(status: RideStatus.awaitingCashPayment),
+        streamReady: true,
+        driverId: 'd1',
+        overlay: overlay,
+      ),
+      isNull,
+    );
+    expect(
+      resolveDriverHomeRide(
+        streamRide: null,
+        cachedRide: _ride(status: RideStatus.awaitingCashPayment),
+        streamReady: true,
+        driverId: 'd1',
+        overlay: (ride) => ride,
+      ),
+      isNull,
+    );
+    expect(
+      resolveDriverHomeRide(
+        streamRide: _ride(status: RideStatus.awaitingCashPayment),
+        cachedRide: null,
+        streamReady: true,
+        driverId: 'd1',
+        overlay: (ride) => ride,
+      )?.status,
+      RideStatus.awaitingCashPayment,
     );
   });
 }

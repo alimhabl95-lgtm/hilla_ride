@@ -113,7 +113,7 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
   final _editorKey = GlobalKey();
   String? _originId;
   String? _destinationId;
-  var _loading = true;
+  var _loading = false;
   var _cardsLoading = true;
   var _saving = false;
   String? _message;
@@ -123,7 +123,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
   @override
   void initState() {
     super.initState();
-    _loadCards();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadCards();
+    });
   }
 
   @override
@@ -137,38 +139,41 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
   }
 
   Future<void> _loadCards() async {
-    setState(() => _cardsLoading = true);
+    if (mounted) setState(() => _cardsLoading = true);
     try {
       final pricing = context.read<AppState>().pricingService;
       final catalog = ServiceAreaCatalog.instance;
-      final globalDefault = await pricing.readCrossAreaDocument();
-      final cards = <_RouteCard>[];
-      for (final pair in standardDirectionalRoutePairs) {
-        final origin = pair.$1;
-        final destination = pair.$2;
-        final directional = await pricing.readCrossAreaDocument(
-          pickupSubDistrictId: origin,
-          destinationSubDistrictId: destination,
-        );
-        final originOverride = await pricing.readCrossAreaDocument(
-          pickupSubDistrictId: origin,
-        );
-        PricingConfig? local;
-        try {
-          local = await pricing.getConfig(
-            districtId:
-                catalog.subDistrictConfig(origin)?.districtId ?? 'hashimiya',
-            subDistrictId: origin,
+      final globalDefault = await pricing.readCrossAreaDocument(
+        preferServer: false,
+      );
+      final cards = await Future.wait(
+        standardDirectionalRoutePairs.map((pair) async {
+          final origin = pair.$1;
+          final destination = pair.$2;
+          final directional = await pricing.readCrossAreaDocument(
+            pickupSubDistrictId: origin,
+            destinationSubDistrictId: destination,
             preferServer: false,
           );
-        } catch (_) {}
-        final source = crossAreaPriceSource(
-          directional: directional,
-          originOverride: originOverride,
-          globalDefault: globalDefault,
-        );
-        cards.add(
-          _RouteCard(
+          final originOverride = await pricing.readCrossAreaDocument(
+            pickupSubDistrictId: origin,
+            preferServer: false,
+          );
+          PricingConfig? local;
+          try {
+            local = await pricing.getConfig(
+              districtId:
+                  catalog.subDistrictConfig(origin)?.districtId ?? 'hashimiya',
+              subDistrictId: origin,
+              preferServer: false,
+            );
+          } catch (_) {}
+          final source = crossAreaPriceSource(
+            directional: directional,
+            originOverride: originOverride,
+            globalDefault: globalDefault,
+          );
+          return _RouteCard(
             originId: origin,
             destinationId: destination,
             source: source,
@@ -178,9 +183,9 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                   globalDefault: globalDefault,
                 ) ??
                 local,
-          ),
-        );
-      }
+          );
+        }),
+      );
       if (!mounted) return;
       setState(() => _cards = cards);
     } catch (_) {
@@ -211,13 +216,26 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
     }
   }
 
-  Future<void> _editRoute(String originId, String destinationId) async {
+  void _editRoute(String originId, String destinationId) {
+    _RouteCard? card;
+    for (final item in _cards) {
+      if (item.originId == originId && item.destinationId == destinationId) {
+        card = item;
+        break;
+      }
+    }
     setState(() {
       _originId = originId;
       _destinationId = destinationId;
       _message = null;
+      _loading = false;
+      _apply(
+        directionalEditorConfig(
+          source: card?.source ?? CrossAreaPriceSource.localPickup,
+          display: card?.display,
+        ),
+      );
     });
-    await _load();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final context = _editorKey.currentContext;
       if (context != null) {
@@ -231,25 +249,28 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
   }
 
   void _apply(PricingConfig? config) {
-    for (final bracket in _brackets) {
-      bracket.dispose();
-    }
+    final previous = List<_BracketFields>.from(_brackets);
     _brackets.clear();
     if (config == null || config.brackets.isEmpty) {
       _max.text = '20';
       _brackets.add(_BracketFields.empty());
-      return;
-    }
-    _max.text = config.maxDistanceKm.toStringAsFixed(2);
-    _brackets.addAll(
-      config.brackets.map(
-        (bracket) => _BracketFields(
-          minKm: bracket.minKm,
-          maxKm: bracket.maxKm,
-          priceIqd: bracket.priceIqd,
+    } else {
+      _max.text = config.maxDistanceKm.toStringAsFixed(2);
+      _brackets.addAll(
+        config.brackets.map(
+          (bracket) => _BracketFields(
+            minKm: bracket.minKm,
+            maxKm: bracket.maxKm,
+            priceIqd: bracket.priceIqd,
+          ),
         ),
-      ),
-    );
+      );
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      for (final bracket in previous) {
+        bracket.dispose();
+      }
+    });
   }
 
   PricingConfig? _draft() {
@@ -330,6 +351,19 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
         _message = isAr
             ? 'تم حفظ تسعير المشاوير الجديدة بين المناطق.'
             : 'Cross-area pricing for new bookings was saved.';
+        _cards = [
+          for (final card in _cards)
+            if (card.originId == _originId &&
+                card.destinationId == _destinationId)
+              _RouteCard(
+                originId: card.originId,
+                destinationId: card.destinationId,
+                source: CrossAreaPriceSource.directional,
+                display: draft,
+              )
+            else
+              card,
+        ];
       });
       await _loadCards();
     } on TripDistanceNotCovered catch (error) {
@@ -664,7 +698,12 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
             ],
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: _saving || _loading ? null : _save,
+              onPressed: _saving ||
+                      _loading ||
+                      _originId == null ||
+                      _destinationId == null
+                  ? null
+                  : _save,
               child: _saving
                   ? const SizedBox(
                       width: 18,
@@ -728,86 +767,99 @@ class _DirectionalRouteCard extends StatelessWidget {
     final brackets = card.display?.brackets ?? const <PricingBracket>[];
     return SizedBox(
       width: 360,
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          onTap: onEdit,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? AdminChrome.teal
-                : configured
-                    ? const Color(0xFF86EFAC)
-                    : const Color(0xFFF7D070),
-            width: selected ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '$originName → $destinationName',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                fontSize: 15,
-                color: Color(0xFF101828),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? AdminChrome.teal
+                    : configured
+                        ? const Color(0xFF86EFAC)
+                        : const Color(0xFFF7D070),
+                width: selected ? 2 : 1,
               ),
             ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: configured
-                      ? const Color(0xFFECFDF3)
-                      : const Color(0xFFFFFBEB),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  _sourceLabel,
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: configured
-                        ? AdminChrome.success
-                        : const Color(0xFFB45309),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '$originName → $destinationName',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: Color(0xFF101828),
                   ),
                 ),
-              ),
-            ),
-            const SizedBox(height: 10),
-            if (brackets.isEmpty)
-              Text(
-                isAr ? 'لا توجد شرائح معروضة.' : 'No brackets to show.',
-                style: const TextStyle(color: AdminChrome.muted, fontSize: 13),
-              )
-            else
-              ...brackets.map(
-                (bracket) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    isAr
-                        ? '${bracket.minKm}–${bracket.maxKm} كم: ${bracket.priceIqd} د.ع'
-                        : '${bracket.minKm}–${bracket.maxKm} km: ${bracket.priceIqd} IQD',
-                    style: TextStyle(
-                      fontSize: 13,
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
                       color: configured
-                          ? const Color(0xFF101828)
-                          : AdminChrome.muted,
+                          ? const Color(0xFFECFDF3)
+                          : const Color(0xFFFFFBEB),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      _sourceLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: configured
+                            ? AdminChrome.success
+                            : const Color(0xFFB45309),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: OutlinedButton(
-                onPressed: onEdit,
-                child: Text(isAr ? 'تعديل' : 'Edit'),
-              ),
+                const SizedBox(height: 10),
+                if (brackets.isEmpty)
+                  Text(
+                    isAr ? 'لا توجد شرائح معروضة.' : 'No brackets to show.',
+                    style: const TextStyle(
+                      color: AdminChrome.muted,
+                      fontSize: 13,
+                    ),
+                  )
+                else
+                  ...brackets.map(
+                    (bracket) => Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        isAr
+                            ? '${bracket.minKm}–${bracket.maxKm} كم: ${bracket.priceIqd} د.ع'
+                            : '${bracket.minKm}–${bracket.maxKm} km: ${bracket.priceIqd} IQD',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: configured
+                              ? const Color(0xFF101828)
+                              : AdminChrome.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: FilledButton(
+                    onPressed: onEdit,
+                    child: Text(isAr ? 'تعديل' : 'Edit'),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

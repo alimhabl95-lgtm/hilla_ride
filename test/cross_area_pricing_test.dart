@@ -129,6 +129,38 @@ void main() {
     expect(crossAreaPriceSource(), CrossAreaPriceSource.localPickup);
   });
 
+  test('the directional editor does not copy fallback pickup prices', () {
+    const fallback = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 3500)],
+    );
+    const saved = PricingConfig(
+      maxDistanceKm: 20,
+      brackets: [PricingBracket(minKm: 0, maxKm: 20, priceIqd: 7100)],
+    );
+    expect(
+      directionalEditorConfig(
+        source: CrossAreaPriceSource.localPickup,
+        display: fallback,
+      ),
+      isNull,
+    );
+    expect(
+      directionalEditorConfig(
+        source: CrossAreaPriceSource.originOverride,
+        display: fallback,
+      ),
+      isNull,
+    );
+    expect(
+      directionalEditorConfig(
+        source: CrossAreaPriceSource.directional,
+        display: saved,
+      )?.brackets.first.priceIqd,
+      7100,
+    );
+  });
+
   test('an area override beats the global cross-area table', () {
     const override = PricingConfig(
       maxDistanceKm: 20,

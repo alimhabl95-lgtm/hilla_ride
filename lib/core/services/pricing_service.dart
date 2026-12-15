@@ -540,6 +540,7 @@ class PricingService {
   Future<PricingConfig?> readCrossAreaDocument({
     String? pickupSubDistrictId,
     String? destinationSubDistrictId,
+    bool preferServer = true,
   }) {
     return _readDoc(
       _firestore.collection('config').doc(
@@ -548,7 +549,7 @@ class PricingService {
               destinationSubDistrictId: destinationSubDistrictId,
             ),
           ),
-      preferServer: true,
+      preferServer: preferServer,
     );
   }
 

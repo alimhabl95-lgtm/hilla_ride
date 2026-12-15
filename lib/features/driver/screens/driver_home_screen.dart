@@ -359,34 +359,33 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                             return StreamBuilder<Ride?>(
                           stream: _assignedRideStream,
                           builder: (context, snapshot) {
-                            final raw = snapshot.data ?? _cachedAssignedRide;
-                            final ride = raw == null
-                                ? null
-                                : RideActionOutbox.instance.overlay(raw);
-                            NotificationService.syncAndroidOptimisticActiveRide(
-                              ride,
+                            final streamReady = snapshot.connectionState ==
+                                    ConnectionState.active ||
+                                snapshot.connectionState ==
+                                    ConnectionState.done;
+                            final optimisticId = NotificationService
+                                .androidOptimisticActiveRideId
+                                .value;
+                            var activeRide = resolveDriverHomeRide(
+                              streamRide: snapshot.data,
+                              cachedRide: _cachedAssignedRide,
+                              streamReady: streamReady,
+                              driverId: driver.uid,
+                              overlay: RideActionOutbox.instance.overlay,
+                              optimisticActive:
+                                  NotificationService.isAndroidOptimisticActive(
+                                snapshot.data?.id ??
+                                    _cachedAssignedRide?.id ??
+                                    optimisticId,
+                              ),
                             );
-                            final optimisticActive =
-                                NotificationService.isAndroidOptimisticActive(
-                                  ride?.id,
-                                );
-                            final isAssignedTrip =
-                                ride != null &&
-                                ride.driverId == driver.uid &&
-                                (ride.status == RideStatus.accepted ||
-                                    ride.status == RideStatus.inProgress ||
-                                    ride.status ==
-                                        RideStatus.awaitingCashPayment);
-                            var activeRide =
-                                isAssignedTrip ||
-                                    (optimisticActive &&
-                                        ride != null &&
-                                        ride.status != RideStatus.cancelled &&
-                                        ride.status != RideStatus.completed)
-                                ? ride
-                                : null;
+                            NotificationService.syncAndroidOptimisticActiveRide(
+                              activeRide ?? snapshot.data,
+                            );
                             if (activeRide != null &&
-                                optimisticActive &&
+                                NotificationService.isAndroidOptimisticActive(
+                                  activeRide.id,
+                                ) &&
                                 (activeRide.status == RideStatus.matched ||
                                     activeRide.status ==
                                         RideStatus.searching)) {
@@ -437,6 +436,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                                 );
                               }
                               return panel;
+                            }
+                            if (streamReady) {
+                              _cachedAssignedRide = null;
                             }
 
                             return DriverIdleDashboard(

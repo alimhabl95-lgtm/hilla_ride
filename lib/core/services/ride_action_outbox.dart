@@ -56,17 +56,36 @@ class RideActionOutbox with WidgetsBindingObserver {
     return _pending.any((item) => item.rideId == rideId);
   }
 
+  bool hasUnsynced(String rideId) {
+    return _pending.any((item) => item.rideId == rideId && !item.synced);
+  }
+
   Ride overlay(Ride ride) {
     final actions = _pending
         .where((item) => item.rideId == ride.id)
-        .map((item) => item.action);
+        .map((item) => item.action)
+        .toList();
     final next = overlayRideStatus(
       ride.status,
       pending: actions,
       customerReportedCompleted: ride.customerReportedTripCompleted,
     );
-    if (next == ride.status) return ride;
-    return ride.copyWith(status: next);
+    final cash = ride.cashCollectedByDriver ||
+        actions.contains(RideOfflineAction.cash);
+    if (next == ride.status && cash == ride.cashCollectedByDriver) {
+      return ride;
+    }
+    return ride.copyWith(status: next, cashCollectedByDriver: cash);
+  }
+
+  /// Drop locally-acked overlay only after Firestore shows the ride closed.
+  void acknowledgeRideClosed(String rideId) {
+    final before = _pending.length;
+    _pending.removeWhere((item) => item.rideId == rideId && item.synced);
+    if (_pending.length != before) {
+      unawaited(_persistSoon());
+      revision.value++;
+    }
   }
 
   /// Immediate in-memory enqueue so the Start/Complete/Cash buttons can
@@ -122,12 +141,19 @@ class RideActionOutbox with WidgetsBindingObserver {
     if (send == null) return;
     final rides = {for (final item in _pending) item.rideId};
     for (final rideId in rides) {
-      final batch = _pending.where((item) => item.rideId == rideId).toList()
+      final batch = _pending
+          .where((item) => item.rideId == rideId && !item.synced)
+          .toList()
         ..sort((a, b) => a.seq.compareTo(b.seq));
       if (batch.isEmpty) continue;
       try {
         await send(rideId, batch).timeout(const Duration(seconds: 8));
-        _pending.removeWhere((item) => item.rideId == rideId);
+        for (var i = 0; i < _pending.length; i++) {
+          final item = _pending[i];
+          if (item.rideId == rideId && !item.synced) {
+            _pending[i] = item.copyWith(synced: true);
+          }
+        }
         await _persist();
         revision.value++;
       } catch (error) {
