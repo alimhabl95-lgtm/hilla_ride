@@ -1464,6 +1464,13 @@ const allowedAssistantPermissions = new Set([
   "serviceAreas",
   "rewards",
   "businessPartners",
+  "complaints",
+  "notifications",
+  "driverPerformance",
+  "reports",
+  "auditLog",
+  "appSettings",
+  // manageAssistants stays manager-only via createAssistant role check.
 ]);
 
 function normalizePhone(raw) {

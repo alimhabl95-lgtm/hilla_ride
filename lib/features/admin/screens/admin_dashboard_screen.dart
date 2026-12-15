@@ -32,6 +32,8 @@ import 'package:hilla_ride/features/admin/widgets/admin_driver_wallets_page.dart
 import 'package:hilla_ride/features/admin/widgets/admin_platform_revenue_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_announcements_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_competitions_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_leaderboard_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_more_menu.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_rewards_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_rides_workspace.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_support_workspace.dart';
@@ -126,6 +128,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminCommercialAdsScreen();
       case AdminMainNav.competitions:
         return const AdminCompetitionsPage();
+      case AdminMainNav.monthlyLeaderboard:
+        return const AdminLeaderboardPanel();
       case AdminMainNav.reports:
         return const AdminReportsPanel();
       case AdminMainNav.costs:
@@ -258,6 +262,28 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                                   : const AdminGlobalSearchField(compact: true),
                             ),
                             AdminBroadcastActions(adminUser: widget.adminUser),
+                            if (AdminMainNav.settings.visibleFor(widget.adminUser))
+                              IconButton(
+                                tooltip: isAr ? 'إدارة النظام' : 'System management',
+                                icon: const Icon(Icons.settings_suggest_outlined),
+                                onPressed: () {
+                                  if (AdminMainNav.settings.visibleFor(
+                                    widget.adminUser,
+                                  )) {
+                                    setState(
+                                      () => _nav = AdminMainNav.settings,
+                                    );
+                                  } else {
+                                    showAdminMoreMenu(context, widget.adminUser);
+                                  }
+                                },
+                              ),
+                            IconButton(
+                              tooltip: isAr ? 'المزيد' : 'More',
+                              icon: const Icon(Icons.more_horiz),
+                              onPressed: () =>
+                                  showAdminMoreMenu(context, widget.adminUser),
+                            ),
                             const AdminProfileButton(),
                           ],
                         ),

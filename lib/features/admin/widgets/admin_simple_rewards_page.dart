@@ -346,8 +346,8 @@ class _AdminSimpleRewardsPageState extends State<AdminSimpleRewardsPage> {
           const SizedBox(height: 6),
           Text(
             isAr
-                ? 'يظهر المنشور فوراً في شريط المكافآت. إيقاف الحملة لا يحذف المكافآت التي حصل عليها الزبون.'
-                : 'Published items show on the rewards banner immediately. Pausing a campaign keeps rewards already earned.',
+                ? '١) اختر الجمهور (زبون أو سائق). ٢) اكتب العنوان والنص. ٣) حدّد عدد المشاوير أو مبلغ المكافأة. ٤) ميزانية اختيارية وقائمة أهلية للسائقين إن لزم. ٥) انشر بعد المراجعة. الإحالات والحملات الترويجية من القوائم الجانبية. إيقاف الحملة لا يحذف مكافآت سبق منحها.'
+                : '1) Choose audience (customer or driver). 2) Enter title and body. 3) Set rides required or cash reward. 4) Optional budget and eligible driver IDs. 5) Publish after review. Referrals and promotional campaigns are separate sidebar items. Pausing keeps rewards already earned.',
             style: const TextStyle(color: Color(0xFF667085)),
           ),
           const SizedBox(height: 16),

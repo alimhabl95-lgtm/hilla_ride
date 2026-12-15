@@ -9,10 +9,8 @@ import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
 import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
-import 'package:hilla_ride/core/services/driving_distance_service.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:hilla_ride/core/widgets/ui/app_ui.dart';
-import 'package:latlong2/latlong.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
@@ -152,14 +150,23 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
   }
 
   Future<void> _loadTrip(Ride ride) async {
-    final straight = TripDistanceLabel.between(
+    // Prefer the booked road distance already stored on the ride.
+    // Do not call Directions here — that duplicated getDrivingRoute cost
+    // on every offer popup (booking already priced the trip).
+    final roadKm = ride.distanceKm >= 0.05 ? ride.distanceKm : null;
+    final roadMinutes = roadKm == null
+        ? null
+        : (roadKm * 3).ceil().clamp(3, 90);
+    final shown = TripDistanceLabel.between(
       fromLat: ride.pickupLat,
       fromLng: ride.pickupLng,
       toLat: ride.destinationLat,
       toLng: ride.destinationLng,
       arabic: true,
+      roadKm: roadKm,
+      roadMinutes: roadMinutes,
     );
-    if (mounted) setState(() => _trip = straight);
+    if (mounted) setState(() => _trip = shown);
     try {
       final position = await Geolocator.getLastKnownPosition();
       if (position != null && mounted) {
@@ -171,23 +178,6 @@ class _DriverRideOfferDialogBodyState extends State<_DriverRideOfferDialogBody> 
         );
         if (km >= 0.015) setState(() => _driverToPickupKm = km);
       }
-    } catch (_) {}
-    try {
-      final info = await DrivingDistanceService().getDrivingRouteDetails(
-        LatLng(ride.pickupLat, ride.pickupLng),
-        LatLng(ride.destinationLat, ride.destinationLng),
-      );
-      if (!mounted) return;
-      final shown = TripDistanceLabel.between(
-        fromLat: ride.pickupLat,
-        fromLng: ride.pickupLng,
-        toLat: ride.destinationLat,
-        toLng: ride.destinationLng,
-        arabic: true,
-        roadKm: info.hasRoadMetrics ? info.distanceKm : null,
-        roadMinutes: info.hasRoadMetrics ? info.durationMinutes : null,
-      );
-      setState(() => _trip = shown ?? straight);
     } catch (_) {}
   }
 

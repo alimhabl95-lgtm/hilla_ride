@@ -486,6 +486,8 @@ function createRidesModule({
       completedDayCount: dayCount + 1,
       completedMonthKey: keys.monthKey,
       completedMonthCount: monthCount + 1,
+      // Leaderboard filters on monthlyMonthKey; keep it in sync with Baghdad month.
+      monthlyMonthKey: keys.monthKey,
       monthlyRideCount: monthCount + 1,
       earningsMonthKey: keys.monthKey,
       earningsMonthIqd: monthEarnings + Math.max(0, Math.trunc(earningsIqd) || 0),

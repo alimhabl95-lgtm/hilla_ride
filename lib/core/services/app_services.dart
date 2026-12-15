@@ -2112,14 +2112,11 @@ class RideService {
 
   Future<void> confirmCashCollected(String rideId) async {
     try {
+      // Cloud Function already bumps monthlyRideCount + monthlyMonthKey.
+      // Do not increment again from the client (double-counts the leaderboard).
       await _functions
           .httpsCallable('confirmCashCollected')
           .call({'rideId': rideId});
-      final latest = await _firestore.collection('rides').doc(rideId).get();
-      final driverId = latest.data()?['driverId'] as String?;
-      if (driverId != null && driverId.isNotEmpty) {
-        unawaited(_monthlyPrizeService.incrementDriverMonthlyRide(driverId));
-      }
     } catch (error) {
       _rethrowRideCallable(error);
     }

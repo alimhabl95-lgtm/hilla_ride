@@ -9,7 +9,9 @@ import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
 class AdminAssistantsPanel extends StatefulWidget {
-  const AdminAssistantsPanel({super.key});
+  const AdminAssistantsPanel({super.key, required this.adminUser});
+
+  final AppUser adminUser;
 
   @override
   State<AdminAssistantsPanel> createState() => _AdminAssistantsPanelState();
@@ -374,7 +376,27 @@ class _AdminAssistantsPanelState extends State<AdminAssistantsPanel> {
             ),
             const SizedBox(height: 8),
             Text(l10n.assistantsTabHint),
+            const SizedBox(height: 8),
+            Text(
+              l10n.localeName.startsWith('ar')
+                  ? 'إنشاء حساب مساعد وتفعيل الصلاحيات متاح لمدير النظام فقط حالياً. تسجيل الدخول للمساعد: البريد وكلمة المرور بعد الموافقة. لا تمنح صلاحية إدارة المساعدين للمساعدين.'
+                  : 'Creating assistants and approving permissions is manager-only today. Assistants sign in with email and password after approval. Do not grant manage-assistants to assistants.',
+              style: Theme.of(context).textTheme.bodyMedium,
+            ),
             const SizedBox(height: 24),
+            if (!widget.adminUser.isOwnerManager)
+              Card(
+                color: const Color(0xFFFFF8E1),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    l10n.localeName.startsWith('ar')
+                        ? 'حسابك مساعد: يمكنك مراجعة القائمة فقط. اطلب من المدير إنشاء أو الموافقة على المساعدين.'
+                        : 'Assistant account: view-only here. Ask a manager to create or approve assistants.',
+                  ),
+                ),
+              )
+            else
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),

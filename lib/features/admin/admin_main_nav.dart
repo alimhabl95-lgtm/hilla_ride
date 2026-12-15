@@ -25,6 +25,7 @@ enum AdminMainNav {
   announcements,
   commercialAds,
   competitions,
+  monthlyLeaderboard,
   campaigns,
   reports,
   costs,
@@ -51,6 +52,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.announcements:
       case AdminMainNav.commercialAds:
       case AdminMainNav.competitions:
+      case AdminMainNav.monthlyLeaderboard:
         return 'rewards';
       case AdminMainNav.campaigns:
         return 'campaigns';
@@ -139,6 +141,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'إدارة الإعلانات التجارية' : 'Commercial ads';
       case AdminMainNav.competitions:
         return isAr ? 'المسابقات' : 'Competitions';
+      case AdminMainNav.monthlyLeaderboard:
+        return isAr ? 'لوحة المتصدرين الشهرية' : 'Monthly leaderboard';
       case AdminMainNav.campaigns:
         return isAr ? 'العروض والحملات الترويجية' : 'Promotional campaigns';
       case AdminMainNav.reports:
@@ -152,7 +156,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.appUpdates:
         return isAr ? 'إدارة تحديثات التطبيق' : 'App updates';
       case AdminMainNav.settings:
-        return isAr ? 'الصلاحيات والإعدادات' : 'Permissions & settings';
+        return isAr ? 'إدارة النظام' : 'System management';
     }
   }
 
@@ -200,6 +204,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.storefront_outlined;
       case AdminMainNav.competitions:
         return Icons.emoji_events_outlined;
+      case AdminMainNav.monthlyLeaderboard:
+        return Icons.leaderboard_outlined;
       case AdminMainNav.campaigns:
         return Icons.card_giftcard;
       case AdminMainNav.reports:
@@ -252,6 +258,10 @@ extension AdminMainNavX on AdminMainNav {
             can(AdminPermissions.appSettings);
       case AdminMainNav.competitions:
         return can(AdminPermissions.notifications) ||
+            can(AdminPermissions.rewards) ||
+            can(AdminPermissions.appSettings);
+      case AdminMainNav.monthlyLeaderboard:
+        return can(AdminPermissions.monthlyLeaderboard) ||
             can(AdminPermissions.rewards) ||
             can(AdminPermissions.appSettings);
       case AdminMainNav.campaigns:

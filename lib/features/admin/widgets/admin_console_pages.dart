@@ -63,7 +63,10 @@ class AdminSettingsWorkspace extends StatelessWidget {
       tabs.add((isAr ? 'إعدادات التطبيق' : 'App settings', const AdminAppSettingsPanel()));
     }
     if (u.hasAdminPermission(AdminPermissions.manageAssistants)) {
-      tabs.add((isAr ? 'الصلاحيات' : 'Permissions', const AdminAssistantsPanel()));
+      tabs.add((
+        isAr ? 'الصلاحيات' : 'Permissions',
+        AdminAssistantsPanel(adminUser: u),
+      ));
     }
     if (u.hasAdminPermission(AdminPermissions.auditLog)) {
       tabs.add((isAr ? 'سجل التدقيق' : 'Audit log', const AdminAuditLogPanel()));

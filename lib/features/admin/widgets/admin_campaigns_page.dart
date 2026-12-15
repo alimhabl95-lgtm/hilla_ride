@@ -94,9 +94,15 @@ class _AdminCampaignsPageState extends State<AdminCampaignsPage> {
       });
     } catch (error) {
       if (!mounted) return;
+      final text = '$error';
+      final denied = text.contains('permission-denied') ||
+          text.contains('PERMISSION_DENIED');
       setState(() {
         _loading = false;
-        _error = '$error';
+        // Do not weaken rules: explain access and undeployed-rules cases.
+        _error = denied
+            ? 'رفض الوصول إلى الحملات. يلزم صلاحية التسعير أو الإعدادات أو النظرة العامة، وأن تكون قواعد Firestore للحملات منشورة على الإنتاج. لم يتم تخفيف القواعد.'
+            : text;
       });
     }
   }

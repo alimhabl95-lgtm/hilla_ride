@@ -742,11 +742,9 @@ class NotificationService {
 
     setPendingDriverOffer(ride);
     unawaited(unlockAudioIfNeeded());
-    // iOS can keep this process awake for location and then swallow the
-    // system banner. Post one local notification with the phone sound.
-    if (!appInForeground && defaultTargetPlatform == TargetPlatform.iOS) {
-      unawaited(_presentBackgroundDriverOffer(ride.id));
-    }
+    // Firestore fallback when FCM was missed: still ring + vibrate via the
+    // local notification channel (same path as data-only Android pushes).
+    unawaited(_presentBackgroundDriverOffer(ride.id));
   }
 
   static Future<void> _presentBackgroundDriverOffer(String rideId) async {

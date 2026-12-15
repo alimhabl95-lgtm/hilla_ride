@@ -72,7 +72,7 @@ Future<void> showAdminMoreMenu(BuildContext context, AppUser adminUser) {
                 leading: const Icon(Icons.admin_panel_settings_outlined),
                 title: Text(isAr ? 'مساعدو الإدارة' : 'Assistants'),
                 onTap: () => openPanel(
-                  const AdminAssistantsPanel(),
+                  AdminAssistantsPanel(adminUser: adminUser),
                   isAr ? 'مساعدو الإدارة' : 'Assistants',
                 ),
               ),
