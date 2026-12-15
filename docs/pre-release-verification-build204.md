@@ -165,13 +165,68 @@ This verification run performed **zero** production deploys.
 
 ---
 
-## 7. Go / no-go
+## 7. Remaining verification (Build 204 follow-up)
+
+### 7.1 Assistant login / create (completed without prod writes)
+
+| Check | Result |
+| --- | --- |
+| `createAssistant` managers-only in source | **PASS** (`assistant_campaign_permissions.test.js`) |
+| Assistant allow-list includes notifications/appSettings/reports; excludes manageAssistants | **PASS** |
+| Manager-only create UI + Arabic login instructions | **PASS** (code) |
+| Live create/login on production Auth | **NOT EXECUTED** (would mutate prod users) — use test manager on staging host after admin hosting publish |
+
+### 7.2 Campaign permissions
+
+| Check | Result |
+| --- | --- |
+| Repo rules: write = pricing \|\| appSettings \|\| overview | **PASS** (source rules) |
+| Rewards/promoCodes alone cannot write campaigns | **PASS** |
+| Client Arabic deny copy; no rule weakening | **PASS** |
+| Production rules published? | **UNKNOWN / likely gap** — live deny until additive rules deploy approved; master switch stays **off** |
+
+### 7.3 iOS Build 204 confirmation
+
+| Check | Result |
+| --- | --- |
+| `codemagic.yaml` BUILD_NUMBER | **204**, `submit_to_testflight: false` |
+| Push to `dev/1.1.4-customer-campaigns` | **Done** (`813189b`) |
+| GitHub check-runs for Codemagic | **None posted** (`total_count: 0`) |
+| Codemagic UI confirmation | **PENDING** — sign in at codemagic.io and confirm workflow **Hello Tuk-Tuk Flutter iOS** for commit `813189b` / build 204 |
+
+### 7.4 Physical driver notification tests
+
+| Check | Result |
+| --- | --- |
+| No phone/emulator attached to this machine | **BLOCKED** (`flutter devices` = Windows + Edge only) |
+| Code: channel sound+vibrate; Firestore fallback posts local notification | **PASS** (static review) |
+| Device matrix FG / BG / locked | **PENDING** — install `Desktop\hilla_ride_candidate_204\hilla_ride-1.1.4+204.apk` on a test driver |
+
+**Device script (test accounts only):**  
+1) Driver online with notifications + battery unrestricted.  
+2) Customer creates ride in same area.  
+3) Foreground: expect dialog + sound/vibrate.  
+4) Background app: expect tray alert with sound.  
+5) Locked screen: expect heads-up/public notification (OEM-dependent).  
+6) Ops: ride doc has driver in `notifiedDriverIds`; if missing → notification failure, not inactivity.
+
+### 7.5 Divided-road / missing U-turn investigation
+
+See `docs/proposal-divided-road-uturn-routing.md` (investigation only).  
+Probe highlight: Route 8 short cross **0.26 km** straight → **1.86 km** drive (~7×) with no shorter alternative; blind waypoints can worsen Qasim→Madhatiyah. Prefer keep one-call shortest; optional curated median openings later (≤1 extra call, approved only).
+
+---
+
+## 8. Go / no-go
 
 | Gate | Status |
 | --- | --- |
 | Automated booking/admin/notification classification | **GO** |
+| Assistant/campaign permission logic (source) | **GO** |
 | Directions cost reduction (offer dialog) | **GO** |
+| Codemagic iOS 204 artifact confirmed in UI | **NO-GO until Codemagic login confirm** |
 | Physical notification matrix on 204 | **NO-GO until device QA** |
 | Production functions deploy | **NO-GO until approval** |
 | Promotion activation | **NO-GO** |
 | Store replace 1.1.3 | **NO-GO until CF + device QA + approval** |
+| U-turn routing change | **NO-GO** (investigation only) |
