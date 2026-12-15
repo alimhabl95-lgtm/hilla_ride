@@ -69,12 +69,16 @@ class MapsConfig {
   /// Test-build only. Set with:
   /// `--dart-define=HILLA_TEST_ROUTE_MODE=walking`
   /// Default / unset keeps production Cloud Function driving routes.
-  /// Never enable in published 1.1.3 store builds.
+  /// Release/AOT store builds always keep driving (never walking), even if a
+  /// dart-define is accidentally passed — critical at million-user scale.
   static const String testRouteMode = String.fromEnvironment(
     'HILLA_TEST_ROUTE_MODE',
     defaultValue: '',
   );
 
-  static bool get useWalkingRouteTest =>
-      testRouteMode.trim().toLowerCase() == 'walking';
+  static bool get useWalkingRouteTest {
+    const isProduct = bool.fromEnvironment('dart.vm.product');
+    if (isProduct) return false;
+    return testRouteMode.trim().toLowerCase() == 'walking';
+  }
 }

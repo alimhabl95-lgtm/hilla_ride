@@ -91,6 +91,29 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
   }
 
   Future<void> _loadRoute() async {
+    // Show the booked road distance immediately (no wait / no wrong estimate).
+    final bookedKm = widget.ride.distanceKm;
+    if (bookedKm >= 0.05 && mounted) {
+      final bookedMinutes = (bookedKm * 3).ceil().clamp(3, 90);
+      final booked = TripDistanceLabel.between(
+        fromLat: _pickup.latitude,
+        fromLng: _pickup.longitude,
+        toLat: _destination.latitude,
+        toLng: _destination.longitude,
+        arabic: true,
+        roadKm: bookedKm,
+        roadMinutes: bookedMinutes,
+      );
+      setState(() {
+        _etaMinutes = booked?.durationMinutes;
+        _distanceKm = booked?.distanceKm;
+        _routeApproximate = booked?.approximate ?? false;
+        if (_routePoints.isEmpty) {
+          _routePoints = [_pickup, _destination];
+        }
+      });
+    }
+
     DrivingRouteInfo? info;
     try {
       final origin = ll.LatLng(_pickup.latitude, _pickup.longitude);
@@ -104,9 +127,12 @@ class _CustomerRideWaitingMapViewState extends State<CustomerRideWaitingMapView>
       toLat: _destination.latitude,
       toLng: _destination.longitude,
       arabic: true,
-      roadKm: info != null && info.hasRoadMetrics ? info.distanceKm : null,
-      roadMinutes:
-          info != null && info.hasRoadMetrics ? info.durationMinutes : null,
+      roadKm: info != null && info.hasRoadMetrics
+          ? info.distanceKm
+          : (bookedKm >= 0.05 ? bookedKm : null),
+      roadMinutes: info != null && info.hasRoadMetrics
+          ? info.durationMinutes
+          : (bookedKm >= 0.05 ? (bookedKm * 3).ceil().clamp(3, 90) : null),
     );
     setState(() {
       _etaMinutes = shown?.durationMinutes;

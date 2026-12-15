@@ -85,8 +85,11 @@ class DrivingDistanceService {
         '${destination.latitude.toStringAsFixed(3)},${destination.longitude.toStringAsFixed(3)}|'
         '$languageCode|$routeMode';
     final cached = _routeCache[cacheKey];
+    // Longer TTL cuts duplicate Directions/callable load when many users
+    // refresh maps during the same trip without stale fare quotes (fare uses
+    // a separate booking call path).
     if (cached != null &&
-        DateTime.now().difference(cached.at) < const Duration(seconds: 20) &&
+        DateTime.now().difference(cached.at) < const Duration(seconds: 45) &&
         cached.info.isRoadRoute) {
       return cached.info;
     }
