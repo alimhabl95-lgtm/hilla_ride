@@ -103,6 +103,12 @@ class _FailureTile extends StatelessWidget {
     if (code.contains('outside_area')) {
       return isAr ? 'خارج منطقة الخدمة' : 'Outside the service area';
     }
+    if (code.contains('invalid_distance')) {
+      return isAr ? 'مسافة طريق غير صالحة' : 'Invalid road distance';
+    }
+    if (code.contains('out_of_service')) {
+      return isAr ? 'تجاوز الحد الأقصى للمسافة' : 'Over maximum trip distance';
+    }
     if (code.contains('location_required') || code.contains('location_stale')) {
       return isAr ? 'الموقع مطلوب أو قديم' : 'Location required or stale';
     }

@@ -47,3 +47,32 @@ test("a published app that omits the GPS fix is not rejected", async () => {
   });
   assert.equal(result.legacyClient, true);
 });
+
+test("fare quotes without customer GPS still validate pickup and destination areas", async () => {
+  const { assertFareRouteAllowed } = require("../service_area_gate");
+  const db = {
+    collection() {
+      return {
+        async get() {
+          return { forEach() {} };
+        },
+      };
+    },
+  };
+  await assertFareRouteAllowed({
+    db,
+    data: { purpose: "fare" },
+    origin: { lat: 32.3014, lng: 44.6892 },
+    destination: { lat: 32.3964, lng: 44.6536 },
+  });
+  await assert.rejects(
+    () =>
+      assertFareRouteAllowed({
+        db,
+        data: { purpose: "fare" },
+        origin: { lat: 33.3152, lng: 44.3661 },
+        destination: { lat: 32.3964, lng: 44.6536 },
+      }),
+    (err) => err && err.message === "outside_area",
+  );
+});

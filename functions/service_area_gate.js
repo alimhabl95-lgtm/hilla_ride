@@ -176,11 +176,21 @@ async function assertCustomerCanBook({
 
 async function assertFareRouteAllowed({ db, data, origin, destination }) {
   if (String(data.purpose || "") !== "fare") return;
+  const areas = await loadActiveAreas(db);
+  // Pickup / destination must be inside an active area. This is the
+  // bookable-route check and must not depend on a fresh GPS fix.
+  if (!resolveArea(origin.lat, origin.lng, areas)) reject("outside_area");
+  if (!resolveArea(destination.lat, destination.lng, areas)) reject("outside_area");
+
   const lat = Number(data.customerLat);
   const lng = Number(data.customerLng);
+  // Fare quotes often omit customer GPS (createRide still enforces it via
+  // assertCustomerCanBook). Requiring GPS here forced location_required on
+  // every quote, which the client mis-handled as a failed / out-of-area route.
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
   const accuracy = Number(data.customerAccuracyM);
   const at = Number(data.customerLocationAt);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) reject("location_required");
   if (!Number.isFinite(accuracy) || accuracy <= 0 || accuracy > 1000) {
     reject("location_inaccurate");
   }
@@ -188,10 +198,7 @@ async function assertFareRouteAllowed({ db, data, origin, destination }) {
   if (!Number.isFinite(at) || at > now + 60000 || now - at > 3 * 60 * 1000) {
     reject("location_stale");
   }
-  const areas = await loadActiveAreas(db);
   if (!resolveArea(lat, lng, areas)) reject("outside_area");
-  if (!resolveArea(origin.lat, origin.lng, areas)) reject("outside_area");
-  if (!resolveArea(destination.lat, destination.lng, areas)) reject("outside_area");
 }
 
 function ringCentroid(ring) {

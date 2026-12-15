@@ -26,6 +26,26 @@ test("short measured distance is not inflated into the next bracket", () => {
   assert.equal(km, 0.6);
 });
 
+test("winding Babil roads under the trip cap are accepted", () => {
+  // Mgmt sample: ~8.4 km road on ~4.1 km straight (old gate rejected).
+  assert.equal(quoteDistanceKm({ clientKm: 8.42, straightKm: 4.14 }), 8.42);
+  // Al-Shomali: ~1.675 km road on ~0.55 km straight (old gate rejected).
+  assert.equal(quoteDistanceKm({ clientKm: 1.675, straightKm: 0.55 }), 1.675);
+  // Shortest Qasim → Madhatiyah after Build 202.
+  assert.equal(quoteDistanceKm({ clientKm: 13.51, straightKm: 11.08 }), 13.51);
+});
+
+test("extreme highway loops and over-cap distances stay rejected", () => {
+  // Default Qasim → Madhatiyah loop (~34 km) exceeds the 20 km trip cap.
+  assert.equal(quoteDistanceKm({ clientKm: 34.57, straightKm: 11.08 }), null);
+  // Inflated short-trip fraud attempt.
+  assert.equal(quoteDistanceKm({ clientKm: 19.5, straightKm: 2.0 }), null);
+  assert.equal(
+    quoteDistanceKm({ clientKm: 21, straightKm: 15, maxTripKm: 20 }),
+    null,
+  );
+});
+
 const shomali = {
   maxDistanceKm: 15,
   brackets: [

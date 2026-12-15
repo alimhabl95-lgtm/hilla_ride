@@ -402,6 +402,13 @@ class _BookRideScreenState extends State<BookRideScreen> {
                     ? 'المنطقة خارج ساعات العمل الآن'
                     : 'This area is outside operating hours',
               'outside_area' => l10n.searchOutsideRegion,
+              'invalid_distance' =>
+                isAr
+                    ? 'مسافة الطريق غير صالحة لهذا المشوار. أعد اختيار الموقعين.'
+                    : 'The road distance is not valid for this trip. Pick the locations again.',
+              'out_of_service' => l10n.maxDistanceLimit(
+                _maxDistanceKm.toStringAsFixed(2),
+              ),
               'location_required' || 'location_stale' =>
                 isAr
                     ? 'يلزم تحديد موقعك الحالي قبل إكمال الحجز'
@@ -548,16 +555,20 @@ class _BookRideScreenState extends State<BookRideScreen> {
                             : 'This service area is not accepting new requests',
                         details: [_distanceText(l10n, quote)],
                       )
+                    else if (quote != null &&
+                        quote.block == RideQuoteBlock.distanceLimit)
+                      _ErrorState(
+                        icon: Icons.straighten,
+                        message: l10n.maxDistanceLimit(
+                          _maxDistanceKm.toStringAsFixed(2),
+                        ),
+                        details: [_distanceText(l10n, quote)],
+                      )
                     else if (quote != null && quote.outOfService)
                       _ErrorState(
                         icon: Icons.block,
                         message: l10n.outOfServiceZone,
-                        details: [
-                          l10n.maxDistanceLimit(
-                            _maxDistanceKm.toStringAsFixed(2),
-                          ),
-                          _distanceText(l10n, quote),
-                        ],
+                        details: [_distanceText(l10n, quote)],
                       )
                     else if (quote != null && quote.fareIqd != null) ...[
                       AppCard(

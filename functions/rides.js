@@ -348,13 +348,6 @@ function createRidesModule({
       return;
     }
 
-    const straightKm = haversineKm(pickupLat, pickupLng, destinationLat, destinationLng);
-    const clientKm = Number(distanceKm) || 0;
-    const quoteKm = quoteDistanceKm({ clientKm, straightKm });
-    if (quoteKm == null) {
-      throw new functions.https.HttpsError("invalid-argument", "invalid_distance");
-    }
-
     const localPricing = await loadPricingConfig(districtId, subDistrictId);
     const destinationAreaId = await resolveActiveAreaId(destinationLat, destinationLng);
     const category = pricingCategory({
@@ -365,6 +358,21 @@ function createRidesModule({
       ? await loadCrossAreaPricing(subDistrictId)
       : null;
     const pricing = crossArea || localPricing;
+
+    const straightKm = haversineKm(pickupLat, pickupLng, destinationLat, destinationLng);
+    const clientKm = Number(distanceKm) || 0;
+    const quoteKm = quoteDistanceKm({
+      clientKm,
+      straightKm,
+      maxTripKm: resolveMaxTripDistanceKm({
+        areaMaxDistanceKm: pricing && pricing.maxDistanceKm,
+        globalMaxTripDistanceKm: pricing && pricing.maxTripDistanceKm,
+      }),
+    });
+    if (quoteKm == null) {
+      throw new functions.https.HttpsError("invalid-argument", "invalid_distance");
+    }
+
     const quote = quoteFareFromDistanceKm(quoteKm, pricing);
     if (!quote.ok) {
       throw new functions.https.HttpsError("failed-precondition", "out_of_service");

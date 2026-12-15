@@ -759,7 +759,25 @@ class PricingService {
         destination,
         fareGuard: fareGuard,
       );
-    } catch (_) {
+    } catch (error) {
+      final text = error.toString();
+      // Do not convert real area blocks into a straight-line estimate — that
+      // produced wrong quotes and looked like an outside-area failure later.
+      if (text.contains('outside_area')) {
+        return RideQuote(
+          distanceKm: straightKm,
+          durationMinutes: 0,
+          outOfService: true,
+          isEstimatedDistance: true,
+          block: RideQuoteBlock.outsideArea,
+        );
+      }
+      if (text.contains('location_required') ||
+          text.contains('location_stale') ||
+          text.contains('location_inaccurate') ||
+          text.contains('area_mismatch')) {
+        rethrow;
+      }
       route = _drivingDistanceService.estimateRouteSync(pickup, destination);
     }
 

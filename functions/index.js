@@ -2233,7 +2233,9 @@ exports.getDrivingRoute = functions.https.onCall(async (data, context) => {
   };
 });
 
-exports.sendBroadcast = functions.https.onCall(async (data, context) => {
+exports.sendBroadcast = functions
+  .runWith({ timeoutSeconds: 300, memory: "512MB" })
+  .https.onCall(async (data, context) => {
   await assertAdminPermissionAny(context, ["notifications", "overview"]);
 
   const payload = parseCallableData(data);
@@ -2352,16 +2354,23 @@ exports.sendBroadcast = functions.https.onCall(async (data, context) => {
     }
   }
 
+  const tokenList = [...tokens];
   let sent = 0;
-  for (const token of tokens) {
-    const ok = await sendToToken(
-      token,
-      title,
-      body,
-      { type: "admin_broadcast", audience },
-      "default",
+  const batchSize = 25;
+  for (let i = 0; i < tokenList.length; i += batchSize) {
+    const batch = tokenList.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((token) =>
+        sendToToken(
+          token,
+          title,
+          body,
+          { type: "admin_broadcast", audience },
+          "default",
+        ),
+      ),
     );
-    if (ok) sent += 1;
+    sent += results.filter(Boolean).length;
   }
 
   await admin.firestore().collection("announcements").add({

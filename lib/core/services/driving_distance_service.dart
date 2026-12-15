@@ -79,15 +79,49 @@ class DrivingDistanceService {
       return _estimateFromStraightLine(origin, destination);
     }
 
+    final routeMode = MapsConfig.useWalkingRouteTest ? 'walking' : 'driving';
     final cacheKey =
         '${origin.latitude.toStringAsFixed(3)},${origin.longitude.toStringAsFixed(3)}|'
         '${destination.latitude.toStringAsFixed(3)},${destination.longitude.toStringAsFixed(3)}|'
-        '$languageCode';
+        '$languageCode|$routeMode';
     final cached = _routeCache[cacheKey];
     if (cached != null &&
         DateTime.now().difference(cached.at) < const Duration(seconds: 20) &&
         cached.info.isRoadRoute) {
       return cached.info;
+    }
+
+    // 1.1.4 test builds only: walking Directions on-device. Production
+    // getDrivingRoute stays driving for published 1.1.3. Fare-area checks
+    // still call the cloud function when fareGuard is set; metrics come from walking.
+    if (MapsConfig.useWalkingRouteTest && !kIsWeb) {
+      if (fareGuard != null) {
+        try {
+          await _tryCloudFunctionRouteDetails(
+            origin,
+            destination,
+            languageCode: languageCode,
+            fareGuard: fareGuard,
+          );
+        } catch (error) {
+          if (_isServiceAreaBlock(error)) rethrow;
+        }
+      }
+      final key = MapsConfig.placesWebApiKey;
+      final walking = await _tryDirectionsRouteDetails(
+        origin,
+        destination,
+        key,
+        languageCode: languageCode,
+        mode: 'walking',
+      );
+      if (walking != null && walking.hasRoadMetrics) {
+        if (walking.isRoadRoute) {
+          _routeCache[cacheKey] = (info: walking, at: DateTime.now());
+        }
+        return walking;
+      }
+      return _estimateFromStraightLine(origin, destination);
     }
 
     DrivingRouteInfo? cloudRoute;
@@ -138,6 +172,7 @@ class DrivingDistanceService {
         destination,
         key,
         languageCode: languageCode,
+        mode: routeMode,
       );
       if (directions != null) {
         if (directions.isRoadRoute) {
@@ -226,11 +261,12 @@ class DrivingDistanceService {
     LatLng destination,
     String key, {
     String languageCode = 'ar',
+    String mode = 'driving',
   }) async {
     final uri = Uri.https('maps.googleapis.com', '/maps/api/directions/json', {
       'origin': '${origin.latitude},${origin.longitude}',
       'destination': '${destination.latitude},${destination.longitude}',
-      'mode': 'driving',
+      'mode': mode,
       'key': key,
       'region': 'iq',
       'language': languageCode,

@@ -65,4 +65,16 @@ class MapsConfig {
   static bool get isConfigured =>
       googleMapsApiKey.isNotEmpty &&
       googleMapsApiKey != 'YOUR_GOOGLE_MAPS_API_KEY';
+
+  /// Test-build only. Set with:
+  /// `--dart-define=HILLA_TEST_ROUTE_MODE=walking`
+  /// Default / unset keeps production Cloud Function driving routes.
+  /// Never enable in published 1.1.3 store builds.
+  static const String testRouteMode = String.fromEnvironment(
+    'HILLA_TEST_ROUTE_MODE',
+    defaultValue: '',
+  );
+
+  static bool get useWalkingRouteTest =>
+      testRouteMode.trim().toLowerCase() == 'walking';
 }

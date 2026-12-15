@@ -78,12 +78,31 @@ function uncoveredPricingTables({ maxTripDistanceKm, tables }) {
   return gaps;
 }
 
-/** Prefer the customer's measured distance when it is plausible. */
-function quoteDistanceKm({ clientKm, straightKm }) {
+/**
+ * Prefer the customer's measured road distance when it is plausible.
+ *
+ * Babil tuk-tuk roads often wind well above straight×1.3 (canals, one-ways).
+ * The old straight×1.3×1.35 gate rejected valid roads (e.g. ~8.4 km on ~4.1
+ * straight, ~1.7 km on ~0.55 straight). Allow up to ~3.5× straight (+1 km),
+ * but never above the bookable trip cap — extreme highway loops (~35 km on
+ * ~11 km straight) still fail here and/or via quoteFareFromDistanceKm.
+ */
+function quoteDistanceKm({
+  clientKm,
+  straightKm,
+  maxTripKm = DEFAULT_MAX_TRIP_KM,
+} = {}) {
   const client = Number(clientKm) || 0;
   const straight = Number(straightKm) || 0;
   const estimatedRoad = straight * 1.3;
-  if (client <= 0 || client > estimatedRoad * 1.35 + 0.5) return null;
+  if (client <= 0) return null;
+
+  const tripCap = Number(maxTripKm);
+  const cap =
+    Number.isFinite(tripCap) && tripCap > 0 ? tripCap : DEFAULT_MAX_TRIP_KM;
+  const windingMax = Math.max(straight * 3.5 + 1.0, estimatedRoad * 2.2 + 0.5);
+  const maxPlausible = Math.min(cap + 0.5, windingMax);
+  if (client > maxPlausible) return null;
   if (client + 0.05 < straight * 0.75) return estimatedRoad;
   return client;
 }
