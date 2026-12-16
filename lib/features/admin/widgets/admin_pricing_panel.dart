@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/constants/babil_regions.dart';
+import 'package:hilla_ride/core/models/cross_area_pricing.dart';
 import 'package:hilla_ride/core/models/pricing_config.dart';
 import 'package:hilla_ride/core/models/service_area_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -242,34 +243,27 @@ class _AdminPricingPanelState extends State<AdminPricingPanel> {
       return;
     }
 
+    final issues = validatePricingBrackets(
+      brackets: config.brackets,
+      maxDistanceKm: config.maxDistanceKm,
+    );
+    if (issues.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.pricingInvalidValues)),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
     try {
       final pricing = context.read<AppState>().pricingService;
-      final gaps = await pricing.coverageGaps(
-        config.maxDistanceKm,
-        replaceTableId: _pricingDocId(),
-        replacement: config.brackets,
-      );
-      if (gaps.isNotEmpty) {
-        if (!mounted) return;
-        _showCoverageWarning(gaps);
-        return;
-      }
+      // Save only this area table. The dedicated max-distance control updates
+      // the global trip cap separately so legacy tables cannot block area saves.
       await pricing.saveConfig(
             districtId: _selectedDistrictId,
             subDistrictId: _selectedSubDistrictId,
             config: config,
           );
-      try {
-        await pricing.saveMaxTripDistanceKm(config.maxDistanceKm);
-      } on TripDistanceNotCovered catch (error) {
-        if (!mounted) return;
-        _showCoverageWarning(error.gaps);
-        return;
-      } catch (_) {
-        // Area brackets were saved. The dedicated trip cap is retried from
-        // its own button if the global write is unavailable.
-      }
 
       if (!mounted) return;
       setState(() {

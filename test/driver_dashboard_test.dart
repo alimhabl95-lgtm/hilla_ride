@@ -59,7 +59,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('لوحة السائق'), findsOneWidget);
+    expect(find.text('Hello TukTuk'), findsOneWidget);
     expect(find.text('أهلاً بك، كابتن'), findsOneWidget);
     expect(find.text('Ali'), findsOneWidget);
     expect(find.text('غير متصل'), findsOneWidget);
@@ -67,7 +67,7 @@ void main() {
     await tester.tap(find.byTooltip('المحفظة'));
     await tester.tap(find.byTooltip('القائمة'));
     await tester.tap(find.text('تغيير'));
-    await tester.tap(find.text('ابدأ استقبال الطلبات'));
+    await tester.tap(find.text('مغلق'));
     expect(events, ['wallet', 'menu', 'area', 'true']);
     expect(find.text('غير متصل'), findsOneWidget);
   });
@@ -100,7 +100,7 @@ void main() {
 
       await pumpCard(online: true);
       expect(find.text('Online'), findsOneWidget);
-      await tester.tap(find.text('Stop working'));
+      await tester.tap(find.text('Open'));
       expect(toggles, [false]);
       final action = find.byKey(const ValueKey('driver-availability-action'));
       await pumpCard(online: true, updating: true);

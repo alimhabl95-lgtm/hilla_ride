@@ -20,9 +20,43 @@ import UserNotifications
 
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self
+      let accept = UNNotificationAction(
+        identifier: "accept_ride",
+        title: "قبول الرحلة",
+        options: [.foreground]
+      )
+      let reject = UNNotificationAction(
+        identifier: "reject_ride",
+        title: "رفض",
+        options: [.destructive]
+      )
+      let category = UNNotificationCategory(
+        identifier: "ride_request",
+        actions: [accept, reject],
+        intentIdentifiers: [],
+        options: []
+      )
+      UNUserNotificationCenter.current().setNotificationCategories([category])
     }
     application.registerForRemoteNotifications()
     return launched
+  }
+
+  override func userNotificationCenter(
+    _ center: UNUserNotificationCenter,
+    didReceive response: UNNotificationResponse,
+    withCompletionHandler completionHandler: @escaping () -> Void
+  ) {
+    let action = response.actionIdentifier
+    if action == "accept_ride" || action == "reject_ride" {
+      let info = response.notification.request.content.userInfo
+      let rideId = (info["rideId"] as? String) ?? ""
+      if !rideId.isEmpty {
+        UserDefaults.standard.set(rideId, forKey: "hilla_pending_ride_id")
+        UserDefaults.standard.set(action == "accept_ride" ? "accept" : "reject", forKey: "hilla_pending_ride_action")
+      }
+    }
+    super.userNotificationCenter(center, didReceive: response, withCompletionHandler: completionHandler)
   }
 
   override func userNotificationCenter(
@@ -48,6 +82,24 @@ import UserNotifications
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     SafePluginRegistrant.register(with: engineBridge.pluginRegistry)
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HillaRideOverlay") {
+      let channel = FlutterMethodChannel(name: "hilla_ride/ride_overlay", binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "consumeAction" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let rideId = UserDefaults.standard.string(forKey: "hilla_pending_ride_id") ?? ""
+        let action = UserDefaults.standard.string(forKey: "hilla_pending_ride_action") ?? ""
+        UserDefaults.standard.removeObject(forKey: "hilla_pending_ride_id")
+        UserDefaults.standard.removeObject(forKey: "hilla_pending_ride_action")
+        if rideId.isEmpty || action.isEmpty {
+          result(nil)
+        } else {
+          result(["rideId": rideId, "action": action])
+        }
+      }
+    }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HillaShare") {
       let channel = FlutterMethodChannel(name: "hilla_ride/share", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { call, result in

@@ -373,6 +373,8 @@ class PricingService {
   }) async {
     final sub = subDistrictId?.trim();
     final cacheKey = _configCacheKey(districtId, sub);
+    final tableId = _pricingTableId(districtId, sub);
+    final ref = _pricingDocRef(districtId: districtId, subDistrictId: sub);
     final payload = {
       'districtId': districtId,
       if (sub != null && sub.isNotEmpty) 'subDistrictId': sub,
@@ -386,7 +388,7 @@ class PricingService {
       await callable.call(payload);
       _configCache[cacheKey] = config;
       await _recordPricingHistory(
-        tableId: _pricingTableId(districtId, sub),
+        tableId: tableId,
         category: 'local',
         config: config,
       );
@@ -394,6 +396,23 @@ class PricingService {
     } on FirebaseFunctionsException catch (error) {
       if (error.code == 'unauthenticated') {
         rethrow;
+      }
+      // Deployed savePricingConfig validates + writes the area doc, then may
+      // fail while syncing the global trip cap. Accept the area write when
+      // the server document is present; do not skip security rules.
+      if (error.code == 'failed-precondition' &&
+          (error.message ?? '').contains('max_trip_distance_not_covered')) {
+        final verify = await ref.get(const GetOptions(source: Source.server));
+        if (verify.exists && verify.data() != null) {
+          final saved = PricingConfig.fromMap(verify.data()!);
+          _configCache[cacheKey] = saved;
+          await _recordPricingHistory(
+            tableId: tableId,
+            category: 'local',
+            config: saved,
+          );
+          return;
+        }
       }
       if (kDebugMode) {
         debugPrint(
@@ -407,7 +426,6 @@ class PricingService {
       }
     }
 
-    final ref = _pricingDocRef(districtId: districtId, subDistrictId: sub);
     final firestorePayload = {
       ...config.toMap(),
       'districtId': districtId,
@@ -437,7 +455,7 @@ class PricingService {
 
       _configCache[cacheKey] = saved;
       await _recordPricingHistory(
-        tableId: _pricingTableId(districtId, sub),
+        tableId: tableId,
         category: 'local',
         config: saved,
       );
@@ -456,29 +474,64 @@ class PricingService {
     );
   }
 
+  /// Explicit pricing/cross-area doc ids only. Never list all of `config`
+  /// (unreadable siblings such as `rideCounter` deny the whole query).
+  static Set<String> buildKnownPricingTableIds({
+    ServiceAreaCatalog? catalog,
+  }) {
+    final areas = catalog ?? ServiceAreaCatalog.instance;
+    final ids = <String>{
+      'pricing',
+      'pricing_hilla',
+      crossAreaDocId,
+    };
+    for (final district in areas.districtsForProvince(null)) {
+      ids.add('pricing_${district.id}');
+      for (final sub in areas.subsForDistrict(district.id)) {
+        ids.add('pricing_${district.id}_${sub.id}');
+        ids.add('cross_area_pricing_${sub.id}');
+      }
+    }
+    for (final pair in standardDirectionalRoutePairs) {
+      final id = crossAreaPairDocId(pair.$1, pair.$2);
+      if (id.isNotEmpty) ids.add(id);
+    }
+    return ids;
+  }
+
+  Set<String> knownPricingTableIds() => buildKnownPricingTableIds();
+
   Future<Map<String, List<PricingBracket>>> loadPricingBracketTables({
     String? replaceTableId,
     List<PricingBracket>? replacement,
   }) async {
-    final snap = await _firestore.collection('config').get();
     final tables = <String, List<PricingBracket>>{};
-    for (final doc in snap.docs) {
-      final id = doc.id;
-      final isLocal = id == 'pricing' || id.startsWith('pricing_');
-      final isCrossArea =
-          id == crossAreaDocId || id.startsWith('${crossAreaDocId}_');
-      if (!isLocal && !isCrossArea) continue;
-      final raw = doc.data()['brackets'];
-      if (raw is! List || raw.isEmpty) continue;
-      final brackets = <PricingBracket>[];
-      for (final item in raw) {
-        if (item is! Map) continue;
-        brackets.add(
-          PricingBracket.fromMap(Map<String, dynamic>.from(item)),
-        );
-      }
-      if (brackets.isNotEmpty) tables[id] = brackets;
+    final ids = knownPricingTableIds();
+    if (replaceTableId != null && replaceTableId.trim().isNotEmpty) {
+      ids.add(replaceTableId.trim());
     }
+    final reads = ids.map((id) async {
+      try {
+        final snap =
+            await _firestore.collection('config').doc(id).get();
+        if (!snap.exists || snap.data() == null) return;
+        final raw = snap.data()!['brackets'];
+        if (raw is! List || raw.isEmpty) return;
+        final brackets = <PricingBracket>[];
+        for (final item in raw) {
+          if (item is! Map) continue;
+          brackets.add(
+            PricingBracket.fromMap(Map<String, dynamic>.from(item)),
+          );
+        }
+        if (brackets.isNotEmpty) tables[id] = brackets;
+      } catch (error) {
+        if (kDebugMode) {
+          debugPrint('Pricing table read failed for $id: $error');
+        }
+      }
+    });
+    await Future.wait(reads);
     if (replaceTableId != null && replacement != null) {
       tables[replaceTableId] = replacement;
     }
@@ -681,12 +734,15 @@ class PricingService {
       SetOptions(merge: true),
     );
 
-    final snap = await _firestore.collection('config').get();
+    final localTableIds = knownPricingTableIds()
+        .where((id) => id.startsWith('pricing_'))
+        .toList();
     var batch = _firestore.batch();
     var ops = 0;
-    for (final doc in snap.docs) {
-      if (!doc.id.startsWith('pricing_')) continue;
-      if (doc.data()['brackets'] is! List) continue;
+    for (final id in localTableIds) {
+      final doc = await _firestore.collection('config').doc(id).get();
+      if (!doc.exists) continue;
+      if (doc.data()?['brackets'] is! List) continue;
       batch.set(
         doc.reference,
         {

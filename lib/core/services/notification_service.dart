@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:hilla_ride/core/config/firebase_config.dart';
@@ -89,7 +91,9 @@ class NotificationService {
   static var appInForeground = true;
   static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v19_default';
+  static const _driverChannelId = 'driver_ride_requests_v115_tone';
+  static final AudioPlayer _rideRequestPlayer = AudioPlayer();
+  static String? _rideRequestSoundFor;
   static const _customerChannelId = 'customer_ride_updates_v9_default';
   static const _chatChannelId = 'ride_chat_messages_v8_default';
   static const _generalChannelId = 'general_updates_v3';
@@ -352,6 +356,7 @@ class NotificationService {
         description: 'New ride requests use the phone notification sound',
         importance: Importance.max,
         playSound: true,
+        sound: const RawResourceAndroidNotificationSound('ride_request'),
         enableVibration: true,
         vibrationPattern: rideVibration,
         showBadge: true,
@@ -1258,7 +1263,73 @@ class NotificationService {
     );
   }
 
-  static Future<void> stopAlertSound() async {}
+  static const _overlayChannel = MethodChannel('hilla_ride/ride_overlay');
+
+  static Future<void> _showAndroidRideOverlay({
+    required String rideId,
+    required String title,
+    required String body,
+  }) async {
+    try {
+      await _overlayChannel.invokeMethod<bool>('show', {
+        'rideId': rideId,
+        'title': title,
+        'body': body,
+        'type': 'ride_matched',
+      });
+    } catch (_) {}
+  }
+
+  static Future<({String rideId, String action})?> consumeNativeRideAction() async {
+    if (kIsWeb) return null;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return null;
+    }
+    try {
+      final raw = await _overlayChannel.invokeMethod<dynamic>('consumeAction');
+      if (raw is! Map) return null;
+      final rideId = raw['rideId']?.toString().trim() ?? '';
+      final action = raw['action']?.toString().trim() ?? '';
+      if (rideId.isEmpty || action.isEmpty) return null;
+      return (rideId: rideId, action: action);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> androidOverlayPermitted() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      return await _overlayChannel.invokeMethod<bool>('canDrawOverlays') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> openAndroidOverlaySettings() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _overlayChannel.invokeMethod<void>('openOverlaySettings');
+    } catch (_) {}
+  }
+
+  static Future<void> stopAlertSound() async {
+    _rideRequestSoundFor = null;
+    try {
+      await _rideRequestPlayer.stop();
+    } catch (_) {}
+  }
+
+  /// Distinct ride-request tone. Same ride does not play twice.
+  static Future<void> playRideRequestSound(String rideId) async {
+    if (rideId.isEmpty || _rideRequestSoundFor == rideId) return;
+    _rideRequestSoundFor = rideId;
+    try {
+      await _rideRequestPlayer.stop();
+      await _rideRequestPlayer.play(AssetSource('sounds/ride_request.wav'));
+    } catch (_) {}
+  }
 
   static Future<void> _triggerRideAlert({
     required RideAlertType type,
@@ -1280,8 +1351,22 @@ class NotificationService {
       );
     }
 
+    if (type == RideAlertType.driverRideRequest &&
+        rideId != null &&
+        rideId.isNotEmpty &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      unawaited(_showAndroidRideOverlay(rideId: rideId, title: title, body: body));
+    }
+
     if (playInAppSound) {
-      await _playAlertSound(type);
+      if (type == RideAlertType.driverRideRequest &&
+          rideId != null &&
+          rideId.isNotEmpty) {
+        await playRideRequestSound(rideId);
+      } else {
+        await _playAlertSound(type);
+      }
     }
 
     if (!kIsWeb && showLocalNotification) {
@@ -1332,6 +1417,9 @@ class NotificationService {
           importance: Importance.max,
           priority: Priority.max,
           playSound: true,
+          sound: type == RideAlertType.driverRideRequest
+              ? const RawResourceAndroidNotificationSound('ride_request')
+              : null,
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,
@@ -1350,6 +1438,12 @@ class NotificationService {
           presentAlert: true,
           presentBadge: true,
           presentSound: true,
+          sound: type == RideAlertType.driverRideRequest
+              ? 'ride_request.wav'
+              : null,
+          categoryIdentifier: type == RideAlertType.driverRideRequest
+              ? 'ride_request'
+              : null,
         ),
       ),
       payload: rideId == null || rideId.isEmpty
@@ -1372,7 +1466,6 @@ class NotificationService {
   }
 
   static Future<void> _playAlertSound(RideAlertType type) async {
-    // The notification uses the phone's own sound. No extra in-app sound.
     if (type == RideAlertType.chatMessage) return;
   }
 }

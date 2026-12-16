@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "654285435204",
+    "project_id": "hilla-ride-stg-209",
+    "storage_bucket": "hilla-ride-stg-209.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:654285435204:android:6f3d3f59b4e010aa23a711",
+        "android_client_info": {
+          "package_name": "com.hillaride.hilla_ride"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAT9eypC2IcLhnEzWN_Ezcch2X3fRZ7p8Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

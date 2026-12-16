@@ -583,23 +583,22 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Text(
-                  isAr ? 'شرائح المسافة' : 'Distance brackets',
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF344054),
-                  ),
-                ),
-                const Spacer(),
-                OutlinedButton.icon(
-                  onPressed: _saving ? null : _addBracket,
-                  icon: const Icon(Icons.add),
-                  label: Text(isAr ? 'شريحة' : 'Bracket'),
-                ),
-              ],
+            Text(
+              isAr ? 'شرائح المسافة' : 'Distance brackets',
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF344054),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: OutlinedButton.icon(
+                onPressed: _saving || _loading ? null : _addBracket,
+                icon: const Icon(Icons.add),
+                label: Text(isAr ? 'إضافة شريحة' : 'Add bracket'),
+              ),
             ),
             const SizedBox(height: 8),
             if (_loading)
@@ -647,15 +646,28 @@ class _CrossAreaPricingTabState extends State<_CrossAreaPricingTab> {
                           onChanged: (_) => setState(() {}),
                         ),
                       ),
-                      if (_brackets.length > 1)
-                        IconButton(
-                          onPressed: _saving ? null : () => _removeBracket(index),
-                          icon: const Icon(Icons.delete_outline),
-                        ),
+                      IconButton(
+                        tooltip: isAr ? 'حذف الشريحة' : 'Remove bracket',
+                        onPressed: _saving || _brackets.length <= 1
+                            ? null
+                            : () => _removeBracket(index),
+                        icon: const Icon(Icons.delete_outline),
+                      ),
                     ],
                   ),
                 );
               }),
+            if (!_loading) ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: TextButton.icon(
+                  onPressed: _saving ? null : _addBracket,
+                  icon: const Icon(Icons.add),
+                  label: Text(isAr ? 'إضافة شريحة' : 'Add bracket'),
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             TextField(
               controller: _previewKm,

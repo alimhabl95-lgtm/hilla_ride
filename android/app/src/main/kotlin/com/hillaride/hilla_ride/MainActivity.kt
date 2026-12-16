@@ -16,6 +16,7 @@ import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private var alarmPlayer: MediaPlayer? = null
+    private var pendingRideAction: Map<String, String>? = null
 
     override fun attachBaseContext(newBase: Context) {
         val locale = Locale.forLanguageTag("ar-IQ")
@@ -47,6 +48,39 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/ride_overlay")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "canDrawOverlays" -> result.success(RideOfferOverlay.canDraw(this))
+                    "openOverlaySettings" -> {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val intent = Intent(
+                                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:$packageName"),
+                            )
+                            startActivity(intent)
+                        }
+                        result.success(null)
+                    }
+                    "show" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val args = call.arguments as? Map<String, Any?>
+                        val data = args?.mapValues { it.value?.toString().orEmpty() } ?: emptyMap()
+                        RideOfferOverlay.show(this, data)
+                        result.success(RideOfferOverlay.canDraw(this))
+                    }
+                    "hide" -> {
+                        RideOfferOverlay.hide(this)
+                        result.success(null)
+                    }
+                    "consumeAction" -> {
+                        val pending = pendingRideAction
+                        pendingRideAction = null
+                        result.success(pending)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/ride_alert")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -65,6 +99,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        captureRideAction(intent)
         ensureAlertChannels()
         try {
             Settings.Secure.putInt(
@@ -73,6 +108,20 @@ class MainActivity : FlutterActivity() {
                 1,
             )
         } catch (_: Exception) {
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        captureRideAction(intent)
+    }
+
+    private fun captureRideAction(intent: Intent?) {
+        val rideId = intent?.getStringExtra("rideId").orEmpty()
+        val action = intent?.getStringExtra("overlayAction").orEmpty()
+        if (rideId.isNotEmpty() && action.isNotEmpty()) {
+            pendingRideAction = mapOf("rideId" to rideId, "action" to action)
         }
     }
 

@@ -3,6 +3,16 @@ set -euo pipefail
 
 BUILD_NAME="${BUILD_NAME:-1.0.59}"
 BUILD_NUMBER="${BUILD_NUMBER:-${PROJECT_BUILD_NUMBER:-1}}"
+DART_DEFINE=()
+if [ "${HILLA_STAGING:-}" = "true" ]; then
+  if [ ! -f ios/Runner/GoogleService-Info.staging.plist ]; then
+    echo "ERROR: ios/Runner/GoogleService-Info.staging.plist is missing"
+    exit 1
+  fi
+  cp ios/Runner/GoogleService-Info.staging.plist ios/Runner/GoogleService-Info.plist
+  DART_DEFINE+=(--dart-define=HILLA_STAGING=true)
+  echo "Staging Firebase selected for this IPA. Production is not used."
+fi
 
 echo "=== Hello Tuk-Tuk iOS release build $BUILD_NAME ($BUILD_NUMBER) ==="
 flutter --version
@@ -15,7 +25,8 @@ flutter pub get
 # Config-only must not require Apple certs on CI (signing happens at ipa export).
 flutter build ios --release --config-only --no-codesign \
   --build-name="$BUILD_NAME" \
-  --build-number="$BUILD_NUMBER"
+  --build-number="$BUILD_NUMBER" \
+  ${DART_DEFINE+"${DART_DEFINE[@]}"}
 
 echo "=== Generated.xcconfig ==="
 cat ios/Flutter/Generated.xcconfig
@@ -54,7 +65,8 @@ fi
 flutter build ipa --release \
   --export-options-plist="${EXPORT_PLIST}" \
   --build-name="$BUILD_NAME" \
-  --build-number="$BUILD_NUMBER"
+  --build-number="$BUILD_NUMBER" \
+  ${DART_DEFINE+"${DART_DEFINE[@]}"}
 
 IPA_PATH="$(find build/ios/ipa -name '*.ipa' -type f 2>/dev/null | head -1)"
 if [ -z "${IPA_PATH}" ]; then

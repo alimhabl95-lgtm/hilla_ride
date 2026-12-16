@@ -20,7 +20,7 @@ import 'package:hilla_ride/features/driver/driver_ride_reminder_host.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_android_side_menu.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_controls.dart';
-import 'package:hilla_ride/features/driver/widgets/driver_idle_dashboard.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_v115_dashboard.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_ride_map_panel.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
@@ -37,7 +37,8 @@ class DriverHomeScreen extends StatefulWidget {
   State<DriverHomeScreen> createState() => _DriverHomeScreenState();
 }
 
-class _DriverHomeScreenState extends State<DriverHomeScreen> {
+class _DriverHomeScreenState extends State<DriverHomeScreen>
+    with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isUpdatingOnline = false;
   final _pendingRideActions = <String>{};
@@ -72,6 +73,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final driverService = context.read<AppState>().driverService;
     _driverStream = driverService.watchDriver(widget.driver.uid);
     _walletConfig = context.read<AppState>().walletService.watchConfig();
@@ -85,7 +87,12 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
         unawaited(
           driverService.refreshOnlineMatchingProfile(widget.driver.uid),
         );
-        unawaited(driverService.ensureLocationUpdates(widget.driver.uid));
+        unawaited(driverService.recoverPresence(widget.driver.uid));
+        unawaited(_applyNativeRideAction());
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_applyNativeRideAction());
       });
     }
     _locationKickSubscription = _assignedRideStream?.listen((ride) {
@@ -108,8 +115,37 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_locationKickSubscription?.cancel());
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final driver = widget.driver;
+    unawaited(_applyNativeRideAction());
+    if (!driver.isOnline && !driver.hasActiveRide) return;
+    unawaited(
+      context.read<AppState>().driverService.recoverPresence(driver.uid),
+    );
+  }
+
+  Future<void> _applyNativeRideAction() async {
+    final pending = await NotificationService.consumeNativeRideAction();
+    if (pending == null || !mounted) return;
+    final rideId = pending.rideId;
+    final action = pending.action;
+    final rideService = context.read<AppState>().rideService;
+    if (action == 'accept') {
+      await rideService.acceptRide(rideId: rideId, driverId: widget.driver.uid);
+      return;
+    }
+    if (action == 'reject') {
+      await rideService.rejectRide(rideId: rideId, driverId: widget.driver.uid);
+      return;
+    }
+    NotificationService.presentDriverOffer(rideId);
   }
 
   Future<void> _changeWorkArea(DriverProfile driver) async {
@@ -327,7 +363,6 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final isAr = l10n.localeName.startsWith('ar');
     const fareService = FareService();
 
     return Scaffold(
@@ -441,13 +476,14 @@ class _DriverHomeScreenState extends State<DriverHomeScreen> {
                               _cachedAssignedRide = null;
                             }
 
-                            return DriverIdleDashboard(
+                            return DriverV115Dashboard(
                               driver: driver,
-                              isAr: isAr,
                               isUpdatingOnline: _isUpdatingOnline,
                               walletConfig: _walletConfig,
                               onToggleOnline: _toggleOnline,
                               onChangeWorkArea: () => _changeWorkArea(driver),
+                              onMenu: () =>
+                                  _scaffoldKey.currentState?.openEndDrawer(),
                             );
                           },
                         );

@@ -3,7 +3,14 @@ const { assertCustomerCanBook } = require("./service_area_gate");
 const { assertClientVersionAllowed } = require("./app_version_gate");
 const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
+const { isDriverDispatchEligible } = require("./driver_dispatch_freshness");
+const { applyDriverCancellationPenalty } = require("./driver_cancellation_penalty");
 const { planDriverCancel } = require("./ride_redistribute");
+const {
+  applyDriverAction,
+  applyDriverActions,
+  resolveCustomerCancel,
+} = require("./ride_offline_sync");
 const {
   normalizeConfig: normalizeFareEscalation,
   featureCanRun: fareEscalationCanRun,
@@ -56,6 +63,37 @@ function createRidesModule({
 }) {
   const db = () => admin.firestore();
   const campaignOps = createCampaignOps({ admin, functions });
+  const FieldValue = admin.firestore.FieldValue;
+
+  function driverOfflinePatch(original, next) {
+    const patch = {};
+    if (String(next.status || "") !== String(original.status || "")) {
+      patch.status = next.status;
+    }
+    if (next.driverArrivedAtPickupAt && !original.driverArrivedAtPickupAt) {
+      patch.driverArrivedAtPickupAt = FieldValue.serverTimestamp();
+    }
+    if (next.startedAt && !original.startedAt) {
+      patch.startedAt = FieldValue.serverTimestamp();
+    }
+    if (next.endedAt && !original.endedAt) {
+      patch.endedAt = FieldValue.serverTimestamp();
+    }
+    if (String(original.status || "") === "cancelled" &&
+        next.status && next.status !== "cancelled") {
+      patch.cancelledAt = FieldValue.delete();
+      patch.cancelledBy = FieldValue.delete();
+      patch.cancelReason = FieldValue.delete();
+    }
+    return patch;
+  }
+
+  function driverStatusForRide(status) {
+    if (status === "accepted") return "atPickup";
+    if (status === "inProgress" || status === "awaitingCashPayment") return "onTrip";
+    if (status === "completed") return "available";
+    return "";
+  }
 
   /** Global + optional per-subdistrict platform commission percent (0–100). */
   async function resolveCommissionPercent(subDistrictId, { tx } = {}) {
@@ -219,9 +257,11 @@ function createRidesModule({
     return "";
   }
 
-  async function loadCrossAreaPricing(pickupSubDistrictId) {
+  async function loadCrossAreaPricing(pickupSubDistrictId, destinationSubDistrictId) {
     const sub = String(pickupSubDistrictId || "").trim();
+    const dest = String(destinationSubDistrictId || "").trim();
     const ids = [];
+    if (sub && dest && sub !== dest) ids.push(`cross_area_pricing_${sub}_to_${dest}`);
     if (sub) ids.push(`cross_area_pricing_${sub}`);
     ids.push("cross_area_pricing");
     for (const id of ids) {
@@ -355,7 +395,7 @@ function createRidesModule({
       destinationAreaId,
     });
     const crossArea = category === "cross_area"
-      ? await loadCrossAreaPricing(subDistrictId)
+      ? await loadCrossAreaPricing(subDistrictId, destinationAreaId)
       : null;
     const pricing = crossArea || localPricing;
 
@@ -660,8 +700,7 @@ function createRidesModule({
       if (String(d.assignedSubDistrictId || "").trim() !== subDistrictId) {
         continue;
       }
-      const seenMs = createdAtMillis(d.locationUpdatedAt);
-      if (!seenMs || Date.now() - seenMs > 3 * 60 * 1000) continue;
+      if (!isDriverDispatchEligible(d)) continue;
       const lat = Number(d.latitude);
       const lng = Number(d.longitude);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
@@ -758,6 +797,12 @@ function createRidesModule({
             ? { fareEscalationHadOffers: true }
             : {}),
           matchedAt: admin.firestore.FieldValue.serverTimestamp(),
+          dispatchDiagnostics: {
+            stage: "offer_created",
+            eligibleCount: candidates.length,
+            offeredCount: safeOffered.length,
+            atMs: Date.now(),
+          },
         },
         { merge: true },
       );
@@ -1280,6 +1325,18 @@ function createRidesModule({
       ) {
         throw new functions.https.HttpsError("failed-precondition", "wallet_blocked");
       }
+      if (driver.cancellationRestrictionEnforced === true) {
+        const untilMs = driver.cancellationRestrictedUntil &&
+          driver.cancellationRestrictedUntil.toMillis
+          ? driver.cancellationRestrictedUntil.toMillis()
+          : Date.parse(driver.cancellationRestrictedUntil || "") || 0;
+        if (untilMs && Date.now() < untilMs) {
+          throw new functions.https.HttpsError(
+            "failed-precondition",
+            "cancellation_restricted",
+          );
+        }
+      }
 
       const rideSnap = await tx.get(rideRef);
       if (!rideSnap.exists) {
@@ -1421,16 +1478,17 @@ function createRidesModule({
       if (String(ride.driverId || "") !== context.auth.uid) {
         throw new functions.https.HttpsError("permission-denied", "Not your ride.");
       }
-      if (String(ride.status || "") !== "accepted") {
-        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      const result = applyDriverAction(ride, "arrived");
+      if (!result.ok) {
+        throw new functions.https.HttpsError("failed-precondition", result.code);
       }
-      if (ride.driverArrivedAtPickupAt) return;
-      tx.update(rideRef, {
-        driverArrivedAtPickupAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-      tx.update(db().collection("drivers").doc(context.auth.uid), {
-        operationalStatus: "atPickup",
-      });
+      if (result.noop) return;
+      tx.update(rideRef, driverOfflinePatch(ride, result.ride));
+      if (String(result.ride.status || "") === "accepted") {
+        tx.update(db().collection("drivers").doc(context.auth.uid), {
+          operationalStatus: "atPickup",
+        });
+      }
     });
     return { ok: true };
   });
@@ -1567,13 +1625,12 @@ function createRidesModule({
       if (String(ride.driverId || "") !== context.auth.uid) {
         throw new functions.https.HttpsError("permission-denied", "Not your ride.");
       }
-      if (String(ride.status || "") !== "accepted") {
-        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      const result = applyDriverAction(ride, "start");
+      if (!result.ok) {
+        throw new functions.https.HttpsError("failed-precondition", result.code);
       }
-      tx.update(rideRef, {
-        status: "inProgress",
-        startedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
+      if (result.noop) return;
+      tx.update(rideRef, driverOfflinePatch(ride, result.ride));
       tx.update(db().collection("drivers").doc(context.auth.uid), {
         operationalStatus: "onTrip",
       });
@@ -1596,12 +1653,14 @@ function createRidesModule({
       if (String(ride.driverId || "") !== context.auth.uid) {
         throw new functions.https.HttpsError("permission-denied", "Not your ride.");
       }
-      if (String(ride.status || "") !== "inProgress") {
-        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      const result = applyDriverAction(ride, "complete");
+      if (!result.ok) {
+        throw new functions.https.HttpsError("failed-precondition", result.code);
       }
-      tx.update(rideRef, {
-        status: "awaitingCashPayment",
-        endedAt: admin.firestore.FieldValue.serverTimestamp(),
+      if (result.noop) return;
+      tx.update(rideRef, driverOfflinePatch(ride, result.ride));
+      tx.update(db().collection("drivers").doc(context.auth.uid), {
+        operationalStatus: "onTrip",
       });
     });
     return { ok: true };
@@ -1646,11 +1705,17 @@ function createRidesModule({
         return;
       }
       const status = String(ride.status || "");
-      if (status === "cancelled") return;
-      if (status !== "awaitingCashPayment" && status !== "completed") {
+      const reported = ride.customerReportedTripCompleted === true;
+      if (status === "cancelled" && !reported) return;
+      if (
+        status !== "awaitingCashPayment" &&
+        status !== "completed" &&
+        !(status === "cancelled" && reported)
+      ) {
         throw new functions.https.HttpsError("failed-precondition", "ride_not_ready");
       }
-      if (referralRide && (!ride.driverId || !ride.startedAt || !ride.endedAt ||
+      if (referralRide && (!ride.driverId ||
+          ((!ride.startedAt || !ride.endedAt) && !reported) ||
           (status === "completed" && ride.cashCollectedByDriver !== true))) {
         throw new functions.https.HttpsError("failed-precondition", "referral_cash_not_verified");
       }
@@ -1704,6 +1769,18 @@ function createRidesModule({
         cashCollectedByDriver: true,
         status: "completed",
         completedAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...(ride.startedAt ? {} : { startedAt: admin.firestore.FieldValue.serverTimestamp() }),
+        ...(ride.endedAt ? {} : { endedAt: admin.firestore.FieldValue.serverTimestamp() }),
+        ...(ride.driverArrivedAtPickupAt
+          ? {}
+          : { driverArrivedAtPickupAt: admin.firestore.FieldValue.serverTimestamp() }),
+        ...(status === "cancelled"
+          ? {
+              cancelledAt: admin.firestore.FieldValue.delete(),
+              cancelledBy: admin.firestore.FieldValue.delete(),
+              cancelReason: admin.firestore.FieldValue.delete(),
+            }
+          : {}),
         commissionPercent: appliedPercent,
         platformCommissionIqd,
         driverEarningsIqd,
@@ -1844,6 +1921,7 @@ function createRidesModule({
     const rideId = String(data.rideId || "").trim();
     const cancelledByRole = String(data.cancelledBy || "customer").trim();
     const rideRef = db().collection("rides").doc(rideId);
+    let penaltyInput = null;
 
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(rideRef);
@@ -1858,14 +1936,24 @@ function createRidesModule({
       if (!isCustomer && !isDriver) {
         throw new functions.https.HttpsError("permission-denied", "Not your ride.");
       }
-      if (
-        isCustomer &&
-        (status === "inProgress" || status === "awaitingCashPayment")
-      ) {
-        throw new functions.https.HttpsError(
-          "failed-precondition",
-          "Ride can no longer be cancelled after it has started.",
-        );
+      if (isCustomer) {
+        const customerPlan = resolveCustomerCancel(ride, {
+          tripCompleted: data.tripCompleted === true,
+        });
+        if (customerPlan.action === "noop") return;
+        if (customerPlan.action === "blocked") {
+          throw new functions.https.HttpsError(
+            "failed-precondition",
+            "Ride can no longer be cancelled after it has started.",
+          );
+        }
+        if (customerPlan.action === "report_completed") {
+          tx.update(rideRef, {
+            customerReportedTripCompleted: true,
+            customerReportedTripCompletedAt: FieldValue.serverTimestamp(),
+          });
+          return;
+        }
       }
 
       const role = isDriver ? "driver" : ride.referralVersion === REFERRAL_VERSION
@@ -1946,10 +2034,113 @@ function createRidesModule({
         tx.update(db().collection("drivers").doc(assignedDriverId), {
           cancelledRidesCount: admin.firestore.FieldValue.increment(1),
         });
+        penaltyInput = {
+          rideId,
+          driverId: assignedDriverId,
+          reason: String(data.cancelReason || data.reason || ""),
+          appBuild: Number(data.appBuild) || 0,
+          previousStatus: status,
+        };
       }
     });
 
+    if (penaltyInput) {
+      try {
+        await applyDriverCancellationPenalty(db(), penaltyInput);
+      } catch (error) {
+        functions.logger.error("driver cancellation penalty skipped", {
+          rideId,
+          message: error && error.message,
+        });
+      }
+    }
+
     return { ok: true };
+  });
+
+  const reportCustomerTripCompleted = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+    }
+    const rideId = String(data.rideId || "").trim();
+    if (!rideId) {
+      throw new functions.https.HttpsError("invalid-argument", "rideId required.");
+    }
+    const rideRef = db().collection("rides").doc(rideId);
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) return;
+      const ride = snap.data() || {};
+      if (String(ride.customerId || "") !== context.auth.uid) {
+        throw new functions.https.HttpsError("permission-denied", "Not your ride.");
+      }
+      const plan = resolveCustomerCancel(ride, { tripCompleted: true });
+      if (plan.action !== "report_completed") return;
+      tx.update(rideRef, {
+        customerReportedTripCompleted: true,
+        customerReportedTripCompletedAt: FieldValue.serverTimestamp(),
+      });
+    });
+    return { ok: true };
+  });
+
+  const syncDriverRideActions = functions.https.onCall(async (data, context) => {
+    if (!context.auth) {
+      throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
+    }
+    const rideId = String(data.rideId || "").trim();
+    if (!rideId) {
+      throw new functions.https.HttpsError("invalid-argument", "rideId required.");
+    }
+    const raw = Array.isArray(data.actions) ? data.actions : [];
+    const names = [];
+    for (const item of raw) {
+      const action = typeof item === "string"
+        ? item
+        : String((item && item.action) || "");
+      if (["arrived", "start", "complete", "cash"].includes(action)) {
+        names.push(action);
+      }
+    }
+    if (!names.length) return { ok: true, applied: [] };
+
+    const rideRef = db().collection("rides").doc(rideId);
+    const lifecycle = names.filter((action) => action !== "cash");
+    const wantsCash = names.includes("cash");
+    let applied = [];
+
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) {
+        throw new functions.https.HttpsError("not-found", "ride_not_found");
+      }
+      const ride = snap.data() || {};
+      if (String(ride.driverId || "") !== context.auth.uid) {
+        throw new functions.https.HttpsError("permission-denied", "Not your ride.");
+      }
+      const result = applyDriverActions(ride, lifecycle);
+      if (!result.ok) {
+        throw new functions.https.HttpsError("failed-precondition", result.code);
+      }
+      applied = result.applied.slice();
+      const patch = driverOfflinePatch(ride, result.ride);
+      if (Object.keys(patch).length) {
+        tx.update(rideRef, patch);
+        const op = driverStatusForRide(result.ride.status);
+        if (op) {
+          tx.update(db().collection("drivers").doc(context.auth.uid), {
+            operationalStatus: op,
+            ...(op === "available" ? { hasActiveRide: false } : {}),
+          });
+        }
+      }
+    });
+
+    if (wantsCash) {
+      await confirmCashInternal({ rideId }, context);
+      applied.push("cash");
+    }
+    return { ok: true, applied };
   });
 
   const assignNearestDriver = functions.https.onCall(async (data, context) => {
@@ -2263,6 +2454,8 @@ function createRidesModule({
     endRideAwaitingCash,
     confirmCashCollected,
     cancelRide,
+    reportCustomerTripCompleted,
+    syncDriverRideActions,
     assignNearestDriver,
     onRideDispatchSync,
     submitDriverRating,

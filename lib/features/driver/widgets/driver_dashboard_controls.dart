@@ -28,13 +28,22 @@ class DriverDashboardHeader extends StatelessWidget {
               onPressed: onWallet,
             ),
             Expanded(
-              child: Text(
-                isAr ? 'لوحة السائق' : 'Driver dashboard',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: CustomerPalette.navy,
-                  fontWeight: FontWeight.w800,
-                ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Image.asset(
+                    'assets/images/app_logo.png',
+                    height: 28,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Hello TukTuk',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: CustomerPalette.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
             ),
             _DashboardIconButton(
@@ -220,33 +229,73 @@ class DriverAvailabilityCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          FilledButton.icon(
+          Text(
+            isOnline
+                ? (isAr
+                    ? 'أنت متاح لاستقبال طلبات المشاوير'
+                    : 'You are available for ride requests')
+                : (isAr
+                    ? 'أنت غير متاح لاستقبال طلبات المشاوير'
+                    : 'You are not available for ride requests'),
+            style: text.bodyMedium?.copyWith(
+              color: CustomerPalette.navy,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 10),
+          FilledButton(
             key: const ValueKey('driver-availability-action'),
             onPressed: isUpdating || !hasWorkArea
                 ? null
                 : () => onToggleOnline(!isOnline),
             style: FilledButton.styleFrom(
               backgroundColor: isOnline
-                  ? CustomerPalette.navySecondary
-                  : CustomerPalette.orange,
-              foregroundColor: isOnline ? Colors.white : CustomerPalette.navy,
-              minimumSize: const Size.fromHeight(48),
-              textStyle: const TextStyle(fontWeight: FontWeight.w800),
+                  ? const Color(0xFF1D4ED8)
+                  : const Color(0xFFDC2626),
+              disabledBackgroundColor: isOnline
+                  ? const Color(0xFF1D4ED8).withValues(alpha: 0.7)
+                  : const Color(0xFFDC2626).withValues(alpha: 0.7),
+              foregroundColor: Colors.white,
+              minimumSize: const Size.fromHeight(56),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28),
+              ),
+              textStyle: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
             ),
-            icon: isUpdating
+            child: isUpdating
                 ? const SizedBox.square(
-                    dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    dimension: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: Colors.white,
+                    ),
                   )
-                : Icon(
-                    isOnline ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.power_settings_new_rounded,
+                            color: isOnline
+                                ? const Color(0xFF1D4ED8)
+                                : const Color(0xFFDC2626),
+                            size: 18,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Text(isOnline ? (isAr ? 'مفتوح' : 'Open') : (isAr ? 'مغلق' : 'Closed')),
+                    ],
                   ),
-            label: Text(
-              isOnline
-                  ? (isAr ? 'إيقاف العمل' : 'Stop working')
-                  : (isAr ? 'ابدأ استقبال الطلبات' : 'Start receiving trips'),
-              textAlign: TextAlign.center,
-            ),
           ),
         ],
       ),

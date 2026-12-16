@@ -20,6 +20,7 @@ import 'package:hilla_ride/features/admin/widgets/admin_pricing_management_page.
 import 'package:hilla_ride/features/admin/widgets/admin_profile_button.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_reports_panel.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_financial_requests_page.dart';
+import 'package:hilla_ride/features/admin/screens/admin_driver_cancellations_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_cost_monitoring_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_failed_bookings_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_help_center_screen.dart';
@@ -88,6 +89,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminCustomersPanel();
       case AdminMainNav.drivers:
         return AdminPeopleWorkspace(adminUser: user, driversOnly: true);
+      case AdminMainNav.driverCancellations:
+        return const AdminDriverCancellationsScreen();
       case AdminMainNav.liveMap:
         return const AdminLiveMapPanel();
       case AdminMainNav.trips:

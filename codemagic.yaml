@@ -183,6 +183,79 @@ workflows:
         # build without beta review. Do not submit this build to App Store review.
         submit_to_testflight: false
 
+  hello-tuk-tuk-flutter-ios-staging:
+    name: Hello Tuk-Tuk Flutter iOS Staging 215
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.hillaride.hillaRide
+        certificates:
+          - hilla_ride_distribution
+      vars:
+        BUNDLE_ID: com.hillaride.hillaRide
+        BUILD_NAME: "1.1.5"
+        BUILD_NUMBER: "215"
+        HILLA_STAGING: "true"
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
+      flutter: stable
+      xcode: "27.2"
+    scripts:
+      - name: Verify Flutter iOS staging project
+        script: |
+          set -euo pipefail
+          echo "Staging TestFlight candidate 1.1.5 (215). Not a public release."
+          test -f "$CM_BUILD_DIR/ios/Runner/GoogleService-Info.staging.plist"
+          test -f "$CM_BUILD_DIR/ios/Runner/ride_request.wav"
+          flutter --version
+          xcodebuild -version
+      - name: Set up code signing
+        script: |
+          set -euo pipefail
+          keychain initialize
+          keychain add-certificates
+          if ! security find-identity -v -p codesigning | grep -q "1)"; then
+            echo "ERROR: No code signing identity."
+            exit 1
+          fi
+      - name: Build staging Flutter release IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export BUILD_NAME="${BUILD_NAME}"
+          export BUILD_NUMBER="${BUILD_NUMBER}"
+          export HILLA_STAGING=true
+          bash ios/build_release_ipa.sh
+          IPA="$(ls build/ios/ipa/*.ipa | head -1)"
+          TMP="$(mktemp -d)"
+          unzip -q "$IPA" -d "$TMP"
+          PLIST="$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)"
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          GS="$(find "$TMP/Payload" -name GoogleService-Info.plist | head -1)"
+          PROJECT="$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$GS")"
+          echo "IPA ${VERSION} (${BUILD}) Firebase ${PROJECT}"
+          rm -rf "$TMP"
+          if [ "$PROJECT" != "hilla-ride-stg-209" ]; then
+            echo "ERROR: IPA is not bound to staging."
+            exit 1
+          fi
+          if [ "$BUILD" != "215" ] || [ "$VERSION" != "1.1.5" ]; then
+            echo "ERROR: IPA version ${VERSION} (${BUILD}) is not 1.1.5 (215)."
+            exit 1
+          fi
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Internal upload only. No App Store review and no public TestFlight release.
+        submit_to_testflight: false
+
   hello-tuk-tuk-native-ios:
     name: Hello Tuk-Tuk Native iOS
     max_build_duration: 120

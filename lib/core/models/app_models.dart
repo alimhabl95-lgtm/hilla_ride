@@ -725,6 +725,7 @@ class Ride {
     this.cancelReason = '',
     this.statusBeforeCancel = '',
     this.acceptedAt,
+    this.matchedAt,
     this.driverArrivedAtPickupAt,
     this.customerReportedTripCompleted = false,
     this.startedAt,
@@ -785,6 +786,7 @@ class Ride {
   final String cancelReason;
   final String statusBeforeCancel;
   final DateTime? acceptedAt;
+  final DateTime? matchedAt;
   final DateTime? driverArrivedAtPickupAt;
   final bool customerReportedTripCompleted;
   final DateTime? startedAt;
@@ -916,6 +918,7 @@ class Ride {
       cancelReason: asText(data['cancelReason']),
       statusBeforeCancel: asText(data['statusBeforeCancel']),
       acceptedAt: (data['acceptedAt'] as dynamic)?.toDate() as DateTime?,
+      matchedAt: (data['matchedAt'] as dynamic)?.toDate() as DateTime?,
       driverArrivedAtPickupAt:
           (data['driverArrivedAtPickupAt'] as dynamic)?.toDate() as DateTime?,
       customerReportedTripCompleted:
@@ -1045,6 +1048,7 @@ class Ride {
       cancelReason: cancelReason,
       statusBeforeCancel: statusBeforeCancel,
       acceptedAt: acceptedAt,
+      matchedAt: matchedAt,
       driverArrivedAtPickupAt:
           driverArrivedAtPickupAt ?? this.driverArrivedAtPickupAt,
       customerReportedTripCompleted: customerReportedTripCompleted ??

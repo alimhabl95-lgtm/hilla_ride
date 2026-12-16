@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "hello-tiktok-57dc5"
+    "default": "hello-tiktok-57dc5",
+    "staging": "hilla-ride-stg-209"
   }
 }

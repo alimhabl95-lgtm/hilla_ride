@@ -7,6 +7,7 @@ enum AdminMainNav {
   overview,
   customers,
   drivers,
+  driverCancellations,
   liveMap,
   trips,
   failedBookings,
@@ -46,6 +47,7 @@ extension AdminMainNavX on AdminMainNav {
         return 'ops';
       case AdminMainNav.customers:
       case AdminMainNav.drivers:
+      case AdminMainNav.driverCancellations:
         return 'people';
       case AdminMainNav.rewards:
       case AdminMainNav.referralRewards:
@@ -98,6 +100,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'الزبائن' : 'Customers';
       case AdminMainNav.drivers:
         return isAr ? 'السائقون والموافقات' : 'Drivers & approvals';
+      case AdminMainNav.driverCancellations:
+        return isAr ? 'إلغاءات السائقين' : 'Driver cancellations';
       case AdminMainNav.liveMap:
         return isAr ? 'الخريطة المباشرة' : 'Live map';
       case AdminMainNav.trips:
@@ -165,6 +169,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.people_outline;
       case AdminMainNav.drivers:
         return Icons.badge_outlined;
+      case AdminMainNav.driverCancellations:
+        return Icons.report_outlined;
       case AdminMainNav.liveMap:
         return Icons.map_outlined;
       case AdminMainNav.trips:
@@ -228,6 +234,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.customers:
         return can(AdminPermissions.customers);
       case AdminMainNav.drivers:
+      case AdminMainNav.driverCancellations:
         return can(AdminPermissions.pendingDrivers) ||
             can(AdminPermissions.allDrivers);
       case AdminMainNav.liveMap:
@@ -309,6 +316,7 @@ extension AdminMainNavX on AdminMainNav {
     AdminMainNav.rideFeedback,
     AdminMainNav.customers,
     AdminMainNav.drivers,
+    AdminMainNav.driverCancellations,
     AdminMainNav.finance,
     AdminMainNav.pricing,
     AdminMainNav.campaigns,

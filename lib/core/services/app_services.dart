@@ -625,6 +625,10 @@ class DriverService {
   int _listenGeneration = 0;
   DateTime? _lastLocationWriteAt;
   Position? _lastWrittenPosition;
+  Timer? _presenceHeartbeat;
+  Timer? _stationaryGps;
+  static const _presenceHeartbeatInterval = Duration(seconds: 75);
+  static const _stationaryGpsInterval = Duration(seconds: 90);
   LatLng? _workAreaCenter;
   double _workAreaMaxGpsDriftKm = 35;
   var _publishBeyondWorkArea = false;
@@ -844,6 +848,7 @@ class DriverService {
           'hasActiveRide': false,
           'operationalStatus': DriverOperationalStatus.available.value,
           'onlineSince': FieldValue.serverTimestamp(),
+          'lastSeenAt': FieldValue.serverTimestamp(),
         });
         await _startLocationUpdates(driverId);
       } catch (error) {
@@ -861,12 +866,22 @@ class DriverService {
     }
 
     _workAreaCenter = null;
+    final existing = await _firestore.collection('drivers').doc(driverId).get();
+    final onTrip = existing.data()?['hasActiveRide'] == true;
     await _firestore.collection('drivers').doc(driverId).update({
       'isOnline': false,
-      'operationalStatus': DriverOperationalStatus.offline.value,
+      'operationalStatus': onTrip
+          ? DriverOperationalStatus.onTrip.value
+          : DriverOperationalStatus.offline.value,
       'onlineSince': null,
+      'lastSeenAt': FieldValue.serverTimestamp(),
     });
-    await _stopLocationUpdates();
+    // Going offline must not drop GPS for a ride already in progress.
+    if (!onTrip) {
+      await _stopLocationUpdates();
+    } else {
+      _stopPresenceHeartbeat();
+    }
   }
 
   Future<void> changeWorkArea({required String subDistrictId}) async {
@@ -996,6 +1011,21 @@ class DriverService {
     }
   }
 
+  /// Writes a real GPS fix and a heartbeat after the OS resumes a suspended
+  /// driver. Eligibility still follows the 60-minute GPS window; this only
+  /// refreshes it. A coordinate is written only when the device just measured it.
+  Future<void> recoverPresence(String driverId) async {
+    if (_trackingDriverId != driverId || _locationSubscription == null) {
+      await ensureLocationUpdates(driverId);
+      return;
+    }
+    if (_presenceHeartbeat == null) {
+      _startPresenceHeartbeat(driverId);
+    }
+    await _writePresenceHeartbeat(driverId);
+    await _refreshStationaryGps(driverId);
+  }
+
   Future<void> ensureLocationUpdates(String driverId) async {
     if (_trackingDriverId == driverId && _locationStart != null) {
       await _locationStart;
@@ -1066,6 +1096,7 @@ class DriverService {
     } catch (_) {}
 
     if (_trackingDriverId != driverId) return;
+    _startPresenceHeartbeat(driverId);
     await _retargetGps();
   }
 
@@ -1186,13 +1217,62 @@ class DriverService {
       'heading': heading,
       'geohash': Geohash.encode(position.latitude, position.longitude),
       'locationUpdatedAt': FieldValue.serverTimestamp(),
+      'lastSeenAt': FieldValue.serverTimestamp(),
       if (position.accuracy.isFinite) 'accuracyM': position.accuracy,
       'supportsFareEscalation': true,
     });
   }
 
+  /// Presence only. Does not write coordinates or locationUpdatedAt.
+  void _startPresenceHeartbeat(String driverId) {
+    _presenceHeartbeat?.cancel();
+    _stationaryGps?.cancel();
+    _presenceHeartbeat = Timer.periodic(_presenceHeartbeatInterval, (_) {
+      unawaited(_writePresenceHeartbeat(driverId));
+    });
+    _stationaryGps = Timer.periodic(_stationaryGpsInterval, (_) {
+      unawaited(_refreshStationaryGps(driverId));
+    });
+    unawaited(_writePresenceHeartbeat(driverId));
+  }
+
+  void _stopPresenceHeartbeat() {
+    _presenceHeartbeat?.cancel();
+    _presenceHeartbeat = null;
+    _stationaryGps?.cancel();
+    _stationaryGps = null;
+  }
+
+  /// Real device GPS. Never writes a coordinate that was not just measured.
+  Future<void> _refreshStationaryGps(String driverId) async {
+    if (_trackingDriverId != driverId) return;
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: Duration(seconds: 12),
+        ),
+      );
+      if (_trackingDriverId != driverId) return;
+      await _writeDriverLocation(driverId, position, force: true);
+    } catch (_) {}
+  }
+
+  Future<void> _writePresenceHeartbeat(String driverId) async {
+    if (_trackingDriverId != driverId) return;
+    try {
+      final version = await appClientVersionPayload();
+      await _firestore.collection('drivers').doc(driverId).update({
+        'lastSeenAt': FieldValue.serverTimestamp(),
+        'presenceVersion': 2,
+        if (version.isNotEmpty) ...version,
+      });
+    } catch (_) {}
+  }
+
   Future<void> _stopLocationUpdates() async {
     _trackingDriverId = null;
+    _stopPresenceHeartbeat();
     await _cancelListen();
   }
 

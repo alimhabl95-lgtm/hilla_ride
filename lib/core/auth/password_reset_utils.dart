@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:hilla_ride/firebase_options.dart';
+import 'package:hilla_ride/core/config/firebase_config.dart';
 import 'package:http/http.dart' as http;
 
 class PasswordResetUtils {
@@ -23,7 +23,7 @@ class PasswordResetUtils {
   }
 
   static Future<String> requestResetLinkForEmail(String email) async {
-    final apiKey = DefaultFirebaseOptions.currentPlatform.apiKey;
+    final apiKey = FirebaseConfig.options.apiKey;
     final response = await http.post(
       Uri.parse(
         'https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=$apiKey',

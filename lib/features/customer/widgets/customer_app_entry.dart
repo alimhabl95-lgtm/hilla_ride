@@ -40,9 +40,14 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
     unawaited(CustomerTripReports.load());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final areas = context.read<AppState>().serviceAreaService;
+      final AppState? state;
+      try {
+        state = context.read<AppState>();
+      } on ProviderNotFoundException {
+        return;
+      }
       if (!ServiceAreaCatalog.instance.hasSynced) {
-        unawaited(areas.warmCatalogFromServer());
+        unawaited(state.serviceAreaService.warmCatalogFromServer());
       }
     });
     _activeRides = widget.activeRideStream;

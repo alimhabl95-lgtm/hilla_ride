@@ -101,9 +101,10 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
           : isCustomerAlert
             ? "customer_ride_updates_v9_default"
             : "general_updates_v3";
-    // Every alert uses the phone's own sound. A custom filename would keep
-    // playing on iOS even after the file is removed from a newer build.
-    const apnsSound = "default";
+    // Customer and chat alerts keep the phone sound. A new ride offer uses
+    // the bundled 4-second tone and the actionable ride_request category.
+    const rideOffer = data.type === "ride_matched";
+    const apnsSound = rideOffer ? "ride_request.wav" : "default";
     const payloadData = Object.fromEntries(
       Object.entries({ ...data, title, body }).map(([key, value]) => [
         key,
@@ -142,6 +143,7 @@ async function sendToToken(token, title, body, data = {}, soundName, options = {
                 sound: apnsSound,
                 badge: 1,
                 "interruption-level": "active",
+                ...(rideOffer ? { category: "ride_request" } : {}),
               },
         },
       },
@@ -6938,6 +6940,14 @@ exports.startRide = ridesRuntime.startRide;
 exports.endRideAwaitingCash = ridesRuntime.endRideAwaitingCash;
 exports.confirmCashCollected = ridesRuntime.confirmCashCollected;
 exports.cancelRide = ridesRuntime.cancelRide;
+const { createDriverCancellationAdmin } = require("./driver_cancellation_admin");
+exports.adminDriverCancellationAction = createDriverCancellationAdmin({
+  functions,
+  admin,
+  assertAdminPermissionAny,
+}).adminDriverCancellationAction;
+exports.reportCustomerTripCompleted = ridesRuntime.reportCustomerTripCompleted;
+exports.syncDriverRideActions = ridesRuntime.syncDriverRideActions;
 exports.assignNearestDriver = ridesRuntime.assignNearestDriver;
 exports.onRideDispatchSync = ridesRuntime.onRideDispatchSync;
 exports.submitDriverRating = ridesRuntime.submitDriverRating;
