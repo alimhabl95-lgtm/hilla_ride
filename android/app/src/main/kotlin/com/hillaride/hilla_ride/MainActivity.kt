@@ -11,12 +11,27 @@ import android.os.Bundle
 import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
 class MainActivity : FlutterActivity() {
     private var alarmPlayer: MediaPlayer? = null
     private var pendingRideAction: Map<String, String>? = null
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine? {
+        return FlutterEngineCache.getInstance().get(ENGINE_ID)
+    }
+
+    override fun shouldDestroyEngineWithHost(): Boolean {
+        return !DriverPresenceService.isRunning
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        if (!DriverPresenceService.isRunning) {
+            FlutterEngineCache.getInstance().remove(ENGINE_ID)
+        }
+    }
 
     override fun attachBaseContext(newBase: Context) {
         val locale = Locale.forLanguageTag("ar-IQ")
@@ -28,6 +43,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        FlutterEngineCache.getInstance().put(ENGINE_ID, flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/share")
             .setMethodCallHandler { call, result ->
                 val text = call.arguments as? String
@@ -85,6 +101,20 @@ class MainActivity : FlutterActivity() {
                     }
                     "playTestTone" -> {
                         RideOfferOverlay.playDiagnosticTone(this)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "hilla_ride/presence")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> {
+                        DriverPresenceService.start(this)
+                        result.success(null)
+                    }
+                    "stop" -> {
+                        DriverPresenceService.stop(this)
                         result.success(null)
                     }
                     else -> result.notImplemented()
@@ -159,6 +189,10 @@ class MainActivity : FlutterActivity() {
             channel.setSound(defaultSound, defaultAudio)
             manager.createNotificationChannel(channel)
         }
+    }
+
+    companion object {
+        private const val ENGINE_ID = "driver_presence_engine"
     }
 
     private fun stopLoudAlarm() {

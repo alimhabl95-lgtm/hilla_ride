@@ -21,6 +21,8 @@ import 'package:hilla_ride/core/services/commission_service.dart';
 import 'package:hilla_ride/core/services/monthly_prize_service.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/services/app_client_version.dart';
+import 'package:hilla_ride/core/services/driver_presence_foreground.dart';
+import 'package:hilla_ride/core/services/driver_presence_publish.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
@@ -625,6 +627,7 @@ class DriverService {
   int _listenGeneration = 0;
   DateTime? _lastLocationWriteAt;
   Position? _lastWrittenPosition;
+  Position? _latestMeasuredPosition;
   Timer? _presenceHeartbeat;
   Timer? _stationaryGps;
   static const _presenceHeartbeatInterval = Duration(seconds: 75);
@@ -1022,6 +1025,7 @@ class DriverService {
     if (_presenceHeartbeat == null) {
       _startPresenceHeartbeat(driverId);
     }
+    await DriverPresenceForeground.start();
     await _writePresenceHeartbeat(driverId);
     await _refreshStationaryGps(driverId);
   }
@@ -1077,12 +1081,15 @@ class DriverService {
     await _cancelListen();
     _lastLocationWriteAt = null;
     _lastWrittenPosition = null;
+    _latestMeasuredPosition = null;
 
     try {
       await _ensureDriverLocationPermissionGranted();
     } finally {
       AndroidLocationDisclosure.clearPendingConsent();
     }
+    if (_trackingDriverId != driverId) return;
+    await DriverPresenceForeground.start();
 
     try {
       final position = await Geolocator.getCurrentPosition(
@@ -1119,7 +1126,17 @@ class DriverService {
       locationSettings: _tripLocationSettings(filter),
     ).listen((position) async {
       if (!_localFixes.isClosed) _localFixes.add(position);
+      _latestMeasuredPosition = position;
+      if (!_shouldPublishStreamFix(position)) return;
       await _writeDriverLocation(driverId, position);
+    }, onError: (Object _) {
+      final failedGeneration = generation;
+      unawaited(Future<void>.delayed(const Duration(seconds: 5), () {
+        if (_trackingDriverId == driverId &&
+            _listenGeneration == failedGeneration) {
+          unawaited(_retargetGps());
+        }
+      }));
     });
     if (generation != _listenGeneration || _trackingDriverId != driverId) {
       await next.cancel();
@@ -1147,19 +1164,26 @@ class DriverService {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: distanceFilter,
+        intervalDuration: MapPresenceConfig.locationPublishMinInterval,
+        // Owned by the location service so updates survive the activity being
+        // destroyed. The visible notification and radio lock are separate.
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Hello Tuk-Tuk',
           notificationText: 'مشاركة موقع التوك توك أثناء الرحلة',
           enableWakeLock: true,
+          enableWifiLock: true,
           setOngoing: true,
         ),
       );
     }
     if (defaultTargetPlatform == TargetPlatform.iOS) {
+      // A 10 m filter emits nothing while the phone is still. iOS then
+      // suspends the process and both presence timers stop. Distance 0 keeps
+      // the session awake. Firestore writes stay on the moving and 90 s rules.
       return AppleSettings(
         accuracy: LocationAccuracy.high,
         activityType: ActivityType.automotiveNavigation,
-        distanceFilter: distanceFilter,
+        distanceFilter: 0,
         pauseLocationUpdatesAutomatically: false,
         showBackgroundLocationIndicator: true,
         allowBackgroundLocationUpdates: true,
@@ -1243,17 +1267,73 @@ class DriverService {
     _stationaryGps = null;
   }
 
+  bool _shouldPublishStreamFix(Position position) {
+    final previous = _lastWrittenPosition;
+    final since = _lastLocationWriteAt == null
+        ? const Duration(days: 1)
+        : DateTime.now().difference(_lastLocationWriteAt!);
+    final moved = previous == null
+        ? 0.0
+        : Geolocator.distanceBetween(
+            previous.latitude,
+            previous.longitude,
+            position.latitude,
+            position.longitude,
+          );
+    return DriverPresencePublish.shouldWriteFix(
+      highFrequencyStream: defaultTargetPlatform == TargetPlatform.iOS,
+      tripMapAttached: _tripMapListeners > 0,
+      movedMeters: moved,
+      sinceLastWrite: since,
+      speedMps: position.speed,
+      hasPreviousFix: previous != null,
+    );
+  }
+
+  LocationSettings _currentFixSettings() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      return AndroidSettings(
+        accuracy: LocationAccuracy.high,
+        timeLimit: const Duration(seconds: 12),
+      );
+    }
+    if (defaultTargetPlatform == TargetPlatform.iOS) {
+      return AppleSettings(
+        accuracy: LocationAccuracy.high,
+        activityType: ActivityType.automotiveNavigation,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: true,
+        showBackgroundLocationIndicator: true,
+        timeLimit: const Duration(seconds: 12),
+      );
+    }
+    return const LocationSettings(
+      accuracy: LocationAccuracy.high,
+      timeLimit: Duration(seconds: 12),
+    );
+  }
+
   /// Real device GPS. Never writes a coordinate that was not just measured.
   Future<void> _refreshStationaryGps(String driverId) async {
     if (_trackingDriverId != driverId) return;
+    final latest = _latestMeasuredPosition;
+    if (latest != null &&
+        DriverPresencePublish.isFreshMeasurement(
+          latest.timestamp,
+          DateTime.now(),
+        )) {
+      try {
+        if (_trackingDriverId != driverId) return;
+        await _writeDriverLocation(driverId, latest, force: true);
+      } catch (_) {}
+      return;
+    }
     try {
       final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 12),
-        ),
+        locationSettings: _currentFixSettings(),
       );
       if (_trackingDriverId != driverId) return;
+      _latestMeasuredPosition = position;
       await _writeDriverLocation(driverId, position, force: true);
     } catch (_) {}
   }
@@ -1272,8 +1352,10 @@ class DriverService {
 
   Future<void> _stopLocationUpdates() async {
     _trackingDriverId = null;
+    _latestMeasuredPosition = null;
     _stopPresenceHeartbeat();
     await _cancelListen();
+    await DriverPresenceForeground.stop();
   }
 
   Stream<DriverProfile?> watchDriverLocation(String driverId) {

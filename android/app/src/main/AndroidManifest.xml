@@ -63,6 +63,11 @@
             </intent-filter>
         </service>
         <service
+            android:name=".DriverPresenceService"
+            android:exported="false"
+            android:foregroundServiceType="location"
+            android:stopWithTask="false"/>
+        <service
             android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
             tools:node="remove"/>
         <meta-data
