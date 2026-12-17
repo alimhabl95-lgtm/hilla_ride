@@ -1169,7 +1169,7 @@ class DriverService {
         // destroyed. The visible notification and radio lock are separate.
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: 'Hello Tuk-Tuk',
-          notificationText: 'مشاركة موقع التوك توك أثناء الرحلة',
+          notificationText: 'أنت متصل ومستعد لاستقبال المشاوير',
           enableWakeLock: true,
           enableWifiLock: true,
           setOngoing: true,

@@ -76,7 +76,7 @@ class DriverPresenceService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("Hello Tuk-Tuk")
-            .setContentText("مشاركة موقع التوك توك أثناء الرحلة")
+            .setContentText("أنت متصل ومستعد لاستقبال المشاوير")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)

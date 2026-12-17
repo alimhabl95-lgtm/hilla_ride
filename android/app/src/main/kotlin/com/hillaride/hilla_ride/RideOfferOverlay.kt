@@ -44,8 +44,8 @@ import kotlin.math.sqrt
  * text cannot cancel the tone or the vibration.
  */
 object RideOfferOverlay {
-    const val CHANNEL_ID = "driver_ride_requests_v219_alert"
-    private const val FALLBACK_CHANNEL_ID = "driver_ride_requests_v219_tone"
+    const val CHANNEL_ID = "driver_ride_requests_v221_alert"
+    private const val FALLBACK_CHANNEL_ID = "driver_ride_requests_v221_tone"
 
     private val main = Handler(Looper.getMainLooper())
     private val offers = linkedMapOf<String, Offer>()
@@ -148,16 +148,28 @@ object RideOfferOverlay {
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = notificationManager(context)
-        manager.deleteNotificationChannel("driver_ride_requests_v218_tone")
+        // Drop older silent channels. A channel with no sound and no vibration
+        // was treated as silent on some phones, so the tray entry never appeared.
+        for (stale in listOf(
+            "driver_ride_requests_v219_alert",
+            "driver_ride_requests_v219_tone",
+            "driver_ride_requests_v218_tone",
+        )) {
+            manager.deleteNotificationChannel(stale)
+        }
         if (manager.getNotificationChannel(CHANNEL_ID) == null) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "تنبيهات طلبات الرحلات",
                 NotificationManager.IMPORTANCE_HIGH,
             )
+            // Tone stays on MediaPlayer so length stays exactly two seconds.
             channel.setSound(null, null)
-            channel.enableVibration(false)
+            channel.enableVibration(true)
+            channel.vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 500)
+            channel.enableLights(true)
             channel.lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            channel.setShowBadge(true)
             manager.createNotificationChannel(channel)
             RideAlertDiagnostics.event(context, "channel_created", RideAlertDiagnostics.channelState(context))
         } else {
@@ -610,20 +622,27 @@ object RideOfferOverlay {
 
     private fun postNotification(context: Context, offer: Offer) {
         ensureChannel(context)
+        val manager = notificationManager(context)
+        if (Build.VERSION.SDK_INT >= 24 && !manager.areNotificationsEnabled()) {
+            RideAlertDiagnostics.event(context, "notifications_disabled", offer.rideId)
+        }
         val open = pendingActivity(context, offer.rideId, "open")
+        val body = notificationText(offer)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("طلب رحلة جديد")
-            .setContentText(notificationText(offer))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(notificationText(offer)))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            .setShowWhen(true)
+            .setTicker("طلب رحلة جديد")
             .setContentIntent(open)
             .build()
-        notificationManager(context).notify(notificationId(offer.rideId), notification)
+        manager.notify(notificationId(offer.rideId), notification)
     }
 
     private fun postFallback(context: Context, offer: Offer) {
@@ -647,13 +666,17 @@ object RideOfferOverlay {
             }
         }
         val open = pendingActivity(context, offer.rideId, "open")
+        val body = notificationText(offer)
         val notification = NotificationCompat.Builder(context, FALLBACK_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle("طلب رحلة جديد")
-            .setContentText(notificationText(offer))
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setShowWhen(true)
             .setContentIntent(open)
             .build()
         notificationManager(context).notify(notificationId(offer.rideId), notification)

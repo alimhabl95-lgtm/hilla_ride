@@ -91,7 +91,7 @@ class NotificationService {
   static var appInForeground = true;
   static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v219_alert';
+  static const _driverChannelId = 'driver_ride_requests_v221_alert';
   static const _overlayEvents = MethodChannel('hilla_ride/ride_overlay_events');
   static final AudioPlayer _rideRequestPlayer = AudioPlayer();
   static String? _rideRequestSoundFor;
@@ -320,6 +320,8 @@ class NotificationService {
     const migrationKey = 'notification_channels_default_sound_179';
     final migrate = prefs.getBool(migrationKey) != true;
     for (final stale in const [
+      'driver_ride_requests_v219_alert',
+      'driver_ride_requests_v219_tone',
       'driver_ride_requests_v218_tone',
       'driver_ride_requests_v217_tone',
       'driver_ride_requests_v216_tone',
@@ -364,7 +366,8 @@ class NotificationService {
         description: 'Ride alerts. The two-second tone is played by the ride player.',
         importance: Importance.high,
         playSound: false,
-        enableVibration: false,
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 500, 200, 500, 200, 500]),
         showBadge: true,
         enableLights: true,
         ledColor: const Color(0xFF0E948C),
