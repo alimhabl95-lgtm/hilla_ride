@@ -1,7 +1,9 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
+import 'package:hilla_ride/features/admin/widgets/driver_dispatch_status.dart';
 
 /// Cancellation monitoring. Penalties stay off until an admin saves
 /// enabled=true. Nothing here changes customer booking.
@@ -220,18 +222,13 @@ class _AdminDriverCancellationsScreenState
 
   DataRow _row(String id, Map<String, dynamic> data) {
     final restricted = data['cancellationRestrictionEnforced'] == true;
-    final online = data['isOnline'] == true;
-    final stale = _stale(data['locationUpdatedAt']);
-    final seen = _stale(data['lastSeenAt']);
-    final availability = !online
+    final driver = DriverProfile.fromMap(id, data);
+    final labels = driverDispatchStatusLabels(driver, isAr: true);
+    final availability = !driver.isOnline
         ? 'غير متصل'
-        : data['hasActiveRide'] == true
-            ? 'مشغول'
-            : seen
-                ? 'انقطع الاتصال'
-                : stale
-                    ? 'متصل وموقع قديم'
-                    : 'متصل ومؤهل';
+        : labels.isEmpty
+            ? 'متصل'
+            : labels.map((label) => label.label).join(' · ');
     return DataRow(cells: [
       DataCell(Text('${data['name'] ?? id}')),
       DataCell(Text('${data['phone'] ?? ''}')),
@@ -319,10 +316,4 @@ class _AdminDriverCancellationsScreenState
     }
   }
 
-  bool _stale(dynamic value) {
-    DateTime? at;
-    if (value is Timestamp) at = value.toDate();
-    if (at == null) return true;
-    return DateTime.now().difference(at) > const Duration(minutes: 20);
-  }
 }

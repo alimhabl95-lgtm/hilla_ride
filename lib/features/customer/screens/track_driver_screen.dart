@@ -22,7 +22,6 @@ import 'package:hilla_ride/core/widgets/system_navigation_padding.dart';
 import 'package:hilla_ride/core/utils/trip_distance_label.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:hilla_ride/features/customer/customer_ride_actions.dart';
-import 'package:hilla_ride/features/customer/widgets/assigned_tuk_tuk_details.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/features/customer/screens/trip_completed_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
@@ -435,137 +434,121 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
                 reported: ride.customerReportedTripCompleted,
               );
 
-              return LayoutBuilder(
-                builder: (context, constraints) {
-                  final collapsedTop = constraints.maxHeight * 0.76;
-                  return Stack(
-                    children: [
-                      GoogleMapView(
-                        initialPosition: animatedPos ?? pickup,
-                        zoom: 14,
-                        markers: markers,
-                        polylines: polylines,
-                        commands: _mapCommands,
-                        onCameraMove: (_) =>
-                            _cameraFollow.onUserCameraInteraction(),
-                        onMapCreated: (c) {
-                          _mapController = c;
-                          if (!_didInitialCameraFit) {
-                            _didInitialCameraFit = true;
-                            unawaited(_recenterCamera(cameraPoints));
-                          }
-                        },
-                      ),
-                      PositionedDirectional(
-                        end: 12,
-                        top: collapsedTop - 56,
-                        child: Material(
-                          color: Colors.white,
-                          elevation: 3,
-                          shape: const CircleBorder(),
-                          child: InkWell(
-                            customBorder: const CircleBorder(),
-                            onTap: () => unawaited(
-                              _recenterCamera(_lastCameraPoints),
-                            ),
-                            child: const SizedBox(
-                              width: 40,
-                              height: 40,
-                              child: Icon(
-                                Icons.my_location,
-                                size: 20,
-                                color: AppBrandAssets.brandTealDark,
+              final dialUri = customerMayCallAssignedDriver(ride.status)
+                  ? driverDialUri(driver?.phone ?? '')
+                  : null;
+              final showIdentity = customerMayCallAssignedDriver(ride.status);
+              return Column(
+                children: [
+                  Expanded(
+                    child: Stack(
+                      children: [
+                        GoogleMapView(
+                          initialPosition: animatedPos ?? pickup,
+                          zoom: 14,
+                          markers: markers,
+                          polylines: polylines,
+                          commands: _mapCommands,
+                          onCameraMove: (_) =>
+                              _cameraFollow.onUserCameraInteraction(),
+                          onMapCreated: (c) {
+                            _mapController = c;
+                            if (!_didInitialCameraFit) {
+                              _didInitialCameraFit = true;
+                              unawaited(_recenterCamera(cameraPoints));
+                            }
+                          },
+                        ),
+                        PositionedDirectional(
+                          end: 12,
+                          bottom: 12,
+                          child: Material(
+                            color: Colors.white,
+                            elevation: 3,
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () => unawaited(
+                                _recenterCamera(_lastCameraPoints),
+                              ),
+                              child: const SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: Icon(
+                                  Icons.my_location,
+                                  size: 20,
+                                  color: AppBrandAssets.brandTealDark,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      if (driverPos == null)
-                        Positioned(
-                          top: AppSpacing.sm,
-                          left: AppSpacing.sm,
-                          right: AppSpacing.sm,
-                          child: AppBanner(
-                            message: l10n.noLocationYet,
-                            icon: Icons.location_searching,
-                            tone: AppBannerTone.info,
+                        if (driverPos == null)
+                          Positioned(
+                            top: AppSpacing.sm,
+                            left: AppSpacing.sm,
+                            right: AppSpacing.sm,
+                            child: AppBanner(
+                              message: l10n.noLocationYet,
+                              icon: Icons.location_searching,
+                              tone: AppBannerTone.info,
+                            ),
                           ),
-                        ),
-                      DraggableScrollableSheet(
-                        initialChildSize: 0.24,
-                        minChildSize: 0.22,
-                        maxChildSize: 0.56,
-                        snap: true,
-                        snapSizes: const [0.24, 0.56],
-                        builder: (context, scrollController) {
-                          final dialUri = customerMayCallAssignedDriver(ride.status)
-                              ? driverDialUri(driver?.phone ?? '')
-                              : null;
-                          final showIdentity =
-                              customerMayCallAssignedDriver(ride.status);
-                          return _CompactTrackingSheet(
-                            scrollController: scrollController,
-                            driver: showIdentity ? driver : null,
-                            colorLabel: showIdentity ? colorLabel : '',
-                            plate: showIdentity ? plate : '',
-                            rating: showIdentity ? (driver?.rating ?? 5) : 0,
-                            etaMinutes: _etaMinutes,
-                            distanceKm: _distanceKm,
-                            approximate: _routeApproximate,
-                            fareLabel: fareLabel,
-                            isArabic: isArabic,
-                            canCancel: canCancel,
-                            onCall: dialUri == null
-                                ? null
-                                : () {
-                                    HapticFeedback.lightImpact();
-                                    unawaited(
-                                      launchUrl(
-                                        dialUri,
-                                        mode: LaunchMode.externalApplication,
-                                      ),
-                                    );
-                                  },
-                            onChat: currentUser == null
-                                ? null
-                                : () {
-                                    HapticFeedback.lightImpact();
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (_) => RideChatScreen(
-                                          rideId: widget.rideId,
-                                          currentUserId: currentUser.uid,
-                                          currentUserRole: UserRole.customer,
-                                          currentUserName: authService
-                                                      .currentUser
-                                                      ?.displayName
-                                                      ?.trim()
-                                                      .isNotEmpty ==
-                                                  true
-                                              ? authService.currentUser!
-                                                  .displayName!
-                                                  .trim()
-                                              : l10n.roleCustomer,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                            onCancel: () => cancelCustomerRideAndExit(
-                              context,
-                              widget.rideId,
-                              ride: ride,
-                            ),
-                            details: AssignedTukTukDetails(
-                              driver: showIdentity ? driver : null,
-                              showName: false,
-                              showPlate: false,
-                            ),
-                          );
-                        },
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    ),
+                  ),
+                  _CompactTrackingSheet(
+                    driver: showIdentity ? driver : null,
+                    colorLabel: showIdentity ? colorLabel : '',
+                    plate: showIdentity ? plate : '',
+                    rating: showIdentity ? (driver?.rating ?? 5) : 0,
+                    etaMinutes: _etaMinutes,
+                    distanceKm: _distanceKm,
+                    approximate: _routeApproximate,
+                    fareLabel: fareLabel,
+                    isArabic: isArabic,
+                    canCancel: canCancel,
+                    onCall: dialUri == null
+                        ? null
+                        : () {
+                            HapticFeedback.lightImpact();
+                            unawaited(
+                              launchUrl(
+                                dialUri,
+                                mode: LaunchMode.externalApplication,
+                              ),
+                            );
+                          },
+                    onChat: currentUser == null
+                        ? null
+                        : () {
+                            HapticFeedback.lightImpact();
+                            Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => RideChatScreen(
+                                  rideId: widget.rideId,
+                                  currentUserId: currentUser.uid,
+                                  currentUserRole: UserRole.customer,
+                                  currentUserName: authService
+                                              .currentUser
+                                              ?.displayName
+                                              ?.trim()
+                                              .isNotEmpty ==
+                                          true
+                                      ? authService.currentUser!.displayName!
+                                          .trim()
+                                      : l10n.roleCustomer,
+                                ),
+                              ),
+                            );
+                          },
+                    onCancel: () => cancelCustomerRideAndExit(
+                      context,
+                      widget.rideId,
+                      ride: ride,
+                    ),
+                  ),
+                ],
               );
             },
           );
@@ -578,7 +561,6 @@ class _TrackDriverScreenState extends State<TrackDriverScreen> {
 
 class _CompactTrackingSheet extends StatelessWidget {
   const _CompactTrackingSheet({
-    required this.scrollController,
     required this.driver,
     required this.colorLabel,
     required this.plate,
@@ -592,10 +574,8 @@ class _CompactTrackingSheet extends StatelessWidget {
     required this.onCall,
     required this.onChat,
     required this.onCancel,
-    required this.details,
   });
 
-  final ScrollController scrollController;
   final DriverProfile? driver;
   final String colorLabel;
   final String plate;
@@ -609,7 +589,6 @@ class _CompactTrackingSheet extends StatelessWidget {
   final VoidCallback? onCall;
   final VoidCallback? onChat;
   final VoidCallback onCancel;
-  final Widget details;
 
   @override
   Widget build(BuildContext context) {
@@ -635,31 +614,17 @@ class _CompactTrackingSheet extends StatelessWidget {
       elevation: 8,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(18)),
       clipBehavior: Clip.antiAlias,
-      child: ListView(
-        controller: scrollController,
+      child: Padding(
         padding: EdgeInsets.fromLTRB(
           12,
-          6,
+          8,
           12,
-          10 + SystemNavigationPadding.inset(context),
+          8 + SystemNavigationPadding.inset(context),
         ),
-        children: [
-          const Center(child: AppSheetHandle()),
-          if (canCancel) ...[
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: onCancel,
-                icon: const Icon(Icons.close, size: 18),
-                label: Text(l10n.cancel),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: AppBrandAssets.brandDanger,
-                  visualDensity: VisualDensity.compact,
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-          ],
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
           if (driver != null)
           Row(
             children: [
@@ -781,9 +746,8 @@ class _CompactTrackingSheet extends StatelessWidget {
               ],
             ],
           ),
-          const SizedBox(height: 8),
-          details,
-        ],
+          ],
+        ),
       ),
     );
   }

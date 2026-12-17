@@ -330,6 +330,8 @@ class DriverProfile {
     this.latitude,
     this.longitude,
     this.locationUpdatedAt,
+    this.lastSeenAt,
+    this.hasNotificationToken = false,
     this.completedRidesCount = 0,
     this.totalFareCollectedIqd = 0,
     this.totalPlatformCommissionIqd = 0,
@@ -396,6 +398,9 @@ class DriverProfile {
   final int walletBalanceIqd;
   final String walletStatus;
   final DateTime? locationUpdatedAt;
+  /// Heartbeat only. It does not make a stale GPS coordinate fresh.
+  final DateTime? lastSeenAt;
+  final bool hasNotificationToken;
   final int completedRidesCount;
   final int totalFareCollectedIqd;
   final int totalPlatformCommissionIqd;
@@ -441,8 +446,10 @@ class DriverProfile {
 
   bool get isApproved => approvalStatus == DriverApprovalStatus.approved;
 
-  /// Fields the admin lists display. Location ticks are left out so a moving
-  /// driver does not rebuild the dashboard.
+  /// Fields the admin lists display. Each GPS tick is left out so a moving
+  /// driver does not rebuild the dashboard. Freshness is the 60-minute
+  /// boundary only, so a heartbeat can refresh a stale or eligible chip
+  /// without following every coordinate.
   String adminListSignature() {
     return [
       uid,
@@ -468,6 +475,8 @@ class DriverProfile {
       monthlyRideCount,
       rating.toStringAsFixed(1),
       ratingCount,
+      gpsFreshForDispatch,
+      hasNotificationToken,
     ].join('|');
   }
   bool get canDrive => isApproved && !isBlocked && !isRemoved;
@@ -489,6 +498,27 @@ class DriverProfile {
       !hasActiveRide &&
       hasAssignedWorkArea &&
       walletAllowsMatching;
+
+  /// Same 60-minute window as ride dispatch. A heartbeat must not extend it.
+  static const gpsDispatchMaxAge = Duration(minutes: 60);
+
+  bool get gpsFreshForDispatch {
+    final updated = locationUpdatedAt;
+    if (updated == null || latitude == null || longitude == null) return false;
+    return DateTime.now().difference(updated) <= gpsDispatchMaxAge;
+  }
+
+  /// Online, approved, free, funded, and inside the GPS window.
+  /// The pickup polygon and search radius are still checked when the offer is sent.
+  bool get dispatchSelectable =>
+      isOnline &&
+      canDrive &&
+      !hasActiveRide &&
+      hasAssignedWorkArea &&
+      walletAllowsMatchingWithMin(1000) &&
+      gpsFreshForDispatch;
+
+  bool get dispatchEligible => dispatchSelectable && hasNotificationToken;
 
   int get owedPlatformCommissionIqd => outstandingPlatformCommissionIqd;
 
@@ -515,6 +545,8 @@ class DriverProfile {
       latitude: _driverDoubleOrNull(data['latitude']),
       longitude: _driverDoubleOrNull(data['longitude']),
       locationUpdatedAt: _driverDate(data['locationUpdatedAt']),
+      lastSeenAt: _driverDate(data['lastSeenAt']),
+      hasNotificationToken: _driverText(data['fcmToken']).isNotEmpty,
       completedRidesCount: _driverInt(data['completedRidesCount']),
       totalFareCollectedIqd: _driverInt(data['totalFareCollectedIqd']),
       totalPlatformCommissionIqd: _driverInt(data['totalPlatformCommissionIqd']),

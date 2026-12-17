@@ -9,6 +9,7 @@ import 'package:hilla_ride/core/services/fare_service.dart';
 import 'package:hilla_ride/core/models/tuk_tuk_color.dart';
 import 'package:hilla_ride/features/admin/screens/admin_ride_detail_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_district_panel.dart';
+import 'package:hilla_ride/features/admin/widgets/driver_dispatch_status.dart';
 import 'package:hilla_ride/features/admin/widgets/driver_approval_actions.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_vehicle_editor.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
@@ -563,6 +564,20 @@ class _AdminDriverDetailScreenState extends State<AdminDriverDetailScreen> {
                                             fontWeight: FontWeight.w700,
                                           ),
                                         ),
+                                        for (final status
+                                            in driverDispatchStatusLabels(
+                                              driver,
+                                              isAr: isAr,
+                                            )) ...[
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            status.label,
+                                            style: TextStyle(
+                                              color: status.foreground,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                        ],
                                       ],
                                     ),
                                   ],

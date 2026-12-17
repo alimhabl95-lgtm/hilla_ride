@@ -13,6 +13,7 @@ import 'package:hilla_ride/core/widgets/app_map.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_detail_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_wallet_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_filter_bar.dart';
+import 'package:hilla_ride/features/admin/widgets/driver_dispatch_status.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:provider/provider.dart';
@@ -1054,7 +1055,14 @@ class _OpsSideList extends StatelessWidget {
                     ),
                     title: Text(d.name),
                     subtitle: Text(
-                      '${d.isOnline ? (isAr ? 'متصل' : 'Online') : (isAr ? 'غير متصل' : 'Offline')} • ${d.operationalStatus}',
+                      [
+                        d.isOnline
+                            ? (isAr ? 'متصل' : 'Online')
+                            : (isAr ? 'غير متصل' : 'Offline'),
+                        for (final status
+                            in driverDispatchStatusLabels(d, isAr: isAr))
+                          status.label,
+                      ].join(' • '),
                     ),
                     onTap: () => onFocusDriver(d),
                   ),

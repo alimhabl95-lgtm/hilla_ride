@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
 import 'package:hilla_ride/features/admin/screens/admin_driver_detail_screen.dart';
+import 'package:hilla_ride/features/admin/widgets/driver_dispatch_status.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_chrome.dart';
 import 'package:hilla_ride/l10n/app_localizations.dart';
 
@@ -206,6 +207,12 @@ class _StatusChips extends StatelessWidget {
       children: [
         _PresenceIcon(isOnline: driver.isOnline),
         _Chip(label: label, background: bg, foreground: fg),
+        for (final status in driverDispatchStatusLabels(driver, isAr: isAr))
+          _Chip(
+            label: status.label,
+            background: status.background,
+            foreground: status.foreground,
+          ),
         if (driver.isBlocked)
           _Chip(
             label: isAr ? 'محظور' : 'Blocked',

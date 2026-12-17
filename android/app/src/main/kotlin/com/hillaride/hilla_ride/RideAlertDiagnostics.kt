@@ -14,7 +14,7 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Temporary ride-alert log for Build 219 physical testing.
+ * Temporary ride-alert log for Build 220 physical testing.
  * Never store tokens, passwords, or phone numbers.
  */
 object RideAlertDiagnostics {
@@ -43,7 +43,7 @@ object RideAlertDiagnostics {
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         val log = if (file.exists()) file.readText() else ""
         return buildString {
-            appendLine("build=219")
+            appendLine("build=220")
             appendLine(deviceState(context))
             appendLine(channelState(context))
             appendLine("---")
