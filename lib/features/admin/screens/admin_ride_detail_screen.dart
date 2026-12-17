@@ -48,6 +48,16 @@ class AdminRideDetailScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (ride.privateTesting)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                l10n.localeName.startsWith('ar')
+                                    ? 'اختبار خاص — هذه الرحلة لا تدخل في المكافآت أو العمولات أو الإحصاءات'
+                                    : 'Private test — excluded from rewards, commissions, and statistics',
+                                style: const TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
                           Text(
                             l10n.tripStatusLabel,
                             style: Theme.of(context).textTheme.titleMedium,

@@ -386,6 +386,11 @@ service cloud.firestore {
       allow write: if false; // Cloud Functions only
     }
 
+    match /config/privateTesting {
+      allow read: if isManager() || hasPermission('appSettings') || hasPermission('overview');
+      allow write: if false;
+    }
+
     match /config/app {
       // Public remote config (maintenance / force-update gates run before sign-in).
       allow read: if true;

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
+import 'package:hilla_ride/core/diagnostics/ride_alert_diagnostics.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/models/wallet_models.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -9,8 +10,12 @@ import 'package:hilla_ride/core/services/driver_monthly_ride_stats_service.dart'
 import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/services/service_area_catalog.dart';
+import 'package:hilla_ride/core/constants/babil_regions.dart';
 import 'package:hilla_ride/core/widgets/google_map_view.dart';
+import 'package:hilla_ride/core/widgets/map_marker_icons.dart';
+import 'package:hilla_ride/features/driver/screens/driver_ride_diagnostics_screen.dart';
 import 'package:hilla_ride/features/driver/screens/driver_trip_history_screen.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_incoming_offer_page.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_offer_queue.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
@@ -29,6 +34,7 @@ class DriverV115Dashboard extends StatefulWidget {
     required this.onToggleOnline,
     required this.onChangeWorkArea,
     required this.onMenu,
+    this.requestsFocus = 0,
   });
 
   final DriverProfile driver;
@@ -37,6 +43,7 @@ class DriverV115Dashboard extends StatefulWidget {
   final ValueChanged<bool> onToggleOnline;
   final VoidCallback onChangeWorkArea;
   final VoidCallback onMenu;
+  final int requestsFocus;
 
   @override
   State<DriverV115Dashboard> createState() => _DriverV115DashboardState();
@@ -46,13 +53,30 @@ class _DriverV115DashboardState extends State<DriverV115Dashboard> {
   var _tab = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.requestsFocus > 0) _tab = 1;
+  }
+
+  @override
+  void didUpdateWidget(DriverV115Dashboard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.requestsFocus != oldWidget.requestsFocus) {
+      _tab = 1;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
     return Column(
       children: [
         Expanded(
           child: switch (_tab) {
-            1 => DriverOfferQueue(driver: widget.driver),
+            1 => DriverIncomingOfferPage(
+                driver: widget.driver,
+                embedded: true,
+              ),
             2 => _RidesTab(driverId: widget.driver.uid),
             3 => _WalletTab(driver: widget.driver),
             4 => _ProfileTab(driver: widget.driver, onMenu: widget.onMenu),
@@ -76,8 +100,14 @@ class _DriverV115DashboardState extends State<DriverV115Dashboard> {
               label: isAr ? 'الرئيسية' : 'Home',
             ),
             NavigationDestination(
-              icon: const Icon(Icons.inbox_outlined),
-              selectedIcon: const Icon(Icons.inbox),
+              icon: _RequestBadge(
+                driverId: widget.driver.uid,
+                child: const Icon(Icons.inbox_outlined),
+              ),
+              selectedIcon: _RequestBadge(
+                driverId: widget.driver.uid,
+                child: const Icon(Icons.inbox),
+              ),
               label: isAr ? 'الطلبات' : 'Requests',
             ),
             NavigationDestination(
@@ -121,8 +151,10 @@ class _HomeTab extends StatelessWidget {
     final catalog = ServiceAreaCatalog.instance;
     final lat = driver.latitude ?? 32.47;
     final lng = driver.longitude ?? 44.43;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Row(
           children: [
@@ -148,29 +180,35 @@ class _HomeTab extends StatelessWidget {
                       fontSize: 18,
                     ),
                   ),
-                  if (driver.ratingCount > 0)
-                    Text(
-                      '${driver.rating.toStringAsFixed(1)} (${driver.ratingCount})',
-                      style: const TextStyle(color: Color(0xFF6B7280)),
+                  Row(
+                    children: [
+                      const Icon(Icons.star, size: 16, color: Color(0xFFF59E0B)),
+                      const SizedBox(width: 4),
+                      Text(
+                        driver.rating.toStringAsFixed(1),
+                        style: const TextStyle(
+                          color: Color(0xFF374151),
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (driver.approvalStatus == DriverApprovalStatus.approved) ...[
+                        const SizedBox(width: 6),
+                        const Icon(Icons.verified, size: 18, color: Color(0xFF2563EB)),
+                      ],
+                    ],
+                  ),
+                  Text(
+                    isAr
+                        ? 'الرحلات المكتملة ${driver.completedRidesCount}'
+                        : 'Completed rides ${driver.completedRidesCount}',
+                    style: const TextStyle(
+                      color: Color(0xFF6B7280),
+                      fontWeight: FontWeight.w700,
                     ),
+                  ),
                 ],
               ),
             ),
-            if (driver.approvalStatus == DriverApprovalStatus.approved)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFDCFCE7),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  isAr ? 'مُعتمد' : 'Verified',
-                  style: const TextStyle(
-                    color: Color(0xFF166534),
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
           ],
         ),
         const SizedBox(height: 14),
@@ -218,10 +256,7 @@ class _HomeTab extends StatelessWidget {
           },
         ),
         StreamBuilder<DriverCalendarDayStats>(
-          stream: context
-              .read<AppState>()
-              .driverMonthlyRideStatsService
-              .watchTodayStats(driver.uid),
+          stream: _todayStats(context, driver.uid),
           builder: (context, stats) {
             return StreamBuilder<WalletConfig>(
               stream: walletConfig,
@@ -231,24 +266,17 @@ class _HomeTab extends StatelessWidget {
                     _StatTile(
                       icon: Icons.account_balance_wallet_outlined,
                       label: isAr ? 'الرصيد' : 'Balance',
-                      value: '${driver.walletBalanceIqd}',
+                      value: _iqd(driver.walletBalanceIqd),
                     ),
                     _StatTile(
                       icon: Icons.route,
                       label: isAr ? 'مشاوير اليوم' : 'Today',
-                      value: '${stats.data?.completed ?? 0}',
-                    ),
-                    _StatTile(
-                      icon: Icons.star_outline,
-                      label: isAr ? 'التقييم' : 'Rating',
-                      value: driver.ratingCount > 0
-                          ? driver.rating.toStringAsFixed(1)
-                          : '—',
+                      value: '${_todayCompleted(driver, stats.data?.completed ?? 0)}',
                     ),
                     _StatTile(
                       icon: Icons.emoji_events_outlined,
                       label: isAr ? 'المكافآت' : 'Rewards',
-                      value: isAr ? 'الحالية' : 'Current',
+                      value: _iqd(driver.totalRewardsEarnedIqd),
                     ),
                   ],
                 );
@@ -257,20 +285,10 @@ class _HomeTab extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: SizedBox(
-            height: 220,
-            child: GoogleMapView(
-              initialPosition: LatLng(lat, lng),
-              zoom: 15,
-              markers: {
-                Marker(
-                  markerId: const MarkerId('driver'),
-                  position: LatLng(lat, lng),
-                ),
-              },
-            ),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: _DriverPositionMap(latitude: lat, longitude: lng),
           ),
         ),
         const SizedBox(height: 10),
@@ -279,13 +297,10 @@ class _HomeTab extends StatelessWidget {
           builder: (context, _) => Align(
             alignment: AlignmentDirectional.centerStart,
             child: ActionChip(
-              avatar: const Icon(Icons.location_on, color: Color(0xFFDC2626)),
+              avatar: const Icon(Icons.electric_rickshaw, color: Color(0xFF2563EB)),
               label: Text(
                 driver.hasAssignedWorkArea
-                    ? catalog.localizedSubName(
-                        driver.assignedSubDistrictId,
-                        isAr: isAr,
-                      )
+                    ? _arabicWorkArea(catalog, driver, isAr)
                     : (isAr ? 'حدد منطقة العمل' : 'Choose a work area'),
               ),
               onPressed: driver.hasActiveRide ? null : onChangeWorkArea,
@@ -293,8 +308,53 @@ class _HomeTab extends StatelessWidget {
           ),
         ),
       ],
+      ),
     );
   }
+}
+
+String _iqd(int amount) {
+  final digits = amount.abs().toString();
+  final groups = <String>[];
+  for (var i = digits.length; i > 0; i -= 3) {
+    final start = i - 3 < 0 ? 0 : i - 3;
+    groups.add(digits.substring(start, i));
+  }
+  final text = groups.reversed.join(',');
+  return amount < 0 ? '-$text د.ع' : '$text د.ع';
+}
+
+int _todayCompleted(DriverProfile driver, int fromHistory) {
+  final todayKey = DriverMonthlyRideStatsService.dayKeyFor(DateTime.now());
+  final fromAccount =
+      driver.completedDayKey == todayKey ? driver.completedDayCount : 0;
+  return fromHistory > fromAccount ? fromHistory : fromAccount;
+}
+
+Stream<DriverCalendarDayStats> _todayStats(BuildContext context, String driverId) {
+  try {
+    return context
+        .read<AppState>()
+        .driverMonthlyRideStatsService
+        .watchTodayStats(driverId);
+  } catch (_) {
+    return Stream<DriverCalendarDayStats>.value(DriverCalendarDayStats.zero)
+        .asBroadcastStream();
+  }
+}
+
+String _arabicWorkArea(
+  ServiceAreaCatalog catalog,
+  DriverProfile driver,
+  bool isAr,
+) {
+  final id = driver.assignedSubDistrictId;
+  final named = catalog.localizedSubName(id, isAr: isAr);
+  if (named.isNotEmpty && named != id) return named;
+  final sub = BabilRegions.subDistrictById(driver.assignedDistrictId, id);
+  final fallback = isAr ? sub.nameAr : sub.nameEn;
+  if (fallback.trim().isNotEmpty) return fallback;
+  return named;
 }
 
 class _PowerToggle extends StatelessWidget {
@@ -329,31 +389,41 @@ class _PowerToggle extends StatelessWidget {
                 dimension: 22,
                 child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2),
               )
-            : Row(
-                children: [
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      isOnline ? (isAr ? 'مفتوح' : 'Open') : (isAr ? 'مغلق' : 'Closed'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+            : Directionality(
+                textDirection: TextDirection.ltr,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 18),
+                    Expanded(
+                      child: Text(
+                      isOnline
+                          ? (isAr ? 'مفتوح' : 'Online')
+                          : (isAr ? 'مغلق' : 'Offline'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
-                  ),
-                  const DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
+                    DecoratedBox(
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          Icons.power_settings_new,
+                          color: color,
+                          size: 22,
+                        ),
+                      ),
                     ),
-                    child: Padding(
-                      padding: EdgeInsets.all(8),
-                      child: Icon(Icons.power_settings_new, color: Color(0xFF2563EB)),
-                    ),
-                  ),
-                ],
+                    const SizedBox(width: 12),
+                  ],
+                ),
               ),
       ),
     );
@@ -375,6 +445,8 @@ class _StatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Expanded(
       child: Card(
+        elevation: 2,
+        shadowColor: const Color(0x33000000),
         margin: const EdgeInsets.symmetric(horizontal: 3),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
@@ -473,6 +545,32 @@ class _ProfileTab extends StatelessWidget {
         ),
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
           ListTile(
+            leading: const Icon(Icons.battery_alert_outlined),
+            title: Text(isAr ? 'البطارية في الخلفية' : 'Background battery'),
+            subtitle: Text(
+              isAr
+                  ? 'التطبيق يستمر بالتنبيهات بدون هذا الإذن. فتح الإعداد اختياري إذا أوقف النظام التطبيق.'
+                  : 'Ride alerts continue without this exemption. Open settings only if the system is stopping the app.',
+            ),
+            onTap: () => NotificationService.openBatteryExemptionSettings(),
+          ),
+        if (rideAlertDiagnosticsEnabled &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('تشخيص التنبيهات'),
+            subtitle: const Text('شاشة اختبار مؤقتة. لا تظهر في نسخة المتجر'),
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => DriverRideDiagnosticsScreen(driver: driver),
+                ),
+              );
+            },
+          ),
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android)
+          ListTile(
             leading: const Icon(Icons.layers_outlined),
             title: const Text('عرض الطلب فوق التطبيقات'),
             subtitle: const Text(
@@ -491,6 +589,81 @@ class _ProfileTab extends StatelessWidget {
           onTap: () => openAppSettings(),
         ),
       ],
+    );
+  }
+}
+
+class _RequestBadge extends StatelessWidget {
+  const _RequestBadge({required this.driverId, required this.child});
+
+  final String driverId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    Stream<List<Ride>> stream;
+    try {
+      stream = watchDriverOffers(driverId);
+    } catch (_) {
+      return child;
+    }
+    return StreamBuilder<List<Ride>>(
+      stream: stream,
+      builder: (context, snapshot) {
+        final count = snapshot.data?.length ?? 0;
+        if (count <= 0) return child;
+        return Badge(
+          label: Text('$count'),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
+class _DriverPositionMap extends StatefulWidget {
+  const _DriverPositionMap({required this.latitude, required this.longitude});
+
+  final double latitude;
+  final double longitude;
+
+  @override
+  State<_DriverPositionMap> createState() => _DriverPositionMapState();
+}
+
+class _DriverPositionMapState extends State<_DriverPositionMap> {
+  BitmapDescriptor? _icon;
+
+  @override
+  void initState() {
+    super.initState();
+    final inTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (inTest) return;
+    MapMarkerIcons.ensureLoaded().then((_) {
+      if (!mounted) return;
+      setState(() => _icon = MapMarkerIcons.driver);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inTest = WidgetsBinding.instance.runtimeType.toString().contains('Test');
+    if (inTest) {
+      return const ColoredBox(
+        color: Color(0xFFE5E7EB),
+        child: Center(child: Icon(Icons.electric_rickshaw)),
+      );
+    }
+    return GoogleMapView(
+      initialPosition: LatLng(widget.latitude, widget.longitude),
+      zoom: 15,
+      markers: {
+        Marker(
+          markerId: const MarkerId('driver'),
+          position: LatLng(widget.latitude, widget.longitude),
+          icon: _icon ?? BitmapDescriptor.defaultMarker,
+        ),
+      },
     );
   }
 }

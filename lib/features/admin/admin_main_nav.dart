@@ -33,6 +33,7 @@ enum AdminMainNav {
   support,
   helpCenter,
   appUpdates,
+  privateTesting,
   settings,
 }
 
@@ -72,6 +73,7 @@ extension AdminMainNavX on AdminMainNav {
       case AdminMainNav.support:
       case AdminMainNav.helpCenter:
       case AdminMainNav.appUpdates:
+      case AdminMainNav.privateTesting:
       case AdminMainNav.settings:
         return 'system';
     }
@@ -156,6 +158,8 @@ extension AdminMainNavX on AdminMainNav {
         return isAr ? 'إدارة الأسئلة الشائعة والدعم' : 'FAQ and support';
       case AdminMainNav.appUpdates:
         return isAr ? 'إدارة تحديثات التطبيق' : 'App updates';
+      case AdminMainNav.privateTesting:
+        return isAr ? 'الاختبار الخاص' : 'Private testing';
       case AdminMainNav.settings:
         return isAr ? 'إدارة النظام' : 'System management';
     }
@@ -221,6 +225,8 @@ extension AdminMainNavX on AdminMainNav {
         return Icons.quiz_outlined;
       case AdminMainNav.appUpdates:
         return Icons.system_update_alt;
+      case AdminMainNav.privateTesting:
+        return Icons.science_outlined;
       case AdminMainNav.settings:
         return Icons.admin_panel_settings_outlined;
     }
@@ -299,6 +305,9 @@ extension AdminMainNavX on AdminMainNav {
             can(AdminPermissions.appSettings);
       case AdminMainNav.appUpdates:
         return can(AdminPermissions.appSettings);
+      case AdminMainNav.privateTesting:
+        return can(AdminPermissions.appSettings) ||
+            can(AdminPermissions.overview);
       case AdminMainNav.settings:
         return can(AdminPermissions.appSettings) ||
             can(AdminPermissions.manageAssistants) ||
@@ -333,6 +342,7 @@ extension AdminMainNavX on AdminMainNav {
     AdminMainNav.competitions,
     AdminMainNav.monthlyLeaderboard,
     AdminMainNav.appUpdates,
+    AdminMainNav.privateTesting,
     AdminMainNav.serviceAreas,
     AdminMainNav.places,
     AdminMainNav.notifications,

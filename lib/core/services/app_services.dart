@@ -2258,10 +2258,16 @@ class RideService {
       });
       return;
     } catch (error) {
-      if (!isMissingRideSyncCallable(error)) {
+      final text = error.toString().toLowerCase();
+      final stateRejected = text.contains('ride_unavailable') ||
+          text.contains('ride_not_ready') ||
+          text.contains('failed-precondition');
+      if (!isMissingRideSyncCallable(error) && !stateRejected) {
         _rethrowRideCallable(error);
       }
     }
+    // Published 1.1.3 / 1.1.4 functions accept one legal status step.
+    // Replay that step instead of dropping the rest of the queue.
     for (final item in actions) {
       await _callExistingDriverAction(rideId, item.action);
     }

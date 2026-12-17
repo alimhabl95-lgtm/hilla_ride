@@ -157,7 +157,13 @@ class _CustomerAppEntryState extends State<CustomerAppEntry> {
           return const StartupSurface();
         }
 
-        final activeRide = snapshot.data ?? _fallbackRide;
+        // A live empty result means the ride is completed or cancelled.
+        // Do not keep a startup fallback, or the customer stays on tracking
+        // after the server has already closed the ride.
+        final liveEmpty = snapshot.connectionState == ConnectionState.active &&
+            !snapshot.hasError &&
+            snapshot.data == null;
+        final activeRide = liveEmpty ? null : (snapshot.data ?? _fallbackRide);
         _syncSessionWithActiveRide(activeRide);
 
         final inActiveSession = activeRide != null &&

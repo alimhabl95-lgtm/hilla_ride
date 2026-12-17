@@ -130,16 +130,19 @@ class AdminOverviewStats {
     final chartStart = todayStart.subtract(Duration(days: chartDays - 1));
 
     final tripsToday = ridesSinceMonth
+        .where((r) => !r.privateTesting)
         .where((r) => (r.createdAt ?? DateTime(1970)).isAfter(todayStart) ||
             (r.createdAt ?? DateTime(1970)).isAtSameMomentAs(todayStart))
         .length;
 
     final completedToday = completedSinceMonth.where((r) {
+      if (r.privateTesting) return false;
       final t = r.completedAt ?? r.createdAt;
       return t != null && !t.isBefore(todayStart);
     }).toList();
 
     final cancelledToday = cancelledSinceMonth.where((r) {
+      if (r.privateTesting) return false;
       final t = r.createdAt;
       return t != null && !t.isBefore(todayStart);
     }).length;
@@ -147,6 +150,7 @@ class AdminOverviewStats {
     int revenueIn(DateTime start, {required bool gmv}) {
       var sum = 0;
       for (final r in completedSinceMonth) {
+        if (r.privateTesting) continue;
         final t = r.completedAt ?? r.createdAt;
         if (t == null || t.isBefore(start)) continue;
         sum += gmv ? r.fareAmountIqd : r.platformCommissionIqd;

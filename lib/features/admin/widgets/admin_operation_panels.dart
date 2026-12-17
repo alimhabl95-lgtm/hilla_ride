@@ -766,6 +766,15 @@ class AdminRideHistoryPanelState extends State<AdminRideHistoryPanel> {
                           subtitle: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
+                              if (ride.privateTesting)
+                                Text(
+                                  isAr
+                                      ? 'اختبار خاص — غير داخل في الإحصاءات التجارية'
+                                      : 'Private test — excluded from commercial totals',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
                               Text('${l10n.tripDateTime}: $dateLabel'),
                               Text(
                                 [

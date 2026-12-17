@@ -256,7 +256,8 @@ class DriverMonthlyRideStatsService {
           final data = doc.data();
           final status = data['status'] as String? ?? '';
           final completed = status == RideStatus.completed.value ||
-              data['earningsApplied'] == true;
+              data['earningsApplied'] == true ||
+              data['cashCollectedByDriver'] == true;
           if (completed && status != RideStatus.cancelled.value) {
             final at = _eventTime(data, completed: true);
             if (at == null) continue;

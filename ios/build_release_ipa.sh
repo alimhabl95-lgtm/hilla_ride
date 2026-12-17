@@ -12,6 +12,13 @@ if [ "${HILLA_STAGING:-}" = "true" ]; then
   cp ios/Runner/GoogleService-Info.staging.plist ios/Runner/GoogleService-Info.plist
   DART_DEFINE+=(--dart-define=HILLA_STAGING=true)
   echo "Staging Firebase selected for this IPA. Production is not used."
+else
+  if [ "${HILLA_RIDE_DIAGNOSTICS:-}" = "true" ]; then
+    echo "ERROR: Production IPA refuses HILLA_RIDE_DIAGNOSTICS."
+    exit 1
+  fi
+  DART_DEFINE+=(--dart-define=HILLA_RIDE_DIAGNOSTICS=false)
+  echo "Production Firebase selected. Ride diagnostics are off."
 fi
 
 echo "=== Hello Tuk-Tuk iOS release build $BUILD_NAME ($BUILD_NUMBER) ==="

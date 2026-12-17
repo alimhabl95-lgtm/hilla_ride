@@ -91,7 +91,8 @@ class NotificationService {
   static var appInForeground = true;
   static final Set<String> _shownChatMessageIds = {};
 
-  static const _driverChannelId = 'driver_ride_requests_v115_tone';
+  static const _driverChannelId = 'driver_ride_requests_v219_alert';
+  static const _overlayEvents = MethodChannel('hilla_ride/ride_overlay_events');
   static final AudioPlayer _rideRequestPlayer = AudioPlayer();
   static String? _rideRequestSoundFor;
   static const _customerChannelId = 'customer_ride_updates_v9_default';
@@ -249,13 +250,16 @@ class NotificationService {
         _localNotifications.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
     await androidPlugin?.requestNotificationsPermission();
+  }
+
+  /// Optional. Drivers open this from settings. Startup and Online do not.
+  static Future<void> openBatteryExemptionSettings() async {
+    if (!isAndroid) return;
     try {
-      final battery = await Permission.ignoreBatteryOptimizations.status;
-      if (!battery.isGranted) {
-        await Permission.ignoreBatteryOptimizations.request();
-      }
+      await Permission.ignoreBatteryOptimizations.request();
     } catch (error) {
       debugPrint('battery optimization request failed: $error');
+      await openAppSettings();
     }
   }
 
@@ -316,6 +320,11 @@ class NotificationService {
     const migrationKey = 'notification_channels_default_sound_179';
     final migrate = prefs.getBool(migrationKey) != true;
     for (final stale in const [
+      'driver_ride_requests_v218_tone',
+      'driver_ride_requests_v217_tone',
+      'driver_ride_requests_v216_tone',
+      'driver_ride_requests_v115_tone',
+      'driver_ride_requests_v19_default',
       'driver_ride_requests_v18_default',
       'driver_ride_requests_v17_alert',
       'driver_ride_requests_v16_default',
@@ -348,17 +357,14 @@ class NotificationService {
       }
     }
 
-    final rideVibration = Int64List.fromList([0, 500, 200, 500, 200, 500]);
     await androidPlugin.createNotificationChannel(
       AndroidNotificationChannel(
         _driverChannelId,
-        'Driver ride requests',
-        description: 'New ride requests use the phone notification sound',
-        importance: Importance.max,
-        playSound: true,
-        sound: const RawResourceAndroidNotificationSound('ride_request'),
-        enableVibration: true,
-        vibrationPattern: rideVibration,
+        'تنبيهات طلبات الرحلات',
+        description: 'Ride alerts. The two-second tone is played by the ride player.',
+        importance: Importance.high,
+        playSound: false,
+        enableVibration: false,
         showBadge: true,
         enableLights: true,
         ledColor: const Color(0xFF0E948C),
@@ -1160,9 +1166,9 @@ class NotificationService {
         body: message.data['body'] ?? message.notification?.body ?? copy.body,
         playInAppSound: false,
         showInAppAlert: false,
-        showLocalNotification: !(ios &&
-            appInForeground &&
-            message.notification != null),
+        showLocalNotification:
+            defaultTargetPlatform != TargetPlatform.android &&
+                !(ios && appInForeground && message.notification != null),
         rideId: rideId,
       );
       return;
@@ -1280,6 +1286,29 @@ class NotificationService {
     } catch (_) {}
   }
 
+  static void listenForNativeRideAction(void Function() onAction) {
+    if (!isAndroid) return;
+    _overlayEvents.setMethodCallHandler((call) async {
+      if (call.method == 'ready') onAction();
+    });
+  }
+
+  static Future<String> rideAlertDiagnosticsReport() async {
+    if (!isAndroid) return '';
+    final report = await _overlayChannel.invokeMethod<String>('diagnosticsReport');
+    return report ?? '';
+  }
+
+  static Future<void> clearRideAlertDiagnostics() async {
+    if (!isAndroid) return;
+    await _overlayChannel.invokeMethod<void>('clearDiagnostics');
+  }
+
+  static Future<void> playRideAlertTestTone() async {
+    if (!isAndroid) return;
+    await _overlayChannel.invokeMethod<void>('playTestTone');
+  }
+
   static Future<({String rideId, String action})?> consumeNativeRideAction() async {
     if (kIsWeb) return null;
     if (defaultTargetPlatform != TargetPlatform.android &&
@@ -1351,12 +1380,12 @@ class NotificationService {
       );
     }
 
-    if (type == RideAlertType.driverRideRequest &&
+    final androidDriverOffer = type == RideAlertType.driverRideRequest &&
         rideId != null &&
         rideId.isNotEmpty &&
-        !kIsWeb &&
-        defaultTargetPlatform == TargetPlatform.android) {
-      unawaited(_showAndroidRideOverlay(rideId: rideId, title: title, body: body));
+        isAndroid;
+    if (androidDriverOffer) {
+      await _showAndroidRideOverlay(rideId: rideId, title: title, body: body);
     }
 
     if (playInAppSound) {
@@ -1369,7 +1398,7 @@ class NotificationService {
       }
     }
 
-    if (!kIsWeb && showLocalNotification) {
+    if (!kIsWeb && showLocalNotification && !androidDriverOffer) {
       await _showLocalNotification(
         type: type,
         title: title,
@@ -1423,9 +1452,11 @@ class NotificationService {
           enableVibration: true,
           audioAttributesUsage: AudioAttributesUsage.notification,
           enableLights: true,
-          category: isChat
-              ? AndroidNotificationCategory.message
-              : AndroidNotificationCategory.navigation,
+          category: type == RideAlertType.driverRideRequest
+              ? AndroidNotificationCategory.call
+              : isChat
+                  ? AndroidNotificationCategory.message
+                  : AndroidNotificationCategory.navigation,
           visibility: NotificationVisibility.public,
           fullScreenIntent: false,
           ticker: title,
@@ -1529,6 +1560,10 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   }
 
   if (type == 'ride_matched') {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      // Native HillaFirebaseMessagingService already posted the one alert.
+      return;
+    }
     if (NotificationService._rideOfferExpired(message.data['offerExpiresAt'])) {
       return;
     }

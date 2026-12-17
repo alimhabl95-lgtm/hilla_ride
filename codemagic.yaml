@@ -67,8 +67,11 @@ workflows:
           - hilla_ride_distribution
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
-        BUILD_NAME: "1.1.4"
-        BUILD_NUMBER: "211"
+        BUILD_NAME: "1.1.5"
+        BUILD_NUMBER: "219"
+        # Official production build. Staging and the diagnostics screen stay off.
+        HILLA_STAGING: "false"
+        HILLA_RIDE_DIAGNOSTICS: "false"
         # Xcode 27 altool can fail bundle-ID lookup; 137 uploaded with publishing block.
         APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
       flutter: stable
@@ -87,6 +90,8 @@ workflows:
         - pattern: hotfix/1.1.4-cross-area-splash
           include: true
         - pattern: dev/1.1.4-customer-campaigns
+          include: true
+        - pattern: release/1.1.5-219
           include: true
     # Simulator validation runs independently; the internal archive and
     # TestFlight upload do not depend on a simulator runtime.
@@ -118,6 +123,10 @@ workflows:
           echo " Version: ${BUILD_NAME} (${BUILD_NUMBER})"
           echo " Bundle ID: ${BUNDLE_ID}"
           echo "=========================================="
+          if [ "${HILLA_STAGING}" = "true" ] || [ "${HILLA_RIDE_DIAGNOSTICS}" = "true" ]; then
+            echo "ERROR: Official iOS build refuses staging Firebase and ride diagnostics."
+            exit 1
+          fi
           test -f "$CM_BUILD_DIR/pubspec.yaml"
           test -f "$CM_BUILD_DIR/ios/Runner.xcodeproj/project.pbxproj"
           test -f "$CM_BUILD_DIR/ios/build_release_ipa.sh"

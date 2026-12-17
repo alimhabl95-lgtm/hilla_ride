@@ -41,7 +41,9 @@ class _AdminPlatformRevenuePageState extends State<AdminPlatformRevenuePage> {
   }
 
   bool _isCompletedCommissionRide(Ride r) {
-    return r.status == RideStatus.completed && r.platformCommissionIqd > 0;
+    return r.status == RideStatus.completed &&
+        r.platformCommissionIqd > 0 &&
+        !r.privateTesting;
   }
 
   int _sumCommission(Iterable<Ride> rides, DateTime? since) {

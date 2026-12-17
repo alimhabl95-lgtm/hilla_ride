@@ -33,6 +33,8 @@
             android:theme="@style/LaunchTheme"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
             android:hardwareAccelerated="true"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
             android:windowSoftInputMode="adjustResize">
             <!-- Specifies an Android theme to apply to this Activity as soon as
                  the Android process has started. This theme is visible to the user
@@ -68,7 +70,7 @@
             android:value="2" />
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="driver_ride_requests_v115_tone"/>
+            android:value="driver_ride_requests_v219_alert"/>
         <meta-data
             android:name="com.google.android.geo.API_KEY"
             android:value="AIzaSyATkDQ-s_PdP3rbRnrvkLs4XXrIAdzE7Q0"/>

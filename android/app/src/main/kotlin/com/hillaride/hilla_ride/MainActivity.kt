@@ -78,6 +78,15 @@ class MainActivity : FlutterActivity() {
                         pendingRideAction = null
                         result.success(pending)
                     }
+                    "diagnosticsReport" -> result.success(RideAlertDiagnostics.text(this))
+                    "clearDiagnostics" -> {
+                        RideAlertDiagnostics.clear(this)
+                        result.success(null)
+                    }
+                    "playTestTone" -> {
+                        RideOfferOverlay.playDiagnosticTone(this)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -115,6 +124,10 @@ class MainActivity : FlutterActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         captureRideAction(intent)
+        flutterEngine?.dartExecutor?.binaryMessenger?.let { messenger ->
+            MethodChannel(messenger, "hilla_ride/ride_overlay_events")
+                .invokeMethod("ready", null)
+        }
     }
 
     private fun captureRideAction(intent: Intent?) {
@@ -128,13 +141,13 @@ class MainActivity : FlutterActivity() {
     private fun ensureAlertChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        val sound = Settings.System.DEFAULT_NOTIFICATION_URI
-        val audio = AudioAttributes.Builder()
+        val defaultSound = Settings.System.DEFAULT_NOTIFICATION_URI
+        val defaultAudio = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+        RideOfferOverlay.ensureChannel(this)
         listOf(
-            "driver_ride_requests_v19_default" to "Driver ride requests",
             "ride_chat_messages_v8_default" to "Ride chat messages",
         ).forEach { (id, name) ->
             val channel = NotificationChannel(
@@ -143,7 +156,7 @@ class MainActivity : FlutterActivity() {
                 NotificationManager.IMPORTANCE_HIGH,
             )
             channel.enableVibration(true)
-            channel.setSound(sound, audio)
+            channel.setSound(defaultSound, defaultAudio)
             manager.createNotificationChannel(channel)
         }
     }

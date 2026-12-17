@@ -141,33 +141,37 @@ class RideActionOutbox with WidgetsBindingObserver {
     if (send == null) return;
     final rides = {for (final item in _pending) item.rideId};
     for (final rideId in rides) {
-      final batch = _pending
-          .where((item) => item.rideId == rideId && !item.synced)
-          .toList()
-        ..sort((a, b) => a.seq.compareTo(b.seq));
-      if (batch.isEmpty) continue;
-      try {
-        await send(rideId, batch).timeout(const Duration(seconds: 8));
-        for (var i = 0; i < _pending.length; i++) {
-          final item = _pending[i];
-          if (item.rideId == rideId && !item.synced) {
-            _pending[i] = item.copyWith(synced: true);
+      while (true) {
+        final batch = _pending
+            .where((item) => item.rideId == rideId && !item.synced)
+            .toList()
+          ..sort((a, b) => a.seq.compareTo(b.seq));
+        if (batch.isEmpty) break;
+        // One transition at a time. A later tap must not be marked saved
+        // just because an earlier network call returned.
+        final next = batch.first;
+        try {
+          await send(rideId, [next]).timeout(const Duration(seconds: 8));
+          for (var i = 0; i < _pending.length; i++) {
+            if (_pending[i].clientEventId == next.clientEventId) {
+              _pending[i] = _pending[i].copyWith(synced: true);
+            }
           }
-        }
-        await _persist();
-        revision.value++;
-      } catch (error) {
-        if (error is TimeoutException || isOfflineRideError(error)) return;
-        final text = error.toString();
-        if (text.contains('ride_cancelled') ||
-            text.contains('Not your ride') ||
-            text.contains('ride_not_found')) {
-          _pending.removeWhere((item) => item.rideId == rideId);
           await _persist();
           revision.value++;
-          continue;
+        } catch (error) {
+          if (error is TimeoutException || isOfflineRideError(error)) return;
+          final text = error.toString();
+          if (text.contains('ride_cancelled') ||
+              text.contains('Not your ride') ||
+              text.contains('ride_not_found')) {
+            _pending.removeWhere((item) => item.rideId == rideId);
+            await _persist();
+            revision.value++;
+            break;
+          }
+          return;
         }
-        return;
       }
     }
   }

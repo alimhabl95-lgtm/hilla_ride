@@ -645,6 +645,21 @@ class _CompactTrackingSheet extends StatelessWidget {
         ),
         children: [
           const Center(child: AppSheetHandle()),
+          if (canCancel) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: onCancel,
+                icon: const Icon(Icons.close, size: 18),
+                label: Text(l10n.cancel),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppBrandAssets.brandDanger,
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
           if (driver != null)
           Row(
             children: [

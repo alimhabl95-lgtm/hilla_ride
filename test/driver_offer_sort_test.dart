@@ -48,6 +48,31 @@ void main() {
     expect(sorted.map((ride) => ride.id).toList(), ['near', 'far']);
   });
 
+  test('two, three, and five open offers stay listed nearest then oldest', () {
+    final now = DateTime.utc(2026, 12, 16, 12);
+    final rides = List.generate(5, (index) {
+      return _ride(
+        id: 'ride-$index',
+        lat: 32.47 + (index * 0.01),
+        lng: 44.43,
+        created: now.subtract(Duration(seconds: 50 - index)),
+      );
+    });
+    for (final count in [2, 3, 5]) {
+      final sorted = sortIncomingOffers(
+        rides.take(count).toList().reversed.toList(),
+        driverLat: 32.47,
+        driverLng: 44.43,
+        now: now,
+        viewerDriverId: 'driver',
+      );
+      expect(sorted, hasLength(count));
+      expect(sorted.map((ride) => ride.id).toList(), [
+        for (var index = 0; index < count; index++) 'ride-$index',
+      ]);
+    }
+  });
+
   test('expired offers drop without resetting another ride timer', () {
     final now = DateTime.utc(2026, 12, 16, 12);
     final fresh = _ride(

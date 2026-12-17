@@ -28,6 +28,7 @@ import 'package:hilla_ride/features/admin/screens/admin_ride_feedback_screen.dar
 import 'package:hilla_ride/features/admin/screens/admin_commercial_ads_screen.dart';
 import 'package:hilla_ride/features/admin/screens/admin_places_screen.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_app_updates_page.dart';
+import 'package:hilla_ride/features/admin/widgets/admin_private_testing_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_service_area_tree.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_simple_finance_page.dart';
 import 'package:hilla_ride/features/admin/widgets/admin_driver_wallets_page.dart';
@@ -143,6 +144,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         return const AdminHelpCenterScreen();
       case AdminMainNav.appUpdates:
         return const AdminAppUpdatesPage();
+      case AdminMainNav.privateTesting:
+        return const AdminPrivateTestingPage();
       case AdminMainNav.settings:
         return AdminSettingsWorkspace(adminUser: user);
     }

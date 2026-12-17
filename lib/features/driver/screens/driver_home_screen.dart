@@ -20,6 +20,7 @@ import 'package:hilla_ride/features/driver/driver_ride_reminder_host.dart';
 import 'package:hilla_ride/features/driver/screens/driver_wallet_screen.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_android_side_menu.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_dashboard_controls.dart';
+import 'package:hilla_ride/features/driver/widgets/driver_incoming_offer_page.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_v115_dashboard.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_ride_map_panel.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
@@ -41,6 +42,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
     with WidgetsBindingObserver {
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   bool _isUpdatingOnline = false;
+  var _requestsFocus = 0;
   final _pendingRideActions = <String>{};
   final _arrivedAtPickupRideIds = <String>{};
   late final Stream<DriverProfile?> _driverStream;
@@ -74,6 +76,9 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    NotificationService.listenForNativeRideAction(() {
+      unawaited(_applyNativeRideAction());
+    });
     final driverService = context.read<AppState>().driverService;
     _driverStream = driverService.watchDriver(widget.driver.uid);
     _walletConfig = context.read<AppState>().walletService.watchConfig();
@@ -136,16 +141,45 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
     if (pending == null || !mounted) return;
     final rideId = pending.rideId;
     final action = pending.action;
+    if (action == 'accepted') {
+      NotificationService.markAndroidDriverAccepted(rideId);
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      return;
+    }
+    if (action == 'open') {
+      NotificationService.presentDriverOffer(rideId);
+      return;
+    }
     final rideService = context.read<AppState>().rideService;
-    if (action == 'accept') {
-      await rideService.acceptRide(rideId: rideId, driverId: widget.driver.uid);
-      return;
+    try {
+      if (action == 'accept') {
+        await rideService.acceptRide(rideId: rideId, driverId: widget.driver.uid);
+        NotificationService.markAndroidDriverAccepted(rideId);
+        return;
+      }
+      if (action == 'reject') {
+        await rideService.rejectRide(rideId: rideId, driverId: widget.driver.uid);
+        return;
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_rideActionError(error))),
+      );
     }
-    if (action == 'reject') {
-      await rideService.rejectRide(rideId: rideId, driverId: widget.driver.uid);
-      return;
+  }
+
+  String _rideActionError(Object error) {
+    final text = error.toString().toLowerCase();
+    if (text.contains('ride_unavailable') || text.contains('ride_taken')) {
+      return 'لم يعد هذا الطلب متاحاً';
     }
-    NotificationService.presentDriverOffer(rideId);
+    if (text.contains('driver_busy')) return 'لديك رحلة نشطة بالفعل';
+    if (text.contains('wallet')) return 'المحفظة لا تسمح بقبول الرحلة';
+    if (text.contains('network') || text.contains('timeout')) {
+      return 'تعذر الاتصال. تحقق من الشبكة وحاول مرة أخرى';
+    }
+    return 'تعذر تنفيذ الطلب';
   }
 
   Future<void> _changeWorkArea(DriverProfile driver) async {
@@ -379,6 +413,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
               DriverDashboardHeader(
                 onMenu: () => _scaffoldKey.currentState?.openEndDrawer(),
                 onWallet: () => _openWallet(driver),
+                onNotifications: () => setState(() => _requestsFocus++),
               ),
               Expanded(
                 child: ValueListenableBuilder<String?>(
@@ -429,6 +464,21 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                                 driver.uid,
                               );
                             }
+                            if (activeRide != null &&
+                                (activeRide.status == RideStatus.matched ||
+                                    (activeRide.status == RideStatus.searching &&
+                                        activeRide.offeredDriverIds
+                                            .contains(driver.uid))) &&
+                                !NotificationService.isAndroidOptimisticActive(
+                                  activeRide.id,
+                                )) {
+                              return DriverIncomingOfferPage(
+                                rideId: activeRide.id,
+                                initialRide: activeRide,
+                                driver: driver,
+                                embedded: true,
+                              );
+                            }
                             if (activeRide != null) {
                               _cachedAssignedRide = activeRide;
                               final panelRide = activeRide;
@@ -470,7 +520,31 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                                   child: panel,
                                 );
                               }
-                              return panel;
+                              final pendingSync = RideActionOutbox.instance.hasUnsynced(
+                                panelRide.id,
+                              );
+                              if (!pendingSync) return panel;
+                              return Column(
+                                children: [
+                                  const Material(
+                                    color: Color(0xFFFFF7ED),
+                                    child: Padding(
+                                      padding: EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 8,
+                                      ),
+                                      child: Text(
+                                        'جاري مزامنة إنهاء الرحلة. لا تغلق الرحلة حتى تكتمل المزامنة.',
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(child: panel),
+                                ],
+                              );
                             }
                             if (streamReady) {
                               _cachedAssignedRide = null;
@@ -484,6 +558,7 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
                               onChangeWorkArea: () => _changeWorkArea(driver),
                               onMenu: () =>
                                   _scaffoldKey.currentState?.openEndDrawer(),
+                              requestsFocus: _requestsFocus,
                             );
                           },
                         );

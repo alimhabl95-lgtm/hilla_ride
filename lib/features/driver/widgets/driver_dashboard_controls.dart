@@ -8,10 +8,12 @@ class DriverDashboardHeader extends StatelessWidget {
     super.key,
     required this.onMenu,
     required this.onWallet,
+    this.onNotifications,
   });
 
   final VoidCallback onMenu;
   final VoidCallback onWallet;
+  final VoidCallback? onNotifications;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +47,11 @@ class DriverDashboardHeader extends StatelessWidget {
                   ),
                 ],
               ),
+            ),
+            _DashboardIconButton(
+              label: isAr ? 'الإشعارات' : 'Notifications',
+              icon: Icons.notifications_none,
+              onPressed: onNotifications ?? onMenu,
             ),
             _DashboardIconButton(
               label: isAr ? 'القائمة' : 'Menu',

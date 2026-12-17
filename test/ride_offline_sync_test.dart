@@ -120,7 +120,9 @@ void main() {
     );
     await restarted.flush();
     expect(flushed, [
-      ['arrived', 'start', 'complete'],
+      ['arrived'],
+      ['start'],
+      ['complete'],
     ]);
     expect(restarted.pending.where((item) => !item.synced), isEmpty);
     expect(restarted.has('r1', RideOfflineAction.complete), isTrue);
@@ -145,11 +147,41 @@ void main() {
     online = true;
     await outbox.flush();
     expect(flushed, [
-      ['arrived', 'start'],
+      ['arrived'],
+      ['start'],
     ]);
     expect(outbox.pending.where((item) => !item.synced), isEmpty);
     outbox.acknowledgeRideClosed('r1');
     expect(outbox.pending, isEmpty);
+  });
+
+  test('an action queued during an in-flight send is still delivered', () async {
+    SharedPreferences.setMockInitialValues({});
+    final flushed = <List<String>>[];
+    late RideActionOutbox outbox;
+    var releaseArrived = false;
+    outbox = RideActionOutbox(
+      prefs: SharedPreferences.getInstance,
+      send: (rideId, actions) async {
+        flushed.add(actions.map((item) => item.action.name).toList());
+        if (actions.single.action == RideOfflineAction.arrived) {
+          outbox.enqueueNow(rideId, RideOfflineAction.complete);
+          while (!releaseArrived) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        }
+      },
+    );
+    final first = outbox.enqueue('r1', RideOfflineAction.arrived);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    releaseArrived = true;
+    await first;
+    await outbox.flush();
+    expect(flushed, [
+      ['arrived'],
+      ['complete'],
+    ]);
+    expect(outbox.pending.where((item) => !item.synced), isEmpty);
   });
 
   test('duplicate local actions are not queued twice', () async {
@@ -211,6 +243,25 @@ void main() {
     });
     expect(ride.customerReportedTripCompleted, isTrue);
     expect(_ride(reported: true).customerReportedTripCompleted, isTrue);
+  });
+
+  test('customer can cancel after acceptance and before the trip starts', () {
+    expect(customerCanCancelRide(RideStatus.accepted, rideId: 'r9'), isTrue);
+    expect(customerCanCancelRide(RideStatus.matched, rideId: 'r9'), isTrue);
+    expect(customerCanCancelRide(RideStatus.searching, rideId: 'r9'), isTrue);
+    expect(
+      customerCanCancelRide(RideStatus.awaitingCashPayment, rideId: 'r9'),
+      isFalse,
+    );
+    expect(customerCanCancelRide(RideStatus.completed, rideId: 'r9'), isFalse);
+    expect(
+      planCustomerCancel(status: RideStatus.accepted, tripCompleted: false),
+      CustomerRideLeavePlan.cancel,
+    );
+    expect(
+      planCustomerCancel(status: RideStatus.inProgress, tripCompleted: false),
+      CustomerRideLeavePlan.blocked,
+    );
   });
 
   test('a local completion report hides customer cancel', () {

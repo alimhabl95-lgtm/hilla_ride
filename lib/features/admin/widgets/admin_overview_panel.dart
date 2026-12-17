@@ -831,7 +831,9 @@ class _AdminOverviewPanelState extends State<AdminOverviewPanel> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${r.pickupLabel} → ${r.destinationLabel}',
+                        r.privateTesting
+                            ? '${isAr ? 'اختبار خاص' : 'Private test'} • ${r.pickupLabel} → ${r.destinationLabel}'
+                            : '${r.pickupLabel} → ${r.destinationLabel}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w600),

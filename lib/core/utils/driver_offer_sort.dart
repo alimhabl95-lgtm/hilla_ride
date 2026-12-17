@@ -31,11 +31,13 @@ Duration? offerRemaining(Ride ride, DateTime now) {
   return expiry.difference(now);
 }
 
-bool offerStillOpen(Ride ride, DateTime now) {
+bool offerStillOpen(Ride ride, DateTime now, {String? viewerDriverId}) {
   if (ride.status != RideStatus.matched && ride.status != RideStatus.searching) {
     return false;
   }
-  if ((ride.driverId ?? '').isNotEmpty) return false;
+  final assigned = (ride.driverId ?? '').trim();
+  final viewer = (viewerDriverId ?? '').trim();
+  if (assigned.isNotEmpty && assigned != viewer) return false;
   final remaining = offerRemaining(ride, now);
   if (remaining == null) return true;
   return remaining > Duration.zero;
@@ -47,9 +49,12 @@ List<Ride> sortIncomingOffers(
   required double? driverLat,
   required double? driverLng,
   DateTime? now,
+  String? viewerDriverId,
 }) {
   final clock = now ?? DateTime.now();
-  final open = rides.where((ride) => offerStillOpen(ride, clock)).toList();
+  final open = rides
+      .where((ride) => offerStillOpen(ride, clock, viewerDriverId: viewerDriverId))
+      .toList();
   open.sort((a, b) {
     final aKm = estimatedPickupKm(
       driverLat: driverLat,

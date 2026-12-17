@@ -348,6 +348,8 @@ class DriverProfile {
     this.isRemoved = false,
     this.monthlyRideCount = 0,
     this.monthlyMonthKey = '',
+    this.completedDayCount = 0,
+    this.completedDayKey = '',
     this.isFakeDriver = false,
     this.autoAcceptRides = false,
     this.hasActiveRide = false,
@@ -412,6 +414,8 @@ class DriverProfile {
   final bool isRemoved;
   final int monthlyRideCount;
   final String monthlyMonthKey;
+  final int completedDayCount;
+  final String completedDayKey;
   final bool isFakeDriver;
   final bool autoAcceptRides;
   final bool hasActiveRide;
@@ -535,6 +539,8 @@ class DriverProfile {
       isRemoved: _driverFlag(data['isRemoved']),
       monthlyRideCount: _driverInt(data['monthlyRideCount']),
       monthlyMonthKey: _driverText(data['monthlyMonthKey']),
+      completedDayCount: _driverInt(data['completedDayCount']),
+      completedDayKey: _driverText(data['completedDayKey']),
       isFakeDriver: _driverFlag(data['isFakeDriver']),
       autoAcceptRides: _driverFlag(data['autoAcceptRides']),
       hasActiveRide: busy,
@@ -741,6 +747,7 @@ class Ride {
     this.cancelNearDestinationReview = false,
     this.pickupLabelAr = '',
     this.destinationLabelAr = '',
+    this.privateTesting = false,
   });
 
   final String id;
@@ -800,6 +807,7 @@ class Ride {
   final double? cancelGpsAccuracyM;
   final int? cancelGpsAtMs;
   final bool cancelNearDestinationReview;
+  final bool privateTesting;
 
   bool get isCashPaymentComplete => cashCollectedByDriver;
 
@@ -940,6 +948,7 @@ class Ride {
       cancelGpsAtMs: (data['cancelGpsAtMs'] as num?)?.toInt(),
       cancelNearDestinationReview:
           data['cancelNearDestinationReview'] == true,
+      privateTesting: data['privateTesting'] == true,
     );
   }
 

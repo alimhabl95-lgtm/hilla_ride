@@ -24,7 +24,8 @@ Stream<List<Ride>> watchDriverOffers(String driverId) {
 }
 
 void rememberOfferSound(String rideId) {
-  unawaited(NotificationService.playRideRequestSound(rideId));
+  // The Android ride channel already plays the two-second tone once.
+  // Playing the asset here as well doubled the alert.
 }
 
 class DriverOfferQueue extends StatelessWidget {
@@ -39,12 +40,17 @@ class DriverOfferQueue extends StatelessWidget {
       stream: watchDriverOffers(driver.uid),
       builder: (context, snapshot) {
         final now = DateTime.now();
-        final offers = sortIncomingOffers(
-          snapshot.data ?? const [],
-          driverLat: driver.latitude,
-          driverLng: driver.longitude,
-          now: now,
-        );
+        final hidden = driver.hasActiveRide ||
+            NotificationService.androidOptimisticActiveRideId.value != null;
+        final offers = hidden
+            ? const <Ride>[]
+            : sortIncomingOffers(
+                snapshot.data ?? const [],
+                driverLat: driver.latitude,
+                driverLng: driver.longitude,
+                now: now,
+                viewerDriverId: driver.uid,
+              );
         if (offers.isNotEmpty) {
           rememberOfferSound(offers.first.id);
         }
