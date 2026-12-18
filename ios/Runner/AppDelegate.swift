@@ -39,6 +39,7 @@ import UserNotifications
       UNUserNotificationCenter.current().setNotificationCategories([category])
     }
     application.registerForRemoteNotifications()
+    DriverPresenceLocation.shared.resumeIfNeeded()
     return launched
   }
 
@@ -99,6 +100,9 @@ import UserNotifications
           result(["rideId": rideId, "action": action])
         }
       }
+    }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HillaRidePresence") {
+      DriverPresenceLocation.register(messenger: registrar.messenger())
     }
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "HillaShare") {
       let channel = FlutterMethodChannel(name: "hilla_ride/share", binaryMessenger: registrar.messenger())

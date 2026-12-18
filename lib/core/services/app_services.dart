@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -23,6 +24,7 @@ import 'package:hilla_ride/core/services/notification_service.dart';
 import 'package:hilla_ride/core/services/app_client_version.dart';
 import 'package:hilla_ride/core/services/driver_presence_foreground.dart';
 import 'package:hilla_ride/core/services/driver_presence_publish.dart';
+import 'package:hilla_ride/core/services/driver_presence_ready.dart';
 import 'package:hilla_ride/core/services/approved_service_areas.dart';
 import 'package:hilla_ride/core/services/customer_location_guard.dart';
 import 'package:hilla_ride/core/services/local_places_service.dart';
@@ -845,7 +847,7 @@ class DriverService {
       _workAreaMaxGpsDriftKm = sub.searchRadiusKm + 12;
 
       try {
-        await _ensureDriverLocationPermissionGranted();
+        final position = await _prepareDriverPresence(driverId);
         await _firestore.collection('drivers').doc(driverId).update({
           'isOnline': true,
           'hasActiveRide': false,
@@ -853,6 +855,7 @@ class DriverService {
           'onlineSince': FieldValue.serverTimestamp(),
           'lastSeenAt': FieldValue.serverTimestamp(),
         });
+        await _writeDriverLocation(driverId, position, force: true);
         await _startLocationUpdates(driverId);
       } catch (error) {
         await _firestore.collection('drivers').doc(driverId).update({
@@ -1018,16 +1021,20 @@ class DriverService {
   /// driver. Eligibility still follows the 60-minute GPS window; this only
   /// refreshes it. A coordinate is written only when the device just measured it.
   Future<void> recoverPresence(String driverId) async {
-    if (_trackingDriverId != driverId || _locationSubscription == null) {
-      await ensureLocationUpdates(driverId);
-      return;
+    try {
+      if (_trackingDriverId != driverId || _locationSubscription == null) {
+        await ensureLocationUpdates(driverId);
+        return;
+      }
+      if (_presenceHeartbeat == null) {
+        _startPresenceHeartbeat(driverId);
+      }
+      await DriverPresenceForeground.start(driverId: driverId);
+      await _writePresenceHeartbeat(driverId);
+      await _refreshStationaryGps(driverId);
+    } catch (error) {
+      debugPrint('driver presence recovery failed: $error');
     }
-    if (_presenceHeartbeat == null) {
-      _startPresenceHeartbeat(driverId);
-    }
-    await DriverPresenceForeground.start();
-    await _writePresenceHeartbeat(driverId);
-    await _refreshStationaryGps(driverId);
   }
 
   Future<void> ensureLocationUpdates(String driverId) async {
@@ -1053,13 +1060,18 @@ class DriverService {
   }
 
   Future<void> _ensureDriverLocationPermissionGranted() async {
-    if (!AndroidLocationDisclosure.applies) return;
+    if (kIsWeb) return;
+    if (!await Geolocator.isLocationServiceEnabled()) {
+      throw StateError('location_disabled');
+    }
 
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.always) return;
 
-    if (!await AndroidLocationDisclosure.ensureUserConsent()) {
-      throw StateError('location_disclosure_declined');
+    if (AndroidLocationDisclosure.applies) {
+      if (!await AndroidLocationDisclosure.ensureUserConsent()) {
+        throw StateError('location_disclosure_declined');
+      }
     }
     if (permission == LocationPermission.denied ||
         permission == LocationPermission.deniedForever) {
@@ -1067,12 +1079,63 @@ class DriverService {
       permission = await Geolocator.checkPermission();
     }
     if (permission == LocationPermission.whileInUse) {
-      await Geolocator.requestPermission();
+      if (defaultTargetPlatform == TargetPlatform.iOS) {
+        await Permission.locationAlways.request();
+      } else {
+        await Geolocator.requestPermission();
+      }
       permission = await Geolocator.checkPermission();
     }
-    if (permission == LocationPermission.denied ||
-        permission == LocationPermission.deniedForever) {
+    if (permission != LocationPermission.always) {
       throw StateError('location_permission_denied');
+    }
+  }
+
+  Future<Position> _prepareDriverPresence(String driverId) async {
+    await _ensureDriverLocationPermissionGranted();
+    final permission = await Geolocator.checkPermission();
+    final position = await _readFreshDriverPosition();
+    final blocked = DriverPresenceReady.blockReason(
+      locationServiceEnabled: await Geolocator.isLocationServiceEnabled(),
+      permission: permission.name,
+      backgroundRequired: !kIsWeb &&
+          (defaultTargetPlatform == TargetPlatform.android ||
+              defaultTargetPlatform == TargetPlatform.iOS),
+      backgroundGranted: permission == LocationPermission.always,
+      measuredAt: position.timestamp,
+    );
+    if (blocked != null) throw StateError(blocked);
+    try {
+      await DriverPresenceForeground.start(driverId: driverId);
+    } on PlatformException catch (error) {
+      final message = error.message ?? '';
+      if (message.contains('location_disabled')) {
+        throw StateError('location_disabled');
+      }
+      if (message.contains('location_permission_denied')) {
+        throw StateError('location_permission_denied');
+      }
+      throw StateError('location_unavailable');
+    }
+    return position;
+  }
+
+  Future<Position> _readFreshDriverPosition() async {
+    try {
+      final position = await Geolocator.getCurrentPosition(
+        locationSettings: _currentFixSettings(),
+      );
+      if (!DriverPresencePublish.isFreshMeasurement(
+        position.timestamp,
+        DateTime.now(),
+      )) {
+        throw StateError('location_unavailable');
+      }
+      return position;
+    } on StateError {
+      rethrow;
+    } catch (_) {
+      throw StateError('location_unavailable');
     }
   }
 
@@ -1089,15 +1152,14 @@ class DriverService {
       AndroidLocationDisclosure.clearPendingConsent();
     }
     if (_trackingDriverId != driverId) return;
-    await DriverPresenceForeground.start();
+    try {
+      await DriverPresenceForeground.start(driverId: driverId);
+    } on PlatformException catch (error) {
+      throw StateError(error.message ?? 'location_unavailable');
+    }
 
     try {
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
+      final position = await _readFreshDriverPosition();
       if (!_localFixes.isClosed) _localFixes.add(position);
       await _writeDriverLocation(driverId, position, force: true);
     } catch (_) {}
@@ -1200,6 +1262,12 @@ class DriverService {
     Position position, {
     bool force = false,
   }) async {
+    if (!DriverPresencePublish.isFreshMeasurement(
+      position.timestamp,
+      DateTime.now(),
+    )) {
+      return;
+    }
     if (_workAreaCenter != null && !_publishBeyondWorkArea) {
       const distance = Distance();
       final driftKm = distance.as(

@@ -110,8 +110,14 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "start" -> {
-                        DriverPresenceService.start(this)
-                        result.success(null)
+                        val args = call.arguments as? Map<*, *>
+                        val driverId = args?.get("driverId") as? String
+                        try {
+                            DriverPresenceService.start(this, driverId.orEmpty())
+                            result.success(null)
+                        } catch (error: Exception) {
+                            result.error("presence_start_failed", error.message, null)
+                        }
                     }
                     "stop" -> {
                         DriverPresenceService.stop(this)
