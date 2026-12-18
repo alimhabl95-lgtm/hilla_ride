@@ -67,8 +67,8 @@ workflows:
           - hilla_ride_distribution
       vars:
         BUNDLE_ID: com.hillaride.hillaRide
-        BUILD_NAME: "1.1.5"
-        BUILD_NUMBER: "223"
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "224"
         # Official production build. Staging and the diagnostics screen stay off.
         HILLA_STAGING: "false"
         HILLA_RIDE_DIAGNOSTICS: "false"
