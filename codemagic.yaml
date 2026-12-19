@@ -208,6 +208,13 @@ workflows:
       branch_patterns:
         - pattern: internal/staging-build-225
           include: true
+    when:
+      changeset:
+        includes:
+          - ios/**
+          - lib/**
+          - pubspec.yaml
+          - pubspec.lock
     environment:
       ios_signing:
         distribution_type: app_store
@@ -283,12 +290,26 @@ workflows:
     environment:
       flutter: stable
       android_signing:
-        - upload-keystore
+        # Reference name in Team settings → Code signing identities → Android keystores.
+        # Must match the Play upload keystore (alias upload, file upload-keystore.jks).
+        - upload
       vars:
         BUILD_NAME: "1.1.6"
         BUILD_NUMBER: "225"
         HILLA_STAGING: "true"
     scripts:
+      - name: Verify Android code signing (Codemagic)
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_KEYSTORE_PATH:-}" ]; then
+            echo "ERROR: CM_KEYSTORE_PATH is empty."
+            echo "Upload android/app/upload-keystore.jks in Codemagic Team settings →"
+            echo "Code signing identities → Android keystores with Reference name: upload"
+            echo "(Key alias: upload; passwords from your local android/key.properties — do not commit)."
+            exit 1
+          fi
+          echo "Codemagic keystore: ${CM_KEYSTORE_PATH}"
+          echo "Key alias: ${CM_KEY_ALIAS:-}"
       - name: Build staging Android APK
         script: |
           set -euo pipefail

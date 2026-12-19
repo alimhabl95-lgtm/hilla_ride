@@ -33,8 +33,14 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropertiesFile.exists()) {
-            create("release") {
+        create("release") {
+            val ciKeystore = System.getenv("CM_KEYSTORE_PATH")?.trim().orEmpty()
+            if (ciKeystore.isNotEmpty()) {
+                storeFile = file(ciKeystore)
+                storePassword = System.getenv("CM_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("CM_KEY_ALIAS")
+                keyPassword = System.getenv("CM_KEY_PASSWORD")
+            } else if (keystorePropertiesFile.exists()) {
                 keyAlias = keystoreProperties["keyAlias"] as String
                 keyPassword = keystoreProperties["keyPassword"] as String
                 storeFile = keystoreProperties["storeFile"]?.let { rootProject.file(it) }
@@ -45,7 +51,8 @@ android {
 
     buildTypes {
         release {
-            signingConfig = if (keystorePropertiesFile.exists()) {
+            val ciKeystore = System.getenv("CM_KEYSTORE_PATH")?.trim().orEmpty()
+            signingConfig = if (ciKeystore.isNotEmpty() || keystorePropertiesFile.exists()) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
