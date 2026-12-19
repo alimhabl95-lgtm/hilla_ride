@@ -24,6 +24,7 @@ class Announcement {
     this.rewardValueAr = '',
     this.rewardValueEn = '',
     this.promotionType = '',
+    this.competitionId = '',
   });
 
   final String id;
@@ -50,6 +51,7 @@ class Announcement {
   final String rewardValueAr;
   final String rewardValueEn;
   final String promotionType;
+  final String competitionId;
 
   String localizedTitle(bool isAr) {
     final preferred = isAr ? titleAr : titleEn;
@@ -98,8 +100,19 @@ class Announcement {
     if (!isActive) return false;
     if (startsAt != null && now.isBefore(startsAt!)) return false;
     if (expiresAt != null && now.isAfter(expiresAt!)) return false;
-    return title.trim().isNotEmpty;
+    return hasDisplayTitle;
   }
+
+  bool get hasDisplayTitle =>
+      title.trim().isNotEmpty ||
+      titleAr.trim().isNotEmpty ||
+      titleEn.trim().isNotEmpty;
+
+  bool isExpiredAt(DateTime now) =>
+      !isActive || (expiresAt != null && now.isAfter(expiresAt!));
+
+  bool isUpcomingAt(DateTime now) =>
+      isActive && startsAt != null && now.isBefore(startsAt!);
 
   factory Announcement.fromMap(String id, Map<String, dynamic> data) {
     final showAsBanner = data['showAsBanner'];
@@ -140,6 +153,7 @@ class Announcement {
       rewardValueAr: '${data['rewardValueAr'] ?? ''}',
       rewardValueEn: '${data['rewardValueEn'] ?? ''}',
       promotionType: '${data['promotionType'] ?? ''}',
+      competitionId: '${data['competitionId'] ?? ''}'.trim(),
     );
   }
 }

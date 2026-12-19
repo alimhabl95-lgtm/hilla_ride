@@ -1889,4 +1889,38 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get announcementsEmpty => 'No announcements from the manager yet.';
+
+  @override
+  String get notificationsCenterTitle => 'Notifications';
+
+  @override
+  String get announcementExpired => 'Expired';
+
+  @override
+  String get announcementActive => 'Active';
+
+  @override
+  String get announcementUpcoming => 'Upcoming';
+
+  @override
+  String get announcementDetailDescription => 'Description';
+
+  @override
+  String get announcementDetailPrizes => 'Prizes & rewards';
+
+  @override
+  String get announcementDetailTerms => 'Terms & conditions';
+
+  @override
+  String get announcementDetailDates => 'Schedule';
+
+  @override
+  String get announcementDateStart => 'Starts';
+
+  @override
+  String get announcementDateEnd => 'Ends';
+
+  @override
+  String get announcementLoadError =>
+      'Could not load this notification. Try again later.';
 }

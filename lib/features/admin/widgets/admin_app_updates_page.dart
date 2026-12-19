@@ -35,6 +35,9 @@ class _UpdateEditor extends StatefulWidget {
 class _UpdateEditorState extends State<_UpdateEditor> {
   late AppUpdateMode _androidMode;
   late AppUpdateMode _iosMode;
+  late AppUpdateMode _driverAndroidMode;
+  late AppUpdateMode _driverIosMode;
+  late bool _driverEnforcementEnabled;
   late bool _androidConfirmed;
   late bool _iosConfirmed;
   late final TextEditingController _androidLatestVersion;
@@ -53,6 +56,10 @@ class _UpdateEditorState extends State<_UpdateEditor> {
   late final TextEditingController _androidOptionalEn;
   late final TextEditingController _iosOptionalAr;
   late final TextEditingController _iosOptionalEn;
+  late final TextEditingController _driverMinAndroid;
+  late final TextEditingController _driverMinIos;
+  late final TextEditingController _driverMandatoryAr;
+  late final TextEditingController _driverMandatoryEn;
   var _saving = false;
   var _loaded = false;
 
@@ -75,12 +82,19 @@ class _UpdateEditorState extends State<_UpdateEditor> {
     _androidOptionalEn = TextEditingController();
     _iosOptionalAr = TextEditingController();
     _iosOptionalEn = TextEditingController();
+    _driverMinAndroid = TextEditingController();
+    _driverMinIos = TextEditingController();
+    _driverMandatoryAr = TextEditingController();
+    _driverMandatoryEn = TextEditingController();
     _apply(widget.config);
   }
 
   void _apply(AppRemoteConfig config) {
     _androidMode = config.androidUpdateMode;
     _iosMode = config.iosUpdateMode;
+    _driverAndroidMode = config.driverAndroidUpdateMode;
+    _driverIosMode = config.driverIosUpdateMode;
+    _driverEnforcementEnabled = config.driverUpdateEnforcementEnabled;
     _androidConfirmed = config.androidStoreConfirmed;
     _iosConfirmed = config.iosStoreConfirmed;
     _androidLatestVersion.text = config.androidLatestVersion;
@@ -99,6 +113,10 @@ class _UpdateEditorState extends State<_UpdateEditor> {
     _androidOptionalEn.text = config.androidOptionalMessageEn;
     _iosOptionalAr.text = config.iosOptionalMessageAr;
     _iosOptionalEn.text = config.iosOptionalMessageEn;
+    _driverMinAndroid.text = '${config.driverMinAndroidBuild}';
+    _driverMinIos.text = '${config.driverMinIosBuild}';
+    _driverMandatoryAr.text = config.driverMandatoryMessageAr;
+    _driverMandatoryEn.text = config.driverMandatoryMessageEn;
     _loaded = true;
   }
 
@@ -127,6 +145,10 @@ class _UpdateEditorState extends State<_UpdateEditor> {
       _androidOptionalEn,
       _iosOptionalAr,
       _iosOptionalEn,
+      _driverMinAndroid,
+      _driverMinIos,
+      _driverMandatoryAr,
+      _driverMandatoryEn,
     ]) {
       controller.dispose();
     }
@@ -140,10 +162,15 @@ class _UpdateEditorState extends State<_UpdateEditor> {
     setState(() {
       _androidMode = AppUpdateMode.off;
       _iosMode = AppUpdateMode.off;
+      _driverEnforcementEnabled = false;
+      _driverAndroidMode = AppUpdateMode.off;
+      _driverIosMode = AppUpdateMode.off;
       _androidConfirmed = false;
       _iosConfirmed = false;
       _androidMinimum.text = '0';
       _iosMinimum.text = '0';
+      _driverMinAndroid.text = '0';
+      _driverMinIos.text = '0';
     });
     await _save();
   }
@@ -197,6 +224,15 @@ class _UpdateEditorState extends State<_UpdateEditor> {
         iosOptionalMessageEn: _iosOptionalEn.text.trim(),
         forceUpdateMessageAr: _androidMandatoryAr.text.trim(),
         forceUpdateMessageEn: _androidMandatoryEn.text.trim(),
+        driverUpdateEnforcementEnabled: _driverEnforcementEnabled,
+        driverAndroidUpdateMode: _driverAndroidMode,
+        driverIosUpdateMode: _driverIosMode,
+        driverMinAndroidBuild:
+            _driverAndroidMode == AppUpdateMode.mandatory ? _int(_driverMinAndroid) : 0,
+        driverMinIosBuild:
+            _driverIosMode == AppUpdateMode.mandatory ? _int(_driverMinIos) : 0,
+        driverMandatoryMessageAr: _driverMandatoryAr.text.trim(),
+        driverMandatoryMessageEn: _driverMandatoryEn.text.trim(),
       );
       final admin = await appState.authService.getCurrentProfile();
       await service.saveAppConfig(next, adminUser: admin);
@@ -220,7 +256,7 @@ class _UpdateEditorState extends State<_UpdateEditor> {
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 40),
       children: [
         Text(
-          isAr ? 'إدارة تحديثات التطبيق' : 'App updates',
+          isAr ? 'تحديثات العملاء (الحجز)' : 'Customer updates (booking)',
           style: const TextStyle(
             fontSize: 20,
             fontWeight: FontWeight.w700,
@@ -275,6 +311,94 @@ class _UpdateEditorState extends State<_UpdateEditor> {
                 isAr: isAr,
                 onMode: (mode) => setState(() => _iosMode = mode),
                 onConfirmed: (value) => setState(() => _iosConfirmed = value),
+              ),
+            ];
+            if (constraints.maxWidth < 800) {
+              return Column(
+                children: [
+                  cards[0],
+                  const SizedBox(height: 12),
+                  cards[1],
+                ],
+              );
+            }
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: cards[0]),
+                const SizedBox(width: 12),
+                Expanded(child: cards[1]),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+        Text(
+          isAr ? 'تحديثات السائقين (منفصلة)' : 'Driver updates (separate)',
+          style: const TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF101828),
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          isAr
+              ? 'معطّل افتراضياً. عند التفعيل يُفرض الحد الأدنى على السائقين فقط (الخادم + التطبيق). العملاء يبقون على إعدادات القسم أعلاه.'
+              : 'Off by default. When enabled, minimum builds apply to drivers only (server + app). Customers use the section above.',
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(isAr ? 'تفعيل فرض التحديث للسائقين' : 'Enable driver update enforcement'),
+          subtitle: Text(
+            isAr
+                ? 'إيقاف هذا المفتاح يعطّل الفرض فوراً بعد الحفظ.'
+                : 'Turning this off disables driver enforcement immediately after save.',
+          ),
+          value: _driverEnforcementEnabled,
+          onChanged: (value) => setState(() => _driverEnforcementEnabled = value),
+        ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final cards = [
+              _PlatformCard(
+                title: isAr ? 'سائق Android' : 'Driver Android',
+                mode: _driverAndroidMode,
+                confirmed: true,
+                latestVersion: _androidLatestVersion,
+                latestBuild: _androidLatestBuild,
+                minimumBuild: _driverMinAndroid,
+                storeUrl: _androidUrl,
+                mandatoryAr: _driverMandatoryAr,
+                mandatoryEn: _driverMandatoryEn,
+                optionalAr: _androidOptionalAr,
+                optionalEn: _androidOptionalEn,
+                isAr: isAr,
+                hideOptional: true,
+                hideConfirmed: true,
+                hideLatest: true,
+                onMode: (mode) => setState(() => _driverAndroidMode = mode),
+                onConfirmed: (_) {},
+              ),
+              _PlatformCard(
+                title: isAr ? 'سائق iOS' : 'Driver iOS',
+                mode: _driverIosMode,
+                confirmed: true,
+                latestVersion: _iosLatestVersion,
+                latestBuild: _iosLatestBuild,
+                minimumBuild: _driverMinIos,
+                storeUrl: _iosUrl,
+                mandatoryAr: _driverMandatoryAr,
+                mandatoryEn: _driverMandatoryEn,
+                optionalAr: _iosOptionalAr,
+                optionalEn: _iosOptionalEn,
+                isAr: isAr,
+                hideOptional: true,
+                hideConfirmed: true,
+                hideLatest: true,
+                onMode: (mode) => setState(() => _driverIosMode = mode),
+                onConfirmed: (_) {},
               ),
             ];
             if (constraints.maxWidth < 800) {
@@ -413,6 +537,10 @@ class _PlatformCard extends StatelessWidget {
     required this.isAr,
     required this.onMode,
     required this.onConfirmed,
+    this.hideOptional = false,
+    this.hideConfirmed = false,
+    this.hideLatest = false,
+    this.hideStoreUrl = false,
   });
 
   final String title;
@@ -429,6 +557,10 @@ class _PlatformCard extends StatelessWidget {
   final bool isAr;
   final ValueChanged<AppUpdateMode> onMode;
   final ValueChanged<bool> onConfirmed;
+  final bool hideOptional;
+  final bool hideConfirmed;
+  final bool hideLatest;
+  final bool hideStoreUrl;
 
   @override
   Widget build(BuildContext context) {
@@ -464,33 +596,36 @@ class _PlatformCard extends StatelessWidget {
             ],
             onChanged: (value) => onMode(value ?? AppUpdateMode.off),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: Text(
-              isAr
-                  ? 'الإصدار متوفر في متجر بلد المستخدم'
-                  : 'Release is available in the user\'s store country',
+          if (!hideConfirmed)
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(
+                isAr
+                    ? 'الإصدار متوفر في متجر بلد المستخدم'
+                    : 'Release is available in the user\'s store country',
+              ),
+              value: confirmed,
+              activeThumbColor: AdminChrome.success,
+              onChanged: onConfirmed,
             ),
-            value: confirmed,
-            activeThumbColor: AdminChrome.success,
-            onChanged: onConfirmed,
-          ),
-          const SizedBox(height: 4),
-          TextField(
-            controller: latestVersion,
-            decoration: AdminChrome.field(
-              isAr ? 'أحدث إصدار' : 'Latest version',
+          if (!hideLatest) ...[
+            const SizedBox(height: 4),
+            TextField(
+              controller: latestVersion,
+              decoration: AdminChrome.field(
+                isAr ? 'أحدث إصدار' : 'Latest version',
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: latestBuild,
-            keyboardType: TextInputType.number,
-            decoration: AdminChrome.field(
-              isAr ? 'رقم بناء أحدث إصدار' : 'Latest build number',
+            const SizedBox(height: 8),
+            TextField(
+              controller: latestBuild,
+              keyboardType: TextInputType.number,
+              decoration: AdminChrome.field(
+                isAr ? 'رقم بناء أحدث إصدار' : 'Latest build number',
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
+            const SizedBox(height: 8),
+          ],
           TextField(
             controller: minimumBuild,
             keyboardType: TextInputType.number,
@@ -498,13 +633,15 @@ class _PlatformCard extends StatelessWidget {
               isAr ? 'أدنى بناء مدعوم' : 'Minimum supported build',
             ),
           ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: storeUrl,
-            decoration: AdminChrome.field(
-              isAr ? 'رابط المتجر' : 'Store link',
+          if (!hideStoreUrl) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: storeUrl,
+              decoration: AdminChrome.field(
+                isAr ? 'رابط المتجر' : 'Store link',
+              ),
             ),
-          ),
+          ],
           const SizedBox(height: 8),
           TextField(
             controller: mandatoryAr,
@@ -530,23 +667,25 @@ class _PlatformCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              TextField(
-                controller: optionalAr,
-                maxLines: 2,
-                decoration: AdminChrome.field(
-                  isAr ? 'رسالة التحديث الاختياري' : 'Optional message (Arabic)',
+              if (!hideOptional) ...[
+                TextField(
+                  controller: optionalAr,
+                  maxLines: 2,
+                  decoration: AdminChrome.field(
+                    isAr ? 'رسالة التحديث الاختياري' : 'Optional message (Arabic)',
+                  ),
                 ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: optionalEn,
-                maxLines: 2,
-                decoration: AdminChrome.field(
-                  isAr
-                      ? 'رسالة التحديث الاختياري بالإنجليزية'
-                      : 'Optional message (English)',
+                const SizedBox(height: 8),
+                TextField(
+                  controller: optionalEn,
+                  maxLines: 2,
+                  decoration: AdminChrome.field(
+                    isAr
+                        ? 'رسالة التحديث الاختياري بالإنجليزية'
+                        : 'Optional message (English)',
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
         ],

@@ -1,6 +1,8 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:hilla_ride/features/admin/screens/admin_failed_booking_detail_screen.dart';
+import 'package:hilla_ride/features/admin/utils/admin_booking_failure_format.dart';
 import 'package:image_picker/image_picker.dart';
 
 class AdminDailyPopupPanel extends StatefulWidget {
@@ -159,13 +161,27 @@ class AdminBookingFailuresPanel extends StatelessWidget {
           itemCount: docs.length,
           separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
-            final data = docs[index].data();
+            final doc = docs[index];
+            final data = doc.data();
             return Card(
               child: ListTile(
-                title: Text('${data['reason'] ?? ''}'),
+                title: Text(
+                  AdminBookingFailureFormat.title(data: data, isAr: isAr),
+                ),
                 subtitle: Text(
                   '${data['userId'] ?? ''}\n${data['districtId'] ?? ''} / ${data['subDistrictId'] ?? ''} · ${data['distanceKm'] ?? ''} km',
                 ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => AdminFailedBookingDetailScreen(
+                        failureId: doc.id,
+                        data: data,
+                      ),
+                    ),
+                  );
+                },
               ),
             );
           },

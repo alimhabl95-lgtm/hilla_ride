@@ -16,6 +16,7 @@ import 'package:hilla_ride/core/utils/perf_trace.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hilla_ride/features/customer/customer_ride_navigation.dart';
+import 'package:hilla_ride/features/shared/navigation/announcement_navigation.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 enum RideAlertType {
@@ -221,6 +222,10 @@ class NotificationService {
   static void _onLocalNotificationResponse(NotificationResponse response) {
     final payload = response.payload?.trim();
     if (payload == null || payload.isEmpty) return;
+    if (payload.startsWith('announcement:')) {
+      AnnouncementNavigation.openFromLocalPayload(payload);
+      return;
+    }
     if (payload.startsWith('customer:')) {
       CustomerRideNavigation.openSession(payload.substring('customer:'.length));
       unawaited(stopAlertSound());
@@ -1010,6 +1015,9 @@ class NotificationService {
           _showAnnouncementNotification(
             title: data['title'] as String? ?? 'Announcement',
             body: data['body'] as String? ?? '',
+            announcementId: change.doc.id,
+            competitionId: '${data['competitionId'] ?? ''}'.trim(),
+            audience: audience,
           ),
         );
       }
@@ -1238,21 +1246,45 @@ class NotificationService {
     }
 
     if (type == 'admin_broadcast') {
+      if (openedFromTap) {
+        AnnouncementNavigation.openFromRemoteData(message.data);
+        return;
+      }
       await _showAnnouncementNotification(
-        title: message.notification?.title ?? 'Announcement',
-        body: message.notification?.body ?? '',
+        title: message.data['title'] ??
+            message.notification?.title ??
+            'Announcement',
+        body: message.data['body'] ?? message.notification?.body ?? '',
+        announcementId: '${message.data['announcementId'] ?? ''}'.trim(),
+        competitionId: '${message.data['competitionId'] ?? ''}'.trim(),
+        audience: '${message.data['audience'] ?? ''}'.trim(),
       );
     }
   }
 
+  static const _announcementNotificationBaseId = 99000;
+
   static Future<void> _showAnnouncementNotification({
     required String title,
     required String body,
+    String announcementId = '',
+    String competitionId = '',
+    String audience = '',
   }) async {
     if (kIsWeb) return;
 
+    final payload = _announcementPayload(
+      announcementId: announcementId,
+      competitionId: competitionId,
+      audience: audience,
+    );
+    final notificationId = announcementId.isNotEmpty
+        ? _announcementNotificationBaseId +
+            (announcementId.hashCode.abs() % 1000)
+        : 99;
+
     await _localNotifications.show(
-      99,
+      notificationId,
       title,
       body,
       NotificationDetails(
@@ -1269,7 +1301,18 @@ class NotificationService {
           presentSound: true,
         ),
       ),
+      payload: payload,
     );
+  }
+
+  static String? _announcementPayload({
+    required String announcementId,
+    required String competitionId,
+    required String audience,
+  }) {
+    if (announcementId.isEmpty && competitionId.isEmpty) return null;
+    final audienceToken = audience.trim();
+    return 'announcement:$announcementId:$competitionId:$audienceToken';
   }
 
   static const _overlayChannel = MethodChannel('hilla_ride/ride_overlay');
@@ -1619,6 +1662,9 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           message.data['title'] ??
           'Announcement',
       body: message.notification?.body ?? message.data['body'] ?? '',
+      announcementId: '${message.data['announcementId'] ?? ''}'.trim(),
+      competitionId: '${message.data['competitionId'] ?? ''}'.trim(),
+      audience: '${message.data['audience'] ?? ''}'.trim(),
     );
   }
 }

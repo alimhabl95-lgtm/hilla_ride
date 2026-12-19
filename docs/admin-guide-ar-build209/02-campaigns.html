@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>الحملات الترويجية — بناء 209</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; background: #F2F4F7; color: #101828; }
+  .app { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+  aside { background: #101828; color: #F8FAFC; padding: 16px 12px; }
+  .brand { color: #F2C14B; font-weight: 800; margin-bottom: 18px; }
+  .nav { color: #98A2B3; font-size: 14px; line-height: 2.1; }
+  .active { background: #1D2939; color: #F2C14B; border-radius: 8px; padding: 4px 8px; display: inline-block; }
+  header { background: #0D9488; color: white; padding: 10px 20px; font-weight: 700; }
+  main { padding: 20px 24px 40px; }
+  .card { background: white; border: 1px solid #E4E7EC; border-radius: 16px; padding: 18px; margin-top: 12px; }
+  label { display: block; font-size: 13px; color: #475467; margin: 10px 0 4px; }
+  select, input { width: 100%; padding: 10px; border: 1px solid #D0D5DD; border-radius: 8px; font-size: 14px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+  .chip { background: #F2F4F7; border: 1px solid #E4E7EC; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  .chip.on { background: #ECFDF3; border-color: #16A34A; }
+  .btn { background: #0D9488; color: white; border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; margin-top: 12px; }
+  .warn { background: #FFF7ED; border: 1px solid #FDBA74; border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+  h1 { font-size: 20px; margin: 8px 0; }
+  .switch { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #F2F4F7; }
+  .dot { width: 42px; height: 24px; background: #D0D5DD; border-radius: 999px; position: relative; }
+  .dot::after { content: ""; width: 18px; height: 18px; background: white; border-radius: 50%; position: absolute; top: 3px; right: 3px; }
+  .list { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid #E4E7EC; }
+  .ghost { background: transparent; border: 0; color: #0D9488; font-weight: 700; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">Hello Tuk-Tuk Admin</div>
+    <div class="nav">أسعار المشاوير<br><span class="active">العروض والحملات الترويجية</span><br>إدارة تحديثات التطبيق</div>
+  </aside>
+  <div>
+    <header>لوحة الإدارة التجريبية · بناء 209 · المفتاح الرئيسي مغلق</header>
+    <main>
+      <h1>العروض والحملات الترويجية</h1>
+      <div class="card">
+        <div class="switch"><div><b>تفعيل العروض</b><br><span style="color:#667085;font-size:13px">مغلق افتراضياً. لا يغيّر أجرة منشورة قبل النشر والموافقة.</span></div><div class="dot"></div></div>
+        <div class="warn">لا تشغّل الحملة ولا المفتاح الرئيسي قبل الموافقة. الزبون يدفع المتبقي، والشركة تغطي الخصم حتى الحد، والسائق يستلم الأجرة كاملة.</div>
+        <div class="chips">
+          <span class="chip">الميزانية: 200000</span>
+          <span class="chip">المحجوز: 0</span>
+          <span class="chip">المصروف: 0</span>
+          <span class="chip">المتبقي: 200000</span>
+        </div>
+        <div class="grid">
+          <div><label>اسم الحملة</label><input value="مشوارك علينا"></div>
+          <div><label>أقصى خصم للمشوار</label><input value="2000"></div>
+          <div><label>نوع الخصم</label><select><option>مشوار مجاني حتى مبلغ</option></select></div>
+          <div><label>عدد المشاوير</label><input value="100"></div>
+          <div><label>الحد لكل زبون</label><input value="1"></div>
+          <div><label>ميزانية الحملة</label><input value="200000"></div>
+        </div>
+        <label>الوصف بالعربية</label>
+        <input value="مشوار مجاني داخل المناطق المختارة حتى 2000 دينار">
+        <p style="margin:8px 0 4px">التوقيت بتوقيت العراق</p>
+        <div class="chips">
+          <span class="chip">البداية 2026-12-20 09:00</span>
+          <span class="chip">النهاية 2026-12-22 23:59</span>
+        </div>
+        <div class="switch"><div><b>كل مناطق الخدمة</b></div><div class="dot"></div></div>
+        <div class="chips">
+          <span class="chip on">ناحية الشوملي</span>
+          <span class="chip on">ناحية المدحتية</span>
+          <span class="chip">ناحية مركز الهاشمية</span>
+          <span class="chip">ناحية القاسم</span>
+        </div>
+        <div class="grid">
+          <div><label>نوع المشوار</label><select><option>داخل المنطقة</option></select></div>
+          <div><label>الزبائن</label><select><option>كل الزبائن</option></select></div>
+          <div><label>الحالة</label><select><option selected>مسودة</option><option>مجدولة</option><option>نشطة</option></select></div>
+        </div>
+        <div class="switch"><div><b>إشعار الزبائن</b></div><div class="dot"></div></div>
+        <button class="btn">حفظ الحملة</button>
+        <div class="list">
+          <div>مشوارك علينا · draft<br><span style="color:#667085;font-size:13px">متبقي 100 مشوار</span></div>
+          <div><button class="ghost">إيقاف</button> <button class="ghost">استئناف</button> <button class="ghost">إنهاء</button></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

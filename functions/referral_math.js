@@ -119,6 +119,7 @@ function qualifyingRide(ride, driver, claim, paidAt, enabledAt) {
   return ride.status === "completed" && ride.earningsApplied === true &&
     ride.cashCollectedByDriver === true && ride.paymentMethod === "cash" &&
     ride.referralVersion !== 1 && ride.loyaltyFreeRide !== true &&
+    ride.privateTesting !== true &&
     String(ride.promoCode || "").toUpperCase() !== "LOYALTY" &&
     Number.isSafeInteger(ride.fareAmountIqd) && ride.fareAmountIqd > 0 &&
     !!driver && driver.isFakeDriver !== true && driver.isBlocked !== true &&

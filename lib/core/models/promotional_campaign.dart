@@ -26,6 +26,8 @@ enum CampaignBlockReason {
   audience,
   version,
   stacking,
+  fare,
+  paidRides,
 }
 
 class PromotionalCampaign {
@@ -38,9 +40,14 @@ class PromotionalCampaign {
     this.discountType = CampaignDiscountType.fixed,
     this.percent = 0,
     required this.maxDiscountIqd,
+    this.minEligibleFareIqd = 0,
+    this.maxEligibleFareIqd = 0,
     required this.rideLimit,
     required this.maxRidesPerCustomer,
     required this.budgetIqd,
+    this.requiredCompletedPaidRides = 0,
+    this.maxCompletedPaidRides = 0,
+    this.qualificationPeriodDays = 0,
     this.areaIds = const [],
     this.allAreas = false,
     this.scope = CampaignRideScope.both,
@@ -54,8 +61,11 @@ class PromotionalCampaign {
     this.cancelledRides = 0,
     this.reservedBudgetIqd = 0,
     this.spentBudgetIqd = 0,
+    this.eligibleCustomers = 0,
     this.startAt,
     this.endAt,
+    this.qualificationStartAt,
+    this.qualificationEndAt,
   });
 
   final String id;
@@ -66,9 +76,14 @@ class PromotionalCampaign {
   final CampaignDiscountType discountType;
   final int percent;
   final int maxDiscountIqd;
+  final int minEligibleFareIqd;
+  final int maxEligibleFareIqd;
   final int rideLimit;
   final int maxRidesPerCustomer;
   final int budgetIqd;
+  final int requiredCompletedPaidRides;
+  final int maxCompletedPaidRides;
+  final int qualificationPeriodDays;
   final List<String> areaIds;
   final bool allAreas;
   final CampaignRideScope scope;
@@ -83,8 +98,11 @@ class PromotionalCampaign {
   final int cancelledRides;
   final int reservedBudgetIqd;
   final int spentBudgetIqd;
+  final int eligibleCustomers;
   final DateTime? startAt;
   final DateTime? endAt;
+  final DateTime? qualificationStartAt;
+  final DateTime? qualificationEndAt;
 
   int get remainingRides =>
       (rideLimit - reservedRides - completedRides).clamp(0, rideLimit);
@@ -143,15 +161,35 @@ class CampaignReservationResult {
   final int reservedBudgetIqd;
 }
 
+bool promotionalFareIsEligible({
+  required int originalFareIqd,
+  int minEligibleFareIqd = 0,
+  int maxEligibleFareIqd = 0,
+}) {
+  final fare = originalFareIqd < 0 ? 0 : originalFareIqd;
+  if (fare <= 0) return false;
+  if (minEligibleFareIqd > 0 && fare < minEligibleFareIqd) return false;
+  if (maxEligibleFareIqd > 0 && fare > maxEligibleFareIqd) return false;
+  return true;
+}
+
 int promotionalDiscountIqd({
   required int originalFareIqd,
   required int maxDiscountIqd,
   CampaignDiscountType type = CampaignDiscountType.fixed,
   int percent = 0,
+  int minEligibleFareIqd = 0,
+  int maxEligibleFareIqd = 0,
 }) {
   final fare = originalFareIqd < 0 ? 0 : originalFareIqd;
   final cap = maxDiscountIqd < 0 ? 0 : maxDiscountIqd;
-  if (fare == 0) return 0;
+  if (!promotionalFareIsEligible(
+    originalFareIqd: fare,
+    minEligibleFareIqd: minEligibleFareIqd,
+    maxEligibleFareIqd: maxEligibleFareIqd,
+  )) {
+    return 0;
+  }
   if (type == CampaignDiscountType.percent) {
     final rate = percent.clamp(0, 100);
     final raw = (fare * rate / 100).round();
@@ -169,12 +207,16 @@ PromotionalFareQuote quotePromotionalFare({
   int percent = 0,
   String campaignId = '',
   String campaignName = '',
+  int minEligibleFareIqd = 0,
+  int maxEligibleFareIqd = 0,
 }) {
   final discount = promotionalDiscountIqd(
     originalFareIqd: originalFareIqd,
     maxDiscountIqd: maxDiscountIqd,
     type: type,
     percent: percent,
+    minEligibleFareIqd: minEligibleFareIqd,
+    maxEligibleFareIqd: maxEligibleFareIqd,
   );
   final pays = originalFareIqd - discount;
   return PromotionalFareQuote(
@@ -215,6 +257,8 @@ CampaignBlockReason campaignEligibility({
   required int customerCompletedRides,
   required int customerReservedOrCompleted,
   required bool otherDiscountApplied,
+  int customerCompletedPaidRides = 0,
+  int? originalFareIqd,
   DateTime? now,
 }) {
   if (!campaign.enabled) return CampaignBlockReason.disabled;
@@ -263,10 +307,30 @@ CampaignBlockReason campaignEligibility({
       customerCompletedRides <= 0) {
     return CampaignBlockReason.audience;
   }
-  if (customerReservedOrCompleted >= campaign.maxRidesPerCustomer) {
+  if (campaign.requiredCompletedPaidRides > 0 &&
+      customerCompletedPaidRides < campaign.requiredCompletedPaidRides) {
+    return CampaignBlockReason.paidRides;
+  }
+  if (campaign.maxCompletedPaidRides > 0 &&
+      customerCompletedPaidRides > campaign.maxCompletedPaidRides) {
+    return CampaignBlockReason.paidRides;
+  }
+  if (originalFareIqd != null &&
+      !promotionalFareIsEligible(
+        originalFareIqd: originalFareIqd,
+        minEligibleFareIqd: campaign.minEligibleFareIqd,
+        maxEligibleFareIqd: campaign.maxEligibleFareIqd,
+      )) {
+    return CampaignBlockReason.fare;
+  }
+  if (customerReservedOrCompleted >= campaign.maxRidesPerCustomer &&
+      campaign.maxRidesPerCustomer > 0) {
     return CampaignBlockReason.customerLimit;
   }
   if (campaign.remainingRides < 1) return CampaignBlockReason.ridesExhausted;
+  if (campaign.remainingBudgetIqd < 1) {
+    return CampaignBlockReason.budgetExhausted;
+  }
   return CampaignBlockReason.none;
 }
 

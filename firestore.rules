@@ -632,16 +632,12 @@ service cloud.firestore {
 
     match /config/promotionalCampaigns {
       allow read: if signedIn();
-      allow write: if hasPermission('pricing')
-        || hasPermission('appSettings')
-        || hasPermission('overview');
+      allow write: if false;
     }
 
     match /promotionalCampaigns/{campaignId} {
       allow read: if signedIn();
-      allow create, update: if hasPermission('pricing')
-        || hasPermission('appSettings')
-        || hasPermission('overview');
+      allow create, update: if false;
       allow delete: if false;
 
       match /customers/{customerId} {
@@ -661,9 +657,7 @@ service cloud.firestore {
       allow read: if hasPermission('pricing')
         || hasPermission('overview')
         || hasPermission('auditLog');
-      allow create: if hasPermission('pricing')
-        || hasPermission('appSettings')
-        || hasPermission('overview');
+      allow create: if false;
       allow update, delete: if false;
     }
 

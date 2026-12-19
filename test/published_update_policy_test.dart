@@ -28,6 +28,45 @@ void main() {
     );
   }
 
+  test('driver enforcement off does not mandate driver update', () {
+    const config = AppRemoteConfig(
+      driverUpdateEnforcementEnabled: false,
+      driverAndroidUpdateMode: AppUpdateMode.mandatory,
+      driverMinAndroidBuild: 223,
+    );
+    final decision = decideDriverAppUpdate(
+      config: config,
+      ios: false,
+      currentBuild: 222,
+      tripActive: false,
+    );
+    expect(decision.prompt, AppUpdatePrompt.none);
+  });
+
+  test('driver enforcement blocks below minimum until trip ends', () {
+    const config = AppRemoteConfig(
+      driverUpdateEnforcementEnabled: true,
+      driverAndroidUpdateMode: AppUpdateMode.mandatory,
+      driverMinAndroidBuild: 223,
+      androidStoreUrl: androidUrl,
+    );
+    final blocked = decideDriverAppUpdate(
+      config: config,
+      ios: false,
+      currentBuild: 222,
+      tripActive: false,
+    );
+    expect(blocked.prompt, AppUpdatePrompt.mandatory);
+
+    final deferred = decideDriverAppUpdate(
+      config: config,
+      ios: false,
+      currentBuild: 222,
+      tripActive: true,
+    );
+    expect(deferred.prompt, AppUpdatePrompt.deferred);
+  });
+
   test('published 1.1.3 builds are asked to update only when required', () {
     for (final build in [189, 190]) {
       final android = decideAppUpdate(

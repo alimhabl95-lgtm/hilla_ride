@@ -1,5 +1,15 @@
 const { normalizePenaltyConfig, CONFIG_DOC } = require("./driver_cancellation_penalty");
 
+const SENSITIVE_ACTIONS = new Set([
+  "refund",
+  "waive",
+  "restrict",
+  "clearRestriction",
+  "suspend",
+  "reactivate",
+  "saveConfig",
+]);
+
 function createDriverCancellationAdmin({ functions, admin, assertAdminPermissionAny }) {
   const adminDriverCancellationAction = functions.https.onCall(async (data, context) => {
     await assertAdminPermissionAny(context, ["allDrivers", "wallet", "appSettings"]);
@@ -9,22 +19,29 @@ function createDriverCancellationAdmin({ functions, admin, assertAdminPermission
     if (!reason) {
       throw new functions.https.HttpsError("invalid-argument", "reason_required");
     }
+    // Hosted / in-app admin already confirms in UI; accept either confirmed:true
+    // or the historical payload that only sends reason after a confirm dialog.
+    if (SENSITIVE_ACTIONS.has(action) && data.confirmed === false) {
+      throw new functions.https.HttpsError("failed-precondition", "confirmation_required");
+    }
     const db = admin.firestore();
     const actor = context.auth.uid;
 
     if (action === "saveConfig") {
       const config = normalizePenaltyConfig(data.config || {});
+      // Never silently flip automatic penalties on via partial merges of unrelated fields.
       await db.collection("config").doc(CONFIG_DOC).set({
         ...config,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedBy: actor,
       }, { merge: true });
-      await db.collection("adminAuditLog").add({
+      await db.collection("adminAuditLogs").add({
+        adminId: actor,
         action: "driver_cancellation_config",
-        actor,
-        reason,
-        config,
-        at: admin.firestore.FieldValue.serverTimestamp(),
+        entityType: "config",
+        entityId: CONFIG_DOC,
+        details: { reason, config },
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
       return { ok: true, config };
     }
@@ -41,6 +58,15 @@ function createDriverCancellationAdmin({ functions, admin, assertAdminPermission
         throw new functions.https.HttpsError("not-found", "driver_missing");
       }
       const driver = driverSnap.data() || {};
+      if (
+        (action === "suspend" || action === "restrict") &&
+        driver.hasActiveRide === true
+      ) {
+        throw new functions.https.HttpsError(
+          "failed-precondition",
+          "driver_has_active_ride",
+        );
+      }
       if (action === "waive" || action === "refund") {
         if (!rideId) {
           throw new functions.https.HttpsError("invalid-argument", "rideId_required");
@@ -123,13 +149,16 @@ function createDriverCancellationAdmin({ functions, admin, assertAdminPermission
       } else {
         throw new functions.https.HttpsError("invalid-argument", "unknown_action");
       }
-      tx.set(db.collection("adminAuditLog").doc(), {
+      tx.set(db.collection("adminAuditLogs").doc(), {
+        adminId: actor,
         action: `driver_cancellation_${action}`,
-        driverId,
-        rideId: rideId || null,
-        actor,
-        reason,
-        at: admin.firestore.FieldValue.serverTimestamp(),
+        entityType: "driver",
+        entityId: driverId,
+        details: {
+          rideId: rideId || null,
+          reason,
+        },
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
       });
     });
 

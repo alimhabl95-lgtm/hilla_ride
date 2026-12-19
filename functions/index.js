@@ -316,9 +316,15 @@ async function sendDriverRideOffer(driverId, driverData, rideId, ride) {
     {
       rideId,
       type: "ride_matched",
-      offerExpiresAt,
+      offerExpiresAt: String(offerExpiresAt),
       title: copy.title,
       body: copy.body,
+      fare: String(Math.trunc(Number(ride && ride.fareAmountIqd) || 0)),
+      pickup: String((ride && (ride.pickupLabelAr || ride.pickupLabel)) || ""),
+      destination: String((ride && (ride.destinationLabelAr || ride.destinationLabel)) || ""),
+      tripKm: String(Number(ride && ride.distanceKm) || 0),
+      pickupLat: String(Number(ride && ride.pickupLat) || ""),
+      pickupLng: String(Number(ride && ride.pickupLng) || ""),
     },
     "driver_alert",
     {
@@ -683,6 +689,8 @@ exports.onRideUpdated = functions.firestore
     const before = change.before.data();
     const after = change.after.data();
     const rideId = context.params.rideId;
+    const privateMode = await privateTesting.readMode(admin.firestore());
+    const privateRide = privateTesting.isPrivateTestRide(after);
 
     const becameMatched =
       before.status !== "matched" && after.status === "matched";
@@ -706,8 +714,12 @@ exports.onRideUpdated = functions.firestore
           String,
         ),
       );
-      const notifyTargets = newlyOffered.filter((id) => !rejectedSet.has(String(id)));
-      if (rewardsRuntime.mod && notifyTargets.length > 0) {
+      const notifyTargets = privateTesting.filterNotifyIds(
+        newlyOffered.filter((id) => !rejectedSet.has(String(id))),
+        after,
+        privateMode,
+      );
+      if (!privateRide && rewardsRuntime.mod && notifyTargets.length > 0) {
         try {
           await rewardsRuntime.mod.bumpOfferStats(
             notifyTargets,
@@ -1028,11 +1040,26 @@ exports.onRideUpdated = functions.firestore
             ? before.offeredDriverIds.map((id) => String(id || "").trim())
             : [];
           const notifyIds = new Set(
-            offeredBefore.filter((id) => id.length > 0),
+            privateTesting.filterNotifyIds(
+              offeredBefore.filter((id) => id.length > 0),
+              after,
+              privateMode,
+            ),
           );
           const previousDriverId = String(before.driverId || "").trim();
-          if (previousDriverId) notifyIds.add(previousDriverId);
-          if (driverId) notifyIds.add(driverId);
+          const allowedCancelIds = new Set(
+            privateTesting.filterNotifyIds(
+              [previousDriverId, String(driverId || "")],
+              after,
+              privateMode,
+            ),
+          );
+          if (previousDriverId && allowedCancelIds.has(previousDriverId)) {
+            notifyIds.add(previousDriverId);
+          }
+          if (driverId && allowedCancelIds.has(String(driverId))) {
+            notifyIds.add(String(driverId));
+          }
           const driverBody =
             cancelledBy === "customer"
               ? "ألغى الزبون هذه الرحلة"
@@ -1062,7 +1089,7 @@ exports.onRideUpdated = functions.firestore
       }
     }
 
-    if (becameAccepted && after.driverId && rewardsRuntime.mod) {
+    if (!privateRide && becameAccepted && after.driverId && rewardsRuntime.mod) {
       try {
         await rewardsRuntime.mod.bumpOfferStats(
           [String(after.driverId)],
@@ -1082,7 +1109,7 @@ exports.onRideUpdated = functions.firestore
       Array.isArray(after.rejectedDriverIds) ? after.rejectedDriverIds : []
     ).map(String);
     const newlyRejected = afterRejected.filter((id) => !beforeRejected.has(id));
-    if (newlyRejected.length > 0 && rewardsRuntime.mod) {
+    if (!privateRide && newlyRejected.length > 0 && rewardsRuntime.mod) {
       try {
         await rewardsRuntime.mod.bumpOfferStats(
           newlyRejected,
@@ -1097,7 +1124,7 @@ exports.onRideUpdated = functions.firestore
       before.earningsApplied !== true &&
       after.earningsApplied === true &&
       (referralRide ? after.referralSettlement === "redeemed" : after.walletCommissionApplied !== true);
-    if (earningsJustApplied && after.driverId) {
+    if (earningsJustApplied && after.driverId && !privateRide) {
       const baseCommission = Math.trunc(Number(after.platformCommissionIqd) || 0);
       let commission = referralRide ? after.walletCommissionChargedIqd : baseCommission;
       let rewardMeta = referralRide ? {
@@ -1995,6 +2022,24 @@ exports.saveAppConfig = functions.https.onCall(async (data, context) => {
       1000,
       Math.max(30, readInt(data.customerGpsAccuracyMeters, 150)),
     ),
+    driverUpdateEnforcementEnabled: readBool(
+      data.driverUpdateEnforcementEnabled,
+      false,
+    ),
+    driverAndroidUpdateMode: ["optional", "mandatory"].includes(
+      readString(data.driverAndroidUpdateMode),
+    )
+      ? readString(data.driverAndroidUpdateMode)
+      : "off",
+    driverIosUpdateMode: ["optional", "mandatory"].includes(
+      readString(data.driverIosUpdateMode),
+    )
+      ? readString(data.driverIosUpdateMode)
+      : "off",
+    driverMinAndroidBuild: readInt(data.driverMinAndroidBuild, 0),
+    driverMinIosBuild: readInt(data.driverMinIosBuild, 0),
+    driverMandatoryMessageEn: readString(data.driverMandatoryMessageEn),
+    driverMandatoryMessageAr: readString(data.driverMandatoryMessageAr),
     updatedAt: admin.firestore.FieldValue.serverTimestamp(),
     updatedBy: context.auth.uid,
   };
@@ -6782,11 +6827,13 @@ exports.onCustomerReferralRideTerminal = functions.runWith({ failurePolicy: true
     }
     if (after?.status === "completed" && after.earningsApplied === true && after.cashCollectedByDriver === true &&
         (before?.status !== "completed" || before.earningsApplied !== true || before.cashCollectedByDriver !== true) &&
+        after.privateTesting !== true &&
         after.referralVersion !== REFERRAL_VERSION) {
       await referralsRuntime.earnForRide(rideId, after.customerId);
     }
   });
 const { createRidesModule } = require("./rides");
+const privateTesting = require("./private_testing");
 const ridesRuntime = createRidesModule({
   admin,
   functions,
@@ -6813,6 +6860,32 @@ exports.previewPromotionalCampaign = functions.https.onCall(async (data, context
     });
     return { applied: false };
   }
+});
+exports.savePromotionalCampaign = functions.https.onCall(async (data, context) => {
+  await assertAdminPermissionAny(context, ["pricing", "appSettings", "overview"]);
+  return createCampaignOps({ admin, functions }).saveCampaign(
+    data || {},
+    context.auth.uid,
+  );
+});
+exports.setPromotionalCampaignStatus = functions.https.onCall(async (data, context) => {
+  await assertAdminPermissionAny(context, ["pricing", "appSettings", "overview"]);
+  return createCampaignOps({ admin, functions }).setCampaignStatus(
+    data && data.id,
+    data && data.status,
+    context.auth.uid,
+  );
+});
+exports.setPromotionalCampaignsEnabled = functions.https.onCall(async (data, context) => {
+  await assertAdminPermissionAny(context, ["pricing", "appSettings", "overview"]);
+  return createCampaignOps({ admin, functions }).setMasterEnabled(
+    data && data.enabled === true,
+    context.auth.uid,
+  );
+});
+exports.getPromotionalCampaignStats = functions.https.onCall(async (data, context) => {
+  await assertAdminPermissionAny(context, ["pricing", "appSettings", "overview"]);
+  return createCampaignOps({ admin, functions }).getStats(data && data.campaignId);
 });
 async function consumeLookupWindow(db, docId, limit) {
   const limitRef = db.collection("accountLookupLimits").doc(docId);
@@ -6940,6 +7013,7 @@ exports.startRide = ridesRuntime.startRide;
 exports.endRideAwaitingCash = ridesRuntime.endRideAwaitingCash;
 exports.confirmCashCollected = ridesRuntime.confirmCashCollected;
 exports.cancelRide = ridesRuntime.cancelRide;
+exports.adminCancelActiveRide = ridesRuntime.adminCancelActiveRide;
 const { createDriverCancellationAdmin } = require("./driver_cancellation_admin");
 exports.adminDriverCancellationAction = createDriverCancellationAdmin({
   functions,
@@ -6952,6 +7026,15 @@ exports.assignNearestDriver = ridesRuntime.assignNearestDriver;
 exports.onRideDispatchSync = ridesRuntime.onRideDispatchSync;
 exports.submitDriverRating = ridesRuntime.submitDriverRating;
 exports.applyPendingRideEarnings = ridesRuntime.applyPendingRideEarnings;
+const privateTestingAdmin = privateTesting.createPrivateTestingAdmin({
+  admin,
+  functions,
+  assertAdminPermissionAny,
+  writeAdminAuditLog,
+});
+exports.getPrivateTestingMode = privateTestingAdmin.getPrivateTestingMode;
+exports.setPrivateTestingMode = privateTestingAdmin.setPrivateTestingMode;
+exports.expirePrivateTesting = privateTestingAdmin.expirePrivateTesting;
 
 const { createCompetitionsModule } = require("./competitions");
 const competitionsRuntime = createCompetitionsModule({

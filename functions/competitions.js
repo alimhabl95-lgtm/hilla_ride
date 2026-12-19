@@ -41,6 +41,7 @@ function createCompetitionsModule({
       ride.earningsApplied === true &&
       fare > 0 &&
       ride.loyaltyFreeRide !== true &&
+      ride.privateTesting !== true &&
       promo !== "LOYALTY"
     );
   }

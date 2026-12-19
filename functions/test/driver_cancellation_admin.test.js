@@ -78,7 +78,7 @@ test("a reason is required before any cancellation action", async () => {
 
 test("warning, temporary restriction, expiry clear, and suspension are recorded", async () => {
   const { call, store, writes } = harness();
-  store.set("drivers/d1", { isOnline: true, isBlocked: false });
+  store.set("drivers/d1", { isOnline: true, isBlocked: false, hasActiveRide: false });
 
   await call({ action: "warn", driverId: "d1", reason: "repeated short cancels" }, context);
   assert.ok(writes.some((row) => row.path.startsWith("driverWarnings/")));
@@ -97,6 +97,37 @@ test("warning, temporary restriction, expiry clear, and suspension are recorded"
 
   await call({ action: "reactivate", driverId: "d1", reason: "review complete" }, context);
   assert.equal(store.get("drivers/d1").isBlocked, false);
+
+  assert.ok(writes.some((row) => row.path.startsWith("adminAuditLogs/")));
+});
+
+test("suspend and restrict refuse drivers with an active ride", async () => {
+  const { call, store } = harness();
+  store.set("drivers/d1", { isOnline: true, isBlocked: false, hasActiveRide: true });
+
+  await assert.rejects(
+    call({ action: "suspend", driverId: "d1", reason: "policy" }, context),
+    /driver_has_active_ride/,
+  );
+  await assert.rejects(
+    call({ action: "restrict", driverId: "d1", reason: "policy", hours: 12 }, context),
+    /driver_has_active_ride/,
+  );
+  assert.equal(store.get("drivers/d1").isBlocked, false);
+});
+
+test("explicit confirmed:false is rejected for sensitive actions", async () => {
+  const { call, store } = harness();
+  store.set("drivers/d1", { isOnline: true, isBlocked: false, hasActiveRide: false });
+  await assert.rejects(
+    call({
+      action: "suspend",
+      driverId: "d1",
+      reason: "policy",
+      confirmed: false,
+    }, context),
+    /confirmation_required/,
+  );
 });
 
 test("a penalty refund is applied once", async () => {

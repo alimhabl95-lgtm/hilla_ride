@@ -8,6 +8,11 @@ const {
   releaseAllowance,
   eligibility,
   abuseFlags,
+  fareIsEligible,
+  countCompletedPaidRides,
+  applyCampaignEdit,
+  campaignStats,
+  customerCriteriaReason,
 } = require("../promotional_campaigns");
 const {
   classifyPhoneAccounts,
@@ -120,6 +125,144 @@ test("lookup failure is not a new customer and 07 matches +964", () => {
   assert.equal(lookupCallerAddress("", "1.2.3.4, 198.51.100.9"), "198.51.100.9");
   assert.equal(publicLookupStatus("customer"), "customer");
   assert.equal(publicLookupStatus("name"), "unavailable");
+});
+
+test("maximum eligible fare and required paid rides are configurable", () => {
+  const gated = {
+    ...campaign,
+    maxEligibleFareIqd: 3000,
+    minEligibleFareIqd: 1000,
+    requiredCompletedPaidRides: 2,
+  };
+  assert.equal(fareIsEligible(3500, gated), false);
+  assert.equal(discountForFare(3500, gated), 0);
+  assert.equal(discountForFare(2500, gated), 2000);
+  assert.equal(eligibility(gated, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    customerCompletedPaidRides: 1,
+    originalFareIqd: 2500,
+    nowMs: Date.parse("2026-01-02T00:00:00Z"),
+  }), "paid_rides");
+  assert.equal(eligibility(gated, {
+    appBuild: 221,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    customerCompletedPaidRides: 2,
+    originalFareIqd: 3500,
+    nowMs: Date.parse("2026-01-02T00:00:00Z"),
+  }), "fare");
+  assert.equal(eligibility(gated, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    customerCompletedPaidRides: 2,
+    originalFareIqd: 2500,
+    nowMs: Date.parse("2026-01-02T00:00:00Z"),
+  }), "");
+});
+
+test("qualification period counts only completed paid rides inside the window", () => {
+  const now = Date.parse("2026-01-10T00:00:00Z");
+  const rides = [
+    { status: "completed", fareAmountIqd: 3000, completedAt: now - 2 * 86400000 },
+    { status: "completed", fareAmountIqd: 0, completedAt: now - 86400000 },
+    { status: "cancelled", fareAmountIqd: 3000, completedAt: now - 86400000 },
+    { status: "completed", fareAmountIqd: 2500, completedAt: now - 20 * 86400000 },
+  ];
+  assert.equal(countCompletedPaidRides(rides, { qualificationPeriodDays: 7 }, now), 1);
+});
+
+test("scheduled campaigns become eligible after the start time", () => {
+  assert.equal(eligibility({ ...campaign, status: "scheduled" }, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    nowMs: Date.parse("2026-01-02T00:00:00Z"),
+  }), "");
+  assert.equal(eligibility({ ...campaign, status: "scheduled" }, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    nowMs: Date.parse("2025-12-31T00:00:00Z"),
+  }), "not_started");
+});
+
+test("editing an active campaign keeps usage counters and reservations", () => {
+  const existing = {
+    ...campaign,
+    reservedRides: 2,
+    completedRides: 3,
+    reservedBudgetIqd: 4000,
+    spentBudgetIqd: 6000,
+    cancelledRides: 1,
+  };
+  const edited = applyCampaignEdit(existing, {
+    ...campaign,
+    name: "updated",
+    rideLimit: 100,
+    budgetIqd: 200000,
+    reservedRides: 0,
+    completedRides: 0,
+  });
+  assert.equal(edited.ok, true);
+  assert.equal(edited.data.reservedRides, 2);
+  assert.equal(edited.data.completedRides, 3);
+  assert.equal(edited.data.spentBudgetIqd, 6000);
+  assert.equal(edited.data.name, "updated");
+  assert.equal(applyCampaignEdit(existing, { ...campaign, rideLimit: 4 }).ok, false);
+  assert.equal(applyCampaignEdit(existing, { ...campaign, budgetIqd: 9000 }).ok, false);
+});
+
+test("live stats report remaining rides and budget", () => {
+  const stats = campaignStats({
+    ...campaign,
+    reservedRides: 1,
+    completedRides: 2,
+    reservedBudgetIqd: 2000,
+    spentBudgetIqd: 4000,
+  }, 9);
+  assert.equal(stats.eligibleCustomers, 9);
+  assert.equal(stats.reservedRides, 1);
+  assert.equal(stats.completedRides, 2);
+  assert.equal(stats.remainingRides, 97);
+  assert.equal(stats.spentBudgetIqd, 4000);
+  assert.equal(stats.remainingBudgetIqd, 194000);
+});
+
+test("expired and exhausted budgets block a new benefit", () => {
+  assert.equal(eligibility(campaign, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    nowMs: Date.parse("2026-01-03T00:00:00Z"),
+  }), "expired");
+  assert.equal(eligibility({
+    ...campaign,
+    reservedBudgetIqd: 200000,
+  }, {
+    appBuild: 222,
+    pickupAreaId: "shomali",
+    destinationAreaId: "shomali",
+    nowMs: Date.parse("2026-01-02T00:00:00Z"),
+  }), "budget_exhausted");
+});
+
+test("eligible customer count uses audience and paid-ride criteria", () => {
+  assert.equal(customerCriteriaReason(campaign, {
+    customerCompletedRides: 0,
+    customerCompletedPaidRides: 0,
+    customerUses: 0,
+  }), "");
+  assert.equal(customerCriteriaReason({ ...campaign, audience: "existing" }, {
+    customerCompletedRides: 0,
+    customerUses: 0,
+  }), "audience");
+  assert.equal(customerCriteriaReason({ ...campaign, requiredCompletedPaidRides: 2 }, {
+    customerCompletedPaidRides: 1,
+    customerUses: 0,
+  }), "paid_rides");
 });
 
 test("abuse flags do not include a ban", () => {

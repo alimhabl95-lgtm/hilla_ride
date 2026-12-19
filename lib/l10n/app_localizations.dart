@@ -3487,6 +3487,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No announcements from the manager yet.'**
   String get announcementsEmpty;
+
+  /// No description provided for @notificationsCenterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications'**
+  String get notificationsCenterTitle;
+
+  /// No description provided for @announcementExpired.
+  ///
+  /// In en, this message translates to:
+  /// **'Expired'**
+  String get announcementExpired;
+
+  /// No description provided for @announcementActive.
+  ///
+  /// In en, this message translates to:
+  /// **'Active'**
+  String get announcementActive;
+
+  /// No description provided for @announcementUpcoming.
+  ///
+  /// In en, this message translates to:
+  /// **'Upcoming'**
+  String get announcementUpcoming;
+
+  /// No description provided for @announcementDetailDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Description'**
+  String get announcementDetailDescription;
+
+  /// No description provided for @announcementDetailPrizes.
+  ///
+  /// In en, this message translates to:
+  /// **'Prizes & rewards'**
+  String get announcementDetailPrizes;
+
+  /// No description provided for @announcementDetailTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'Terms & conditions'**
+  String get announcementDetailTerms;
+
+  /// No description provided for @announcementDetailDates.
+  ///
+  /// In en, this message translates to:
+  /// **'Schedule'**
+  String get announcementDetailDates;
+
+  /// No description provided for @announcementDateStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts'**
+  String get announcementDateStart;
+
+  /// No description provided for @announcementDateEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'Ends'**
+  String get announcementDateEnd;
+
+  /// No description provided for @announcementLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load this notification. Try again later.'**
+  String get announcementLoadError;
 }
 
 class _AppLocalizationsDelegate

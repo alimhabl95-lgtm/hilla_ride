@@ -31,7 +31,7 @@ test("assistant allow-list includes notifications and appSettings", () => {
   assert.doesNotMatch(allowBlock, /"manageAssistants"/);
 });
 
-test("repo firestore rules grant campaign writes to pricing|appSettings|overview only", () => {
+test("repo firestore rules keep campaign counters off the client", () => {
   const rules = fs.readFileSync(
     path.join(__dirname, "../../firestore.rules"),
     "utf8",
@@ -40,9 +40,9 @@ test("repo firestore rules grant campaign writes to pricing|appSettings|overview
     rules.indexOf("match /promotionalCampaigns/{campaignId}"),
     rules.indexOf("match /promotionalReservations"),
   );
-  assert.match(block, /hasPermission\('pricing'\)/);
-  assert.match(block, /hasPermission\('appSettings'\)/);
-  assert.match(block, /hasPermission\('overview'\)/);
+  assert.match(block, /allow create, update: if false;/);
+  assert.match(indexSrc, /savePromotionalCampaign/);
+  assert.match(indexSrc, /assertAdminPermissionAny\(context, \["pricing", "appSettings", "overview"\]\)/);
   assert.doesNotMatch(block, /hasPermission\('promoCodes'\)/);
   assert.doesNotMatch(block, /hasPermission\('rewards'\)/);
 });

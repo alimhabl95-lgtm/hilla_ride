@@ -1,0 +1,39 @@
+<div id="hilla-safari-login" dir="rtl" style="position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
+  <form id="hilla-safari-form" action="#" method="post" style="width:min(420px,92vw);background:#fff;border-radius:20px;padding:28px 22px;box-shadow:0 10px 40px rgba(16,24,40,.12);">
+    <h1 style="margin:0 0 8px;font-size:26px;color:#101828;text-align:center;">لوحة الإدارة</h1>
+    <p style="margin:0 0 22px;color:#0F766E;font-weight:700;text-align:center;">لوحة الإدارة التجريبية · بناء 209 · ليست بيانات الإنتاج</p>
+    <label style="display:block;margin-bottom:14px;color:#475467;font-size:14px;">رقم الهاتف
+      <input id="hilla-phone" name="username" type="tel" inputmode="numeric" autocomplete="username" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="7701234567" dir="ltr" style="display:block;width:100%;margin-top:6px;box-sizing:border-box;font-size:16px;line-height:1.4;padding:14px 12px;border:1px solid #D0D5DD;border-radius:12px;background:#fff;-webkit-appearance:none;appearance:none;">
+    </label>
+    <label style="display:block;margin-bottom:18px;color:#475467;font-size:14px;">كلمة المرور
+      <input id="hilla-password" name="password" type="password" autocomplete="current-password" placeholder="" dir="ltr" style="display:block;width:100%;margin-top:6px;box-sizing:border-box;font-size:16px;line-height:1.4;padding:14px 12px;border:1px solid #D0D5DD;border-radius:12px;background:#fff;-webkit-appearance:none;appearance:none;">
+    </label>
+    <p id="hilla-login-error" style="min-height:20px;margin:0 0 12px;color:#B42318;font-size:14px;text-align:center;"></p>
+    <button id="hilla-login-btn" type="submit" style="width:100%;border:0;border-radius:12px;padding:14px;font-size:16px;font-weight:700;color:#fff;background:#0F766E;">تسجيل الدخول</button>
+  </form>
+</div>
+<script>
+(function () {
+  var form = document.getElementById('hilla-safari-form');
+  var phone = document.getElementById('hilla-phone');
+  var password = document.getElementById('hilla-password');
+  var btn = document.getElementById('hilla-login-btn');
+  var error = document.getElementById('hilla-login-error');
+  if (!form || !phone || !password || !btn) return;
+  form.addEventListener('submit', function (event) {
+    event.preventDefault();
+    error.textContent = '';
+    btn.disabled = true;
+    window.__hillaPhone = phone.value || '';
+    window.__hillaPassword = password.value || '';
+    if (window.__hillaLoginReady) {
+      window.dispatchEvent(new Event('hilla-admin-login'));
+    } else {
+      window.__hillaPendingLogin = true;
+    }
+  });
+  window.addEventListener('hilla-admin-login-done', function () {
+    btn.disabled = false;
+  });
+})();
+</script>

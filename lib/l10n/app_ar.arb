@@ -766,5 +766,18 @@
     }
   },
   "rewardsFooterHint": "احفظ الأماكن المفضلة واطلب رحلات أكثر لفتح عروض مستقبلية.",
-  "settingsTitle": "الإعدادات"
+  "settingsTitle": "الإعدادات",
+  "announcementsTitle": "الإعلانات",
+  "announcementsEmpty": "لا توجد إعلانات من الإدارة حتى الآن.",
+  "notificationsCenterTitle": "الإشعارات",
+  "announcementExpired": "منتهية",
+  "announcementActive": "نشطة",
+  "announcementUpcoming": "قريباً",
+  "announcementDetailDescription": "الوصف",
+  "announcementDetailPrizes": "الجوائز والمكافآت",
+  "announcementDetailTerms": "الشروط والأحكام",
+  "announcementDetailDates": "المدة",
+  "announcementDateStart": "تبدأ",
+  "announcementDateEnd": "تنتهي",
+  "announcementLoadError": "تعذر تحميل هذا الإشعار. حاول مرة أخرى لاحقاً."
 }

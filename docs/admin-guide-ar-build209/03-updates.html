@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>التحديث الإجباري — بناء 209</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; background: #F2F4F7; color: #101828; }
+  .app { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+  aside { background: #101828; color: #F8FAFC; padding: 16px 12px; }
+  .brand { color: #F2C14B; font-weight: 800; margin-bottom: 18px; }
+  .nav { color: #98A2B3; font-size: 14px; line-height: 2.1; }
+  .active { background: #1D2939; color: #F2C14B; border-radius: 8px; padding: 4px 8px; display: inline-block; }
+  header { background: #0D9488; color: white; padding: 10px 20px; font-weight: 700; }
+  main { padding: 20px 24px 40px; }
+  .card { background: white; border: 1px solid #E4E7EC; border-radius: 16px; padding: 18px; margin-top: 12px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  label { display: block; font-size: 13px; color: #475467; margin: 10px 0 4px; }
+  select, input { width: 100%; padding: 10px; border: 1px solid #D0D5DD; border-radius: 8px; font-size: 14px; }
+  .btn { background: #0D9488; color: white; border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; margin-top: 12px; }
+  .out { background: white; border: 1px solid #D0D5DD; border-radius: 10px; padding: 12px 18px; font-weight: 700; margin-top: 8px; }
+  .warn { background: #FEF3C7; border: 1px solid #F59E0B; border-radius: 10px; padding: 10px 12px; }
+  .ok { background: #ECFDF3; border: 1px solid #16A34A; border-radius: 10px; padding: 10px 12px; }
+  .switch { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; }
+  .dot { width: 42px; height: 24px; background: #16A34A; border-radius: 999px; position: relative; }
+  .dot::after { content: ""; width: 18px; height: 18px; background: white; border-radius: 50%; position: absolute; top: 3px; left: 3px; }
+  h1 { font-size: 20px; margin: 8px 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">Hello Tuk-Tuk Admin</div>
+    <div class="nav">أسعار المشاوير<br>العروض والحملات الترويجية<br><span class="active">إدارة تحديثات التطبيق</span></div>
+  </aside>
+  <div>
+    <header>لوحة الإدارة التجريبية · بناء 209 · التحديث الإجباري مغلق</header>
+    <main>
+      <h1>إدارة تحديثات التطبيق</h1>
+      <p>التحديث الإجباري يُحفظ فقط بعد تأكيد الإصدار في Google Play وApp Store. لا يقطع المشوار الحالي.</p>
+      <div class="warn">الحفظ يُرفض إذا اخترت «إجباري» قبل تأكيد المتجرين معاً.</div>
+      <div class="grid">
+        <div class="card">
+          <h2>Android</h2>
+          <label>نوع التحديث</label>
+          <select><option>إجباري</option></select>
+          <div class="switch"><div>الإصدار متوفر في متجر بلد المستخدم</div><div class="dot"></div></div>
+          <label>أحدث إصدار</label><input value="1.1.4">
+          <label>رقم بناء أحدث إصدار</label><input value="209">
+          <label>أدنى بناء مدعوم</label><input value="209">
+          <label>رابط المتجر</label><input value="https://play.google.com/store/apps/details?id=com.hillaride.hilla_ride">
+          <label>رسالة التحديث الإجباري</label><input value="حدّث التطبيق من Google Play للمتابعة.">
+        </div>
+        <div class="card">
+          <h2>iOS</h2>
+          <label>نوع التحديث</label>
+          <select><option>إجباري</option></select>
+          <div class="switch"><div>الإصدار متوفر في متجر بلد المستخدم</div><div class="dot"></div></div>
+          <label>أحدث إصدار</label><input value="1.1.4">
+          <label>رقم بناء أحدث إصدار</label><input value="209">
+          <label>أدنى بناء مدعوم</label><input value="209">
+          <label>رابط المتجر</label><input value="https://apps.apple.com/iq/app/hello-tuk-tuk/id6786867377">
+          <label>رسالة التحديث الإجباري</label><input value="حدّث التطبيق من App Store للمتابعة.">
+        </div>
+      </div>
+      <div class="ok">بعد ظهور 1.1.4 في Play وApp Store: فعّل مربعي التأكيد ثم احفظ. لا تفعّل قبل موافقة النشر.</div>
+      <button class="btn">حفظ</button>
+      <button class="out">إيقاف التحديث الإجباري فوراً</button>
+    </main>
+  </div>
+</div>
+</body>
+</html>

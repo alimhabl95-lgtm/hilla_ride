@@ -51,6 +51,13 @@ class AppRemoteConfig {
     this.referralRewardNewUserIqd = 0,
     this.complaintFlagThreshold = 3,
     this.customerGpsAccuracyMeters = 150,
+    this.driverUpdateEnforcementEnabled = false,
+    this.driverAndroidUpdateMode = AppUpdateMode.off,
+    this.driverIosUpdateMode = AppUpdateMode.off,
+    this.driverMinAndroidBuild = 0,
+    this.driverMinIosBuild = 0,
+    this.driverMandatoryMessageEn = '',
+    this.driverMandatoryMessageAr = '',
   });
 
   final bool maintenanceMode;
@@ -91,6 +98,13 @@ class AppRemoteConfig {
   final int referralRewardNewUserIqd;
   final int complaintFlagThreshold;
   final int customerGpsAccuracyMeters;
+  final bool driverUpdateEnforcementEnabled;
+  final AppUpdateMode driverAndroidUpdateMode;
+  final AppUpdateMode driverIosUpdateMode;
+  final int driverMinAndroidBuild;
+  final int driverMinIosBuild;
+  final String driverMandatoryMessageEn;
+  final String driverMandatoryMessageAr;
 
   static const defaults = AppRemoteConfig();
 
@@ -176,6 +190,16 @@ class AppRemoteConfig {
         if (meters > 1000) return 1000;
         return meters;
       }(),
+      driverUpdateEnforcementEnabled: readBool(
+        data['driverUpdateEnforcementEnabled'],
+        false,
+      ),
+      driverAndroidUpdateMode: appUpdateModeFrom(data['driverAndroidUpdateMode']),
+      driverIosUpdateMode: appUpdateModeFrom(data['driverIosUpdateMode']),
+      driverMinAndroidBuild: readInt(data['driverMinAndroidBuild'], 0),
+      driverMinIosBuild: readInt(data['driverMinIosBuild'], 0),
+      driverMandatoryMessageEn: readString(data['driverMandatoryMessageEn']),
+      driverMandatoryMessageAr: readString(data['driverMandatoryMessageAr']),
     );
   }
 
@@ -218,6 +242,13 @@ class AppRemoteConfig {
         'referralRewardNewUserIqd': referralRewardNewUserIqd,
         'complaintFlagThreshold': complaintFlagThreshold,
         'customerGpsAccuracyMeters': customerGpsAccuracyMeters,
+        'driverUpdateEnforcementEnabled': driverUpdateEnforcementEnabled,
+        'driverAndroidUpdateMode': driverAndroidUpdateMode.name,
+        'driverIosUpdateMode': driverIosUpdateMode.name,
+        'driverMinAndroidBuild': driverMinAndroidBuild,
+        'driverMinIosBuild': driverMinIosBuild,
+        'driverMandatoryMessageEn': driverMandatoryMessageEn,
+        'driverMandatoryMessageAr': driverMandatoryMessageAr,
       };
 
   AppRemoteConfig copyWith({
@@ -259,6 +290,13 @@ class AppRemoteConfig {
     int? referralRewardNewUserIqd,
     int? complaintFlagThreshold,
     int? customerGpsAccuracyMeters,
+    bool? driverUpdateEnforcementEnabled,
+    AppUpdateMode? driverAndroidUpdateMode,
+    AppUpdateMode? driverIosUpdateMode,
+    int? driverMinAndroidBuild,
+    int? driverMinIosBuild,
+    String? driverMandatoryMessageEn,
+    String? driverMandatoryMessageAr,
   }) {
     return AppRemoteConfig(
       maintenanceMode: maintenanceMode ?? this.maintenanceMode,
@@ -307,6 +345,18 @@ class AppRemoteConfig {
           complaintFlagThreshold ?? this.complaintFlagThreshold,
       customerGpsAccuracyMeters:
           customerGpsAccuracyMeters ?? this.customerGpsAccuracyMeters,
+      driverUpdateEnforcementEnabled: driverUpdateEnforcementEnabled ??
+          this.driverUpdateEnforcementEnabled,
+      driverAndroidUpdateMode:
+          driverAndroidUpdateMode ?? this.driverAndroidUpdateMode,
+      driverIosUpdateMode: driverIosUpdateMode ?? this.driverIosUpdateMode,
+      driverMinAndroidBuild:
+          driverMinAndroidBuild ?? this.driverMinAndroidBuild,
+      driverMinIosBuild: driverMinIosBuild ?? this.driverMinIosBuild,
+      driverMandatoryMessageEn:
+          driverMandatoryMessageEn ?? this.driverMandatoryMessageEn,
+      driverMandatoryMessageAr:
+          driverMandatoryMessageAr ?? this.driverMandatoryMessageAr,
     );
   }
 }

@@ -60,4 +60,10 @@ function clearAppVersionCache() {
   cache = { at: 0, data: null };
 }
 
-module.exports = { assertClientVersionAllowed, clearAppVersionCache };
+module.exports = {
+  assertClientVersionAllowed,
+  clearAppVersionCache,
+  readAppConfig,
+  platformRule,
+  ruleBlocks,
+};

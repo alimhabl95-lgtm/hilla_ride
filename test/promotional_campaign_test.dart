@@ -242,6 +242,47 @@ void main() {
     expect(stacked.discountIqd + stacked.customerPaysIqd, stacked.originalFareIqd);
   });
 
+  test('eligible fare and paid-ride rules stay configurable', () {
+    final campaign = PromotionalCampaign(
+      id: 'shomali',
+      name: 'configurable',
+      maxDiscountIqd: 2000,
+      maxEligibleFareIqd: 3000,
+      rideLimit: 100,
+      maxRidesPerCustomer: 1,
+      budgetIqd: 200000,
+      requiredCompletedPaidRides: 2,
+      areaIds: const ['shomali'],
+      enabled: true,
+      status: CampaignStatus.active,
+      startAt: DateTime.utc(2026, 1, 1),
+      endAt: DateTime.utc(2026, 1, 3),
+    );
+    expect(
+      campaignEligibility(
+        campaign: campaign,
+        appBuild: 222,
+        pickupAreaId: 'shomali',
+        destinationAreaId: 'shomali',
+        customerCompletedRides: 4,
+        customerCompletedPaidRides: 1,
+        customerReservedOrCompleted: 0,
+        otherDiscountApplied: false,
+        originalFareIqd: 2500,
+        now: DateTime.utc(2026, 1, 2),
+      ),
+      CampaignBlockReason.paidRides,
+    );
+    expect(
+      quotePromotionalFare(
+        originalFareIqd: 3500,
+        maxDiscountIqd: 2000,
+        maxEligibleFareIqd: 3000,
+      ).discountIqd,
+      0,
+    );
+  });
+
   test('abuse flags are reports, not a ban decision', () {
     expect(
       promotionalAbuseFlags(

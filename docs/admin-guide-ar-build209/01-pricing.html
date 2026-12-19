@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>تسعير بين المناطق — بناء 209</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", Arial, sans-serif; background: #F2F4F7; color: #101828; }
+  .app { display: grid; grid-template-columns: 250px 1fr; min-height: 100vh; }
+  aside { background: #101828; color: #F8FAFC; padding: 16px 12px; }
+  .brand { color: #F2C14B; font-weight: 800; margin-bottom: 18px; }
+  .nav { color: #98A2B3; font-size: 14px; line-height: 2.1; }
+  .nav b { color: #F8FAFC; }
+  .active { background: #1D2939; color: #F2C14B; border-radius: 8px; padding: 4px 8px; display: inline-block; }
+  header { background: #0D9488; color: white; padding: 10px 20px; font-weight: 700; }
+  main { padding: 20px 24px 40px; }
+  .tabs { background: white; border-bottom: 1px solid #E4E7EC; display: flex; gap: 18px; padding: 0 16px; }
+  .tab { padding: 12px 4px; font-size: 14px; color: #667085; }
+  .tab.on { color: #0D9488; border-bottom: 2px solid #0D9488; font-weight: 700; }
+  .card { background: white; border: 1px solid #E4E7EC; border-radius: 16px; padding: 18px; margin-top: 14px; }
+  label { display: block; font-size: 13px; color: #475467; margin: 10px 0 4px; }
+  select, input { width: 100%; padding: 10px; border: 1px solid #D0D5DD; border-radius: 8px; font-size: 14px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr 1fr auto; gap: 8px; margin-bottom: 8px; }
+  .note { font-size: 14px; color: #344054; line-height: 1.7; }
+  .btn { background: #0D9488; color: white; border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; margin-top: 12px; }
+  .preview { color: #0E8C7B; font-weight: 700; }
+  h1 { font-size: 20px; margin: 12px 0 4px; }
+  .caption { font-size: 12px; color: #667085; }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">Hello Tuk-Tuk Admin</div>
+    <div class="nav">
+      المالية<br>
+      <span class="active">أسعار المشاوير</span><br>
+      <b>العروض والحملات الترويجية</b><br>
+      النظام<br>
+      إدارة تحديثات التطبيق
+    </div>
+  </aside>
+  <div>
+    <header>لوحة الإدارة التجريبية · بناء 209 · ليست بيانات الإنتاج</header>
+    <main>
+      <h1>أسعار المشاوير ← تبويب تسعير بين المناطق</h1>
+      <p class="caption">لقطة مطابقة لحقول المصدر 209. لا تُحفظ أسعار من هذا الدليل.</p>
+      <div class="tabs">
+        <div class="tab">تسعير محلي</div>
+        <div class="tab on">تسعير بين المناطق</div>
+        <div class="tab">الزيادة التلقائية</div>
+        <div class="tab">سجل التغييرات</div>
+      </div>
+      <div class="card">
+        <p class="note">ينطبق على المشاوير الجديدة فقط عندما تكون نقطة الانطلاق والوجهة في منطقتين نشطتين مختلفتين. المشاوير الحالية تحتفظ بالأجرة المتفق عليها. إذا لم يُحفظ جدول، يبقى تسعير منطقة الانطلاق كما هو.</p>
+        <label>منطقة الانطلاق</label>
+        <select><option selected>ناحية الشوملي</option></select>
+        <label>منطقة الوصول (اتجاه مستقل)</label>
+        <select><option selected>ناحية المدحتية</option></select>
+        <p class="note">هذا الجدول يُحفظ باسم <b>cross_area_pricing_shumali_to_madhatiyah</b> ولا يغيّر الاتجاه المعاكس.</p>
+        <label>الحد الأقصى لمسافة المشوار (كم)</label>
+        <input value="20">
+        <p class="note"><b>شرائح المسافة</b></p>
+        <div class="row">
+          <input value="0.00" title="من كم">
+          <input value="10.00" title="إلى كم">
+          <input value="5000" title="الأجرة">
+          <span></span>
+        </div>
+        <div class="row">
+          <input value="10.01">
+          <input value="20.00">
+          <input value="8000">
+          <span></span>
+        </div>
+        <label>معاينة المسافة (كم)</label>
+        <input value="12">
+        <p class="preview">المعاينة: 8000 د.ع</p>
+        <button class="btn">حفظ التسعير بين المناطق</button>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

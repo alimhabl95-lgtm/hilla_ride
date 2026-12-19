@@ -1,6 +1,10 @@
 const { isWithinBoundary, distanceKm } = require("./geo");
 const { assertCustomerCanBook } = require("./service_area_gate");
-const { assertClientVersionAllowed } = require("./app_version_gate");
+const { assertClientVersionAllowed, readAppConfig } = require("./app_version_gate");
+const {
+  assertDriverBuildAllowed,
+  isDriverBuildBlocked,
+} = require("./driver_version_gate");
 const bundledAreas = require("./data/five_area_boundaries.json");
 const { pointInsideSub } = require("./driver_work_area");
 const { isDriverDispatchEligible } = require("./driver_dispatch_freshness");
@@ -11,6 +15,13 @@ const {
   applyDriverActions,
   resolveCustomerCancel,
 } = require("./ride_offline_sync");
+const {
+  resolvePrivateTestingMode,
+  privateTestingStamp,
+  restrictOfferCandidates,
+  privateTestingAcceptAllowed,
+  skipsCommercialAccounting,
+} = require("./private_testing");
 const {
   normalizeConfig: normalizeFareEscalation,
   featureCanRun: fareEscalationCanRun,
@@ -45,6 +56,7 @@ const {
   eligibility,
   campaignForMath,
   customerPays,
+  countCompletedPaidRides,
   MIN_BUILD: PROMOTIONAL_MIN_BUILD,
 } = require("./promotional_campaigns");
 
@@ -62,6 +74,19 @@ function createRidesModule({
   referralWalletConfig,
 }) {
   const db = () => admin.firestore();
+
+  async function readPrivateTestingMode() {
+    try {
+      const snap = await db().collection("config").doc("privateTesting").get();
+      return resolvePrivateTestingMode(snap.exists ? snap.data() : null, Date.now());
+    } catch (error) {
+      functions.logger.warn("private testing config unreadable", {
+        message: error && error.message ? error.message : String(error),
+      });
+      return resolvePrivateTestingMode(null, Date.now());
+    }
+  }
+
   const campaignOps = createCampaignOps({ admin, functions });
   const FieldValue = admin.firestore.FieldValue;
 
@@ -664,11 +689,24 @@ function createRidesModule({
       driverQuery = driverQuery.startAfter(page.docs[page.docs.length - 1]);
     }
     const driversSnap = { docs: driverDocs, size: driverDocs.length };
+    const appConfig = await readAppConfig(db());
+    const userBuildCache = new Map();
 
-    const candidates = [];
+    let candidates = [];
     for (const doc of driversSnap.docs) {
       if (exclude.has(doc.id)) continue;
       const d = doc.data() || {};
+      if (appConfig.driverUpdateEnforcementEnabled === true) {
+        let userData = userBuildCache.get(doc.id);
+        if (!userData) {
+          const userSnap = await db().collection("users").doc(doc.id).get();
+          userData = userSnap.data() || {};
+          userBuildCache.set(doc.id, userData);
+        }
+        const platform = String(userData.appPlatform || "").toLowerCase();
+        const build = Number(userData.appBuild);
+        if (isDriverBuildBlocked(appConfig, platform, build)) continue;
+      }
       if (requireFareSupport && d.supportsFareEscalation !== true) continue;
       if (
         reconsiderRejected &&
@@ -710,6 +748,11 @@ function createRidesModule({
       candidates.push({ id: doc.id, km });
     }
     candidates.sort((a, b) => a.km - b.km);
+    candidates = restrictOfferCandidates(
+      candidates,
+      ride,
+      await readPrivateTestingMode(),
+    );
     if (options.dryRun === true) return { count: candidates.length };
     if (candidates.length === 0) {
       functions.logger.info("assignNearestDriver no candidates", {
@@ -836,6 +879,10 @@ function createRidesModule({
       throw new functions.https.HttpsError("unauthenticated", "Sign in required.");
     }
     const customerId = context.auth.uid;
+    const privateStamp = privateTestingStamp(
+      await readPrivateTestingMode(),
+      customerId,
+    );
     const pickupLabel = String(data.pickupLabel || "").trim();
     const destinationLabel = String(data.destinationLabel || "").trim();
     const pickupLat = Number(data.pickupLat);
@@ -891,7 +938,7 @@ function createRidesModule({
         });
       }
     }
-    if (!loyaltyFreeRide && !referralBooking) {
+    if (!privateStamp && !loyaltyFreeRide && !referralBooking) {
       const earnedSnap = await db().collection("users").doc(customerId).get();
       const waiting = Math.trunc(
         Number(earnedSnap.data()?.loyaltyFreeRidesRemaining) || 0,
@@ -910,14 +957,23 @@ function createRidesModule({
       throw new functions.https.HttpsError("invalid-argument", "Invalid ride payload.");
     }
 
-    let campaignId = String(data.campaignId || "").trim();
-    let campaignDiscountIqd = Math.trunc(Number(data.campaignDiscountIqd) || 0);
+    let campaignId = privateStamp ? "" : String(data.campaignId || "").trim();
+    let campaignDiscountIqd = privateStamp
+      ? 0
+      : Math.trunc(Number(data.campaignDiscountIqd) || 0);
+    if (privateStamp) {
+      loyaltyFreeRide = false;
+      promoCode = "";
+      promoDiscountIqd = 0;
+      if (fareAmountIqd <= 0 && originalFareIqd > 0) {
+        fareAmountIqd = originalFareIqd;
+      }
+    }
     let campaignFields = {};
+    const otherDiscount = referralBooking || loyaltyFreeRide || Boolean(promoCode) || promoDiscountIqd > 0;
     if (!campaignId || campaignDiscountIqd <= 0) {
       campaignId = "";
       campaignDiscountIqd = 0;
-    } else if (referralBooking || loyaltyFreeRide || promoCode || promoDiscountIqd > 0) {
-      throw new functions.https.HttpsError("failed-precondition", "campaign_stacking");
     } else if (!Number.isFinite(Number(data.appBuild)) || Number(data.appBuild) < PROMOTIONAL_MIN_BUILD) {
       throw new functions.https.HttpsError("failed-precondition", "campaign_version");
     }
@@ -1028,13 +1084,39 @@ function createRidesModule({
           campaignSnap.exists ? campaignSnap.data() || {} : {},
           master.exists && master.get("enabled") === true,
         );
+        if (otherDiscount && campaign.allowStacking !== true) {
+          throw new functions.https.HttpsError("failed-precondition", "campaign_stacking");
+        }
         const destinationAreaId = await resolveActiveAreaId(destinationLat, destinationLng);
+        let paidRides = 0;
+        if (
+          Math.trunc(Number(campaign.requiredCompletedPaidRides) || 0) > 0 ||
+          Math.trunc(Number(campaign.maxCompletedPaidRides) || 0) > 0 ||
+          Math.trunc(Number(campaign.qualificationPeriodDays) || 0) > 0 ||
+          campaign.qualificationStartAt ||
+          campaign.qualificationEndAt
+        ) {
+          const paidSnap = await db()
+            .collection("rides")
+            .where("customerId", "==", customerId)
+            .where("status", "==", "completed")
+            .limit(80)
+            .get();
+          paidRides = countCompletedPaidRides(
+            paidSnap.docs.map((doc) => doc.data() || {}),
+            campaign,
+            Date.now(),
+          );
+        }
         const reason = eligibility(campaign, {
           appBuild: Number(data.appBuild),
+          otherDiscount,
           pickupAreaId: subDistrictId,
           destinationAreaId: destinationAreaId || subDistrictId,
           customerCompletedRides: customerSnap.get("completedRidesCount"),
+          customerCompletedPaidRides: paidRides,
           customerUses: usageSnap.get("count"),
+          originalFareIqd,
           nowMs: Date.now(),
         });
         const expectedDiscount = discountForFare(originalFareIqd, campaign);
@@ -1084,6 +1166,9 @@ function createRidesModule({
     const effectiveSubId = matchedSubDistrictId || subDistrictId;
     // Snapshot rate at request time so later admin % changes do not rewrite open rides.
     const commissionPercent = await resolveCommissionPercent(effectiveSubId);
+    const campaignDestinationAreaId = campaignId
+      ? ((await resolveActiveAreaId(destinationLat, destinationLng)) || subDistrictId)
+      : "";
     const commissionSnap = commissionFromFare(
       referralBooking || campaignDiscountIqd > 0 ? originalFareIqd : fareAmountIqd,
       commissionPercent,
@@ -1142,11 +1227,15 @@ function createRidesModule({
         }
         const activeRides = await tx.get(active);
         if (!activeRides.empty) throw new functions.https.HttpsError("failed-precondition", "active_ride_exists");
+        if (privateStamp) {
+          reservation = null;
+        } else {
         reservation = await referrals.readReservation(tx, {
           ...booking, customerId, districtId, subDistrictId, originalFareIqd, fareAmountIqd,
         });
         if (reservation.lastRideRequestAt && Date.now() - reservation.lastRideRequestAt < 15000) {
           throw new functions.https.HttpsError("failed-precondition", "duplicate_request");
+        }
         }
       }
       if (loyaltyFreeRide) {
@@ -1184,6 +1273,8 @@ function createRidesModule({
           originalFareIqd,
           customerPaysIqd: fareAmountIqd,
           pickupAreaId: subDistrictId,
+          destinationAreaId: campaignDestinationAreaId || subDistrictId,
+          otherDiscount,
           campaignName: String(campaignFields.campaignName || ""),
         });
       }
@@ -1249,6 +1340,7 @@ function createRidesModule({
           referralDiscountIqd: reservation.discountIqd, referralSettlement: "reserved",
         } : {}),
         createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        ...(privateStamp || {}),
       });
       return reservation ? { created: true, originalFareIqd, fareAmountIqd, discountIqd: reservation.discountIqd } : null;
     });
@@ -1303,6 +1395,9 @@ function createRidesModule({
       throw new functions.https.HttpsError("invalid-argument", "rideId required.");
     }
 
+    const driverUserSnap = await db().collection("users").doc(driverId).get();
+    await assertDriverBuildAllowed(db(), driverUserSnap.data());
+
     const walletConfig = await getWalletConfig();
     const rideRef = db().collection("rides").doc(rideId);
     const driverRef = db().collection("drivers").doc(driverId);
@@ -1339,10 +1434,22 @@ function createRidesModule({
       }
 
       const rideSnap = await tx.get(rideRef);
+      const privateConfigSnap = await tx.get(db().collection("config").doc("privateTesting"));
       if (!rideSnap.exists) {
         throw new functions.https.HttpsError("not-found", "ride_not_found");
       }
       const ride = rideSnap.data() || {};
+      const privateGate = privateTestingAcceptAllowed(
+        ride,
+        driverId,
+        resolvePrivateTestingMode(
+          privateConfigSnap.exists ? privateConfigSnap.data() : null,
+          Date.now(),
+        ),
+      );
+      if (!privateGate.ok) {
+        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      }
       if (ride.campaignId) {
         const driverUserSnap = await tx.get(db().collection("users").doc(driverId));
         const driverBuild = Number((driverUserSnap.data() || {}).appBuild);
@@ -1505,14 +1612,28 @@ function createRidesModule({
 
     const rideRef = db().collection("rides").doc(rideId);
     let shouldReassign = false;
+    let privateRejection = false;
     const rejectedIds = new Set([driverId]);
 
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(rideRef);
+      const privateConfigSnap = await tx.get(db().collection("config").doc("privateTesting"));
       if (!snap.exists) {
         throw new functions.https.HttpsError("not-found", "ride_not_found");
       }
       const ride = snap.data() || {};
+      const privateGate = privateTestingAcceptAllowed(
+        ride,
+        driverId,
+        resolvePrivateTestingMode(
+          privateConfigSnap.exists ? privateConfigSnap.data() : null,
+          Date.now(),
+        ),
+      );
+      if (!privateGate.ok) {
+        throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
+      }
+      privateRejection = skipsCommercialAccounting(ride);
       if (String(ride.status || "") !== "matched") {
         throw new functions.https.HttpsError("failed-precondition", "ride_unavailable");
       }
@@ -1548,6 +1669,9 @@ function createRidesModule({
       }
     });
 
+    if (privateRejection) {
+      return { ok: true, reassigned: shouldReassign, commercialAccounting: "excluded" };
+    }
     // Timestamped record so the driver dashboard can count rejections as
     // "cancelled" rides for today / this month.
     const rejection = {
@@ -1718,6 +1842,27 @@ function createRidesModule({
           ((!ride.startedAt || !ride.endedAt) && !reported) ||
           (status === "completed" && ride.cashCollectedByDriver !== true))) {
         throw new functions.https.HttpsError("failed-precondition", "referral_cash_not_verified");
+      }
+
+      if (skipsCommercialAccounting(ride)) {
+        const privateDriverId = String(ride.driverId || "");
+        tx.update(rideRef, {
+          cashCollectedByDriver: true,
+          status: "completed",
+          completedAt: admin.firestore.FieldValue.serverTimestamp(),
+          earningsApplied: true,
+          walletCommissionApplied: true,
+          walletCommissionChargedIqd: 0,
+          commercialAccountingExcluded: true,
+          privateTestingLabel: "اختبار خاص",
+        });
+        if (privateDriverId) {
+          tx.update(db().collection("drivers").doc(privateDriverId), {
+            hasActiveRide: false,
+            operationalStatus: "available",
+          });
+        }
+        return "private";
       }
 
       const fare = Math.trunc(Number(ride.fareAmountIqd) || 0);
@@ -1909,10 +2054,117 @@ function createRidesModule({
       }
     }
 
+    if (applied === "private") {
+      return referralAdminOnly
+        ? false
+        : { ok: true, commercialAccounting: "excluded" };
+    }
     return referralAdminOnly ? applied === true : { ok: true };
   }
 
   const confirmCashCollected = functions.https.onCall((data, context) => confirmCashInternal(data, context));
+
+  /**
+   * Administrative cancel / stuck-ride closeout.
+   * Idempotent for missing or already-terminal rides. Does not reverse wallets,
+   * commissions, or rewards. Refuses rides that already settled earnings.
+   */
+  const adminCancelActiveRide = functions.https.onCall(async (data, context) => {
+    if (!assertAdminPermissionAny) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Admin cancellation is not configured.",
+      );
+    }
+    await assertAdminPermissionAny(context, ["activeRides", "rideHistory"]);
+    const rideId = String((data && data.rideId) || "").trim();
+    const cancelReason = String((data && data.reason) || "").trim();
+    if (!rideId) {
+      throw new functions.https.HttpsError("invalid-argument", "Ride id required.");
+    }
+    if (cancelReason.length < 3) {
+      throw new functions.https.HttpsError(
+        "invalid-argument",
+        "A cancellation reason is required.",
+      );
+    }
+    if (data && data.confirmed === false) {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "confirmation_required",
+      );
+    }
+    const rideRef = db().collection("rides").doc(rideId);
+    let cancelled = false;
+    let blockedReason = "";
+    await db().runTransaction(async (tx) => {
+      const snap = await tx.get(rideRef);
+      if (!snap.exists) return;
+      const ride = snap.data() || {};
+      const status = String(ride.status || "");
+      if (status === "completed" || status === "cancelled") return;
+      if (ride.earningsApplied === true || ride.cashCollectedByDriver === true) {
+        blockedReason = "settled_ride";
+        return;
+      }
+
+      const assignedDriverId = String(ride.driverId || "");
+      const driverRef = assignedDriverId
+        ? db().collection("drivers").doc(assignedDriverId)
+        : null;
+      const driverSnap = driverRef ? await tx.get(driverRef) : null;
+      const release = ride.referralVersion === REFERRAL_VERSION
+        ? await referrals.readTransition(tx, rideId, "released") : null;
+      const campaignRelease = await campaignOps.planRelease(tx, ride, rideId);
+      release?.write();
+      campaignRelease?.write();
+
+      tx.update(rideRef, {
+        status: "cancelled",
+        cancelledAt: admin.firestore.FieldValue.serverTimestamp(),
+        cancelledBy: "admin",
+        adminCancelSource: "admin_dashboard",
+        cancelReason: cancelReason.slice(0, 300),
+        offeredDriverIds: [],
+        notifyDrivers: true,
+        notifyCustomer: true,
+        adminCancelledBy: context.auth.uid,
+        ...(release ? { referralSettlement: "released" } : {}),
+      });
+      if (driverRef && driverSnap?.exists) {
+        tx.update(driverRef, {
+          hasActiveRide: false,
+          operationalStatus: "available",
+        });
+      }
+      cancelled = true;
+    });
+    if (blockedReason === "settled_ride") {
+      throw new functions.https.HttpsError(
+        "failed-precondition",
+        "Cannot administratively cancel a ride that already settled earnings.",
+      );
+    }
+    try {
+      await db().collection("adminAuditLogs").add({
+        adminId: context.auth.uid,
+        action: cancelled ? "ride.admin_cancelled" : "ride.admin_cancel_noop",
+        entityType: "ride",
+        entityId: rideId,
+        details: {
+          reason: cancelReason.slice(0, 300),
+          cancelled,
+        },
+        createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    } catch (error) {
+      functions.logger.warn("adminCancelActiveRide audit failed", {
+        rideId,
+        message: error && error.message ? error.message : String(error),
+      });
+    }
+    return { ok: true, cancelled };
+  });
 
   const cancelRide = functions.https.onCall(async (data, context) => {
     if (!context.auth) {
@@ -2026,7 +2278,10 @@ function createRidesModule({
           operationalStatus: "available",
         });
       }
-      if (role === "customer" && ride.customerId) {
+      if (skipsCommercialAccounting(ride)) {
+        // A private test cancellation releases the driver and does not
+        // change cancellation statistics or penalties.
+      } else if (role === "customer" && ride.customerId) {
         tx.update(db().collection("users").doc(String(ride.customerId)), {
           cancelledRidesCount: admin.firestore.FieldValue.increment(1),
         });
@@ -2189,6 +2444,16 @@ function createRidesModule({
         return;
       }
 
+      if (skipsCommercialAccounting(ride)) {
+        tx.update(rideRef, {
+          driverRating: rating,
+          driverFeedback: feedback,
+          ratedAt: admin.firestore.FieldValue.serverTimestamp(),
+          privateTestingRatingExcluded: true,
+        });
+        return;
+      }
+
       tx.update(rideRef, {
         driverRating: rating,
         driverFeedback: feedback,
@@ -2253,6 +2518,31 @@ function createRidesModule({
         if (!snap.exists) return;
         const ride = snap.data() || {};
         if (ride.referralVersion === REFERRAL_VERSION) return;
+        if (skipsCommercialAccounting(ride)) {
+          if (ride.earningsApplied === true) return;
+          const privateStatus = String(ride.status || "");
+          if (privateStatus !== "awaitingCashPayment" && privateStatus !== "completed") {
+            return;
+          }
+          const privateDriverId = String(ride.driverId || "");
+          tx.update(rideRef, {
+            status: "completed",
+            completedAt: ride.completedAt || admin.firestore.FieldValue.serverTimestamp(),
+            cashCollectedByDriver: true,
+            earningsApplied: true,
+            walletCommissionApplied: true,
+            walletCommissionChargedIqd: 0,
+            commercialAccountingExcluded: true,
+          });
+          if (privateDriverId) {
+            tx.update(db().collection("drivers").doc(privateDriverId), {
+              hasActiveRide: false,
+              operationalStatus: "available",
+            });
+          }
+          didApply = true;
+          return;
+        }
         if (ride.earningsApplied === true) {
           if (String(ride.status || "") !== "completed") {
             tx.update(rideRef, {
@@ -2378,6 +2668,7 @@ function createRidesModule({
       for (const doc of snap.docs) {
         checked += 1;
         const ride = doc.data() || {};
+        if (skipsCommercialAccounting(ride)) continue;
         const due = fareEscalationDecision({
           ride,
           config,
@@ -2454,6 +2745,7 @@ function createRidesModule({
     endRideAwaitingCash,
     confirmCashCollected,
     cancelRide,
+    adminCancelActiveRide,
     reportCustomerTripCompleted,
     syncDriverRideActions,
     assignNearestDriver,
