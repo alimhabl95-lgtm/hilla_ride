@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:hilla_ride/core/config/app_variant.dart';
 import 'package:hilla_ride/core/constants/brand_assets.dart';
 import 'package:hilla_ride/core/theme/customer_palette.dart';
-import 'package:hilla_ride/core/models/announcement.dart';
 import 'package:hilla_ride/core/models/app_models.dart';
 import 'package:hilla_ride/core/providers/app_mode_provider.dart';
 import 'package:hilla_ride/core/providers/app_state.dart';
@@ -975,7 +974,12 @@ class MobileFloatingChrome extends StatelessWidget {
                 ],
               ),
             ),
-            const _CustomerAlertButton(),
+            AnnouncementIconButton(
+              role: UserRole.customer,
+              iconColor: const Color(0xFF1F2937),
+              badgeBackgroundColor: const Color(0xFFE11D48),
+              iconSize: 28,
+            ),
           ],
         ),
       );
@@ -1045,48 +1049,3 @@ class MobileFloatingChrome extends StatelessWidget {
   }
 }
 
-class _CustomerAlertButton extends StatelessWidget {
-  const _CustomerAlertButton();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
-    final service = context.read<AppState>().announcementService;
-    return StreamBuilder<List<Announcement>>(
-      stream: service.watchAnnouncements('customers'),
-      builder: (context, announcementSnapshot) {
-        final items = announcementSnapshot.data ?? const <Announcement>[];
-        return StreamBuilder<Set<String>>(
-          stream: service.watchReadIds(),
-          builder: (context, readSnapshot) {
-            final unread = service.unreadCount(
-              items,
-              readSnapshot.data ?? const {},
-            );
-            return IconButton(
-              tooltip: l10n.announcementsTitle,
-              onPressed: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        const AnnouncementsScreen(audience: 'customers'),
-                  ),
-                );
-              },
-              icon: Badge(
-                isLabelVisible: unread > 0,
-                backgroundColor: const Color(0xFFE11D48),
-                smallSize: 8,
-                child: const Icon(
-                  Icons.notifications_none_rounded,
-                  color: Color(0xFF1F2937),
-                  size: 28,
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-  }
-}

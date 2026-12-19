@@ -2363,30 +2363,13 @@ exports.sendBroadcast = functions
     }
   }
 
-  const tokenList = [...tokens];
-  let sent = 0;
-  const batchSize = 25;
-  for (let i = 0; i < tokenList.length; i += batchSize) {
-    const batch = tokenList.slice(i, i + batchSize);
-    const results = await Promise.all(
-      batch.map((token) =>
-        sendToToken(
-          token,
-          title,
-          body,
-          { type: "admin_broadcast", audience },
-          "default",
-        ),
-      ),
-    );
-    sent += results.filter(Boolean).length;
-  }
-
-  await admin.firestore().collection("announcements").add({
-    audience,
+  const announcementRef = admin.firestore().collection("announcements").doc();
+  await announcementRef.set({
+    audience: normalizedAudience,
     title,
     body,
-    sentCount: sent,
+    isActive: true,
+    sentCount: 0,
     totalTokens: tokens.size,
     createdBy: context.auth.uid,
     createdAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -2395,6 +2378,36 @@ exports.sendBroadcast = functions
     ...(subDistrictId ? { subDistrictId } : {}),
     ...(targetUserId ? { targetUserId } : {}),
   });
+
+  const tokenList = [...tokens];
+  let sent = 0;
+  const batchSize = 25;
+  const fcmAudience =
+    normalizedAudience === "drivers" ? "drivers" : "customers";
+  for (let i = 0; i < tokenList.length; i += batchSize) {
+    const batch = tokenList.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map((token) =>
+        sendToToken(
+          token,
+          title,
+          body,
+          {
+            type: "admin_broadcast",
+            audience: fcmAudience,
+            announcementId: announcementRef.id,
+          },
+          "default",
+        ),
+      ),
+    );
+    sent += results.filter(Boolean).length;
+  }
+
+  await announcementRef.set(
+    { sentCount: sent, totalTokens: tokens.size },
+    { merge: true },
+  );
 
   await writeAdminAuditLog({
     adminId: context.auth.uid,

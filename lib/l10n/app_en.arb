@@ -763,6 +763,15 @@
   "openPasswordResetPage": "Open reset page",
   "resetLinkOpened": "Password reset page opened. Set your new password there.",
   "resetWhileLoggedInHint": "If you are signed in, open Profile → Edit profile → Change password.",
+  "customerHomeGreeting": "Welcome, {name}",
+  "@customerHomeGreeting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "customerHomeGreetingGeneric": "Welcome",
   "announcementsTitle": "Announcements",
   "rewardsTitle": "Rewards",
   "rewardsOffersHeading": "Rewards & offers",
@@ -777,5 +786,16 @@
   },
   "rewardsFooterHint": "Save favorite places and take more trips to unlock future offers.",
   "settingsTitle": "Settings",
-  "announcementsEmpty": "No announcements from the manager yet."
+  "announcementsEmpty": "No announcements from the manager yet.",
+  "notificationsCenterTitle": "Notifications",
+  "announcementExpired": "Expired",
+  "announcementActive": "Active",
+  "announcementUpcoming": "Upcoming",
+  "announcementDetailDescription": "Description",
+  "announcementDetailPrizes": "Prizes & rewards",
+  "announcementDetailTerms": "Terms & conditions",
+  "announcementDetailDates": "Schedule",
+  "announcementDateStart": "Starts",
+  "announcementDateEnd": "Ends",
+  "announcementLoadError": "Could not load this notification. Try again later."
 }

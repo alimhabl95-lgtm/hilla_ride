@@ -438,6 +438,12 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
     return isAr ? BabilRegions.provinceNameAr : BabilRegions.provinceNameEn;
   }
 
+  static String _customerFirstName(String fullName) {
+    final trimmed = fullName.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed.split(RegExp(r'\s+')).first;
+  }
+
   String _districtLabel(String? subId, bool isAr, AppLocalizations l10n) {
     final districtId = subId == null ? _districtId : _districtFor(subId);
     final match = BabilRegions.districts.where((district) => district.id == districtId);
@@ -457,6 +463,10 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
 
     final province = _provinceLabel(selected, isAr);
     final bookingBlocked = widget.activeRideId != null || _booking;
+    final firstName = _customerFirstName(widget.user.name);
+    final greeting = firstName.isEmpty
+        ? l10n.customerHomeGreetingGeneric
+        : l10n.customerHomeGreeting(firstName);
 
     return Scaffold(
       backgroundColor: CustomerPalette.background,
@@ -473,6 +483,19 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
                   child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          greeting,
+                          style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: CustomerPalette.navy,
+                              ),
+                        ),
+                      ),
+                    ),
                     const CustomerDashboardAdsBar(navyCompact: true),
                     CommercialAdBanner(
                       userId: widget.user.uid,

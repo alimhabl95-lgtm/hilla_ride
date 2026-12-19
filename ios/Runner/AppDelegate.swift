@@ -39,7 +39,6 @@ import UserNotifications
       UNUserNotificationCenter.current().setNotificationCategories([category])
     }
     application.registerForRemoteNotifications()
-    DriverPresenceLocation.shared.resumeIfNeeded()
     return launched
   }
 

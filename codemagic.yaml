@@ -271,6 +271,222 @@ workflows:
         # Internal upload only. No App Store review and no public TestFlight release.
         submit_to_testflight: false
 
+  # Manual-only staging for public inbox + presence (1.1.6 build 226). No production
+  # Firebase upload and no push trigger — start builds from Codemagic UI after approval.
+  hello-tuk-tuk-flutter-ios-staging-226-inbox:
+    name: Hello Tuk-Tuk Flutter iOS Staging 226 Inbox
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.hillaride.hillaRide
+        certificates:
+          - hilla_ride_distribution
+      vars:
+        BUNDLE_ID: com.hillaride.hillaRide
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "226"
+        HILLA_STAGING: "true"
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
+      flutter: stable
+      xcode: "27.2"
+    scripts:
+      - name: Verify Flutter iOS staging project
+        script: |
+          set -euo pipefail
+          echo "Staging internal 1.1.6 (226) inbox+presence. Not a public release."
+          test -f "$CM_BUILD_DIR/ios/Runner/GoogleService-Info.staging.plist"
+          flutter --version
+      - name: Unit tests (inbox + presence)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          flutter pub get
+          flutter test test/announcement_notification_center_test.dart test/driver_presence_ready_test.dart test/mobile_startup_test.dart test/customer_startup_flicker_test.dart
+      - name: Set up code signing
+        script: |
+          set -euo pipefail
+          keychain initialize
+          keychain add-certificates
+          if ! security find-identity -v -p codesigning | grep -q "1)"; then
+            echo "ERROR: No code signing identity."
+            exit 1
+          fi
+      - name: Build staging Flutter release IPA
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export BUILD_NAME="${BUILD_NAME}"
+          export BUILD_NUMBER="${BUILD_NUMBER}"
+          export HILLA_STAGING=true
+          bash ios/build_release_ipa.sh
+          IPA="$(ls build/ios/ipa/*.ipa | head -1)"
+          TMP="$(mktemp -d)"
+          unzip -q "$IPA" -d "$TMP"
+          GS="$(find "$TMP/Payload" -name GoogleService-Info.plist | head -1)"
+          PROJECT="$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$GS")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)")"
+          rm -rf "$TMP"
+          test "$PROJECT" = "hilla-ride-stg-209"
+          test "$BUILD" = "226"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+
+  hello-tuk-tuk-flutter-android-staging-226-inbox:
+    name: Hello Tuk-Tuk Flutter Android Staging 226 Inbox
+    max_build_duration: 90
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      android_signing:
+        - upload-keystore
+      vars:
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "226"
+        HILLA_STAGING: "true"
+    scripts:
+      - name: Verify Android code signing (Codemagic)
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_KEYSTORE_PATH:-}" ]; then
+            echo "ERROR: CM_KEYSTORE_PATH is empty. Upload upload-keystore in Codemagic."
+            exit 1
+          fi
+      - name: Unit tests (inbox + presence)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          flutter pub get
+          flutter test test/announcement_notification_center_test.dart test/driver_presence_ready_test.dart test/mobile_startup_test.dart test/customer_startup_flicker_test.dart
+      - name: Build staging Android APK
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          test -f android/app/google-services.staging.json
+          cp android/app/google-services.staging.json android/app/google-services.json
+          PROJECT_ID="$(python3 -c "import json; print(json.load(open('android/app/google-services.json'))['project_info']['project_id'])")"
+          test "$PROJECT_ID" = "hilla-ride-stg-209"
+          flutter pub get
+          flutter build apk --release \
+            --build-name="$BUILD_NAME" \
+            --build-number="$BUILD_NUMBER" \
+            --dart-define=HILLA_STAGING=true
+          APK="build/app/outputs/flutter-apk/app-release.apk"
+          test -f "$APK"
+          cp "$APK" "build/app/outputs/flutter-apk/hilla-staging-${BUILD_NAME}-${BUILD_NUMBER}.apk"
+    artifacts:
+      - build/app/outputs/flutter-apk/hilla-staging-*.apk
+
+  # Manual-only production Firebase artifacts for 1.1.6 (226). No auto push trigger.
+  hello-tuk-tuk-flutter-android-release-226:
+    name: Hello Tuk-Tuk Flutter Android Release 226
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      android_signing:
+        - upload-keystore
+      vars:
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "226"
+        HILLA_STAGING: "false"
+    scripts:
+      - name: Verify production Firebase + signing
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_KEYSTORE_PATH:-}" ]; then
+            echo "ERROR: CM_KEYSTORE_PATH is empty."
+            exit 1
+          fi
+          PROJECT_ID="$(python3 -c "import json; print(json.load(open('android/app/google-services.json'))['project_info']['project_id'])")"
+          echo "google-services project_id=${PROJECT_ID}"
+          test "$PROJECT_ID" = "hello-tiktok-57dc5"
+      - name: Unit tests (release gate)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          flutter pub get
+          flutter test test/announcement_notification_center_test.dart test/driver_presence_ready_test.dart test/mobile_startup_test.dart test/customer_startup_flicker_test.dart
+      - name: Build release APK and AAB
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          flutter pub get
+          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/hilla-prod-${BUILD_NAME}-${BUILD_NUMBER}.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "build/app/outputs/bundle/release/hilla-prod-${BUILD_NAME}-${BUILD_NUMBER}.aab"
+    artifacts:
+      - build/app/outputs/flutter-apk/hilla-prod-*.apk
+      - build/app/outputs/bundle/release/hilla-prod-*.aab
+
+  hello-tuk-tuk-flutter-ios-release-226-internal:
+    name: Hello Tuk-Tuk Flutter iOS Release 226 Internal
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: release/public-inbox-presence
+          include: true
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.hillaride.hillaRide
+        certificates:
+          - hilla_ride_distribution
+      vars:
+        BUNDLE_ID: com.hillaride.hillaRide
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "226"
+        HILLA_STAGING: "false"
+        HILLA_RIDE_DIAGNOSTICS: "false"
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
+      flutter: stable
+      xcode: "27.2"
+    scripts:
+      - name: Verify production Firebase iOS
+        script: |
+          set -euo pipefail
+          test "${HILLA_STAGING}" = "false"
+          flutter pub get
+          flutter test test/mobile_startup_test.dart test/customer_startup_flicker_test.dart
+      - name: Set up code signing
+        script: |
+          set -euo pipefail
+          keychain initialize
+          keychain add-certificates
+      - name: Build production IPA (226)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export BUILD_NAME="${BUILD_NAME}"
+          export BUILD_NUMBER="${BUILD_NUMBER}"
+          export HILLA_STAGING=false
+          bash ios/build_release_ipa.sh
+          IPA="$(ls build/ios/ipa/*.ipa | head -1)"
+          TMP="$(mktemp -d)"
+          unzip -q "$IPA" -d "$TMP"
+          GS="$(find "$TMP/Payload" -name GoogleService-Info.plist | head -1)"
+          PROJECT="$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$GS")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)")"
+          rm -rf "$TMP"
+          test "$PROJECT" = "hello-tiktok-57dc5"
+          test "$BUILD" = "226"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Internal TestFlight processing only — not App Store review / public release.
+        submit_to_testflight: true
+
   hello-tuk-tuk-native-ios:
     name: Hello Tuk-Tuk Native iOS
     max_build_duration: 120

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:hilla_ride/core/models/announcement.dart';
+import 'package:hilla_ride/core/models/competition_public.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AnnouncementService {
@@ -24,6 +25,90 @@ class AnnouncementService {
                   .where((item) => item.isLiveAt(DateTime.now()))
                   .toList(),
             ));
+  }
+
+  /// All announcements for the in-app center, including expired items.
+  Stream<List<Announcement>> watchInbox(String audience) {
+    return _firestore
+        .collection('announcements')
+        .where('audience', isEqualTo: audience)
+        .limit(60)
+        .snapshots()
+        .map((snapshot) => _sortNewestFirst(
+              snapshot.docs
+                  .map((doc) => Announcement.fromMap(doc.id, doc.data()))
+                  .where((item) => item.hasDisplayTitle)
+                  .toList(),
+            ));
+  }
+
+  Stream<List<Announcement>> watchCustomerInbox() {
+    return _watchMergedInbox(
+      const ['customers', 'customer', 'allCustomers'],
+    );
+  }
+
+  Stream<List<Announcement>> watchDriverInbox() {
+    return _watchMergedInbox(
+      const ['drivers', 'driver', 'allDrivers'],
+    );
+  }
+
+  Stream<List<Announcement>> _watchMergedInbox(List<String> audiences) {
+    return Stream<List<Announcement>>.multi((controller) {
+      final latest = <String, List<Announcement>>{
+        for (final a in audiences) a: const [],
+      };
+      final subs = <StreamSubscription>[];
+      void emit() {
+        final merged = <String, Announcement>{};
+        for (final items in latest.values) {
+          for (final item in items) {
+            if (!item.hasDisplayTitle) continue;
+            merged[item.id] = item;
+          }
+        }
+        controller.add(_sortNewestFirst(merged.values.toList()));
+      }
+
+      for (final audience in audiences) {
+        subs.add(
+          _firestore
+              .collection('announcements')
+              .where('audience', isEqualTo: audience)
+              .limit(60)
+              .snapshots()
+              .listen(
+            (snapshot) {
+              latest[audience] = snapshot.docs
+                  .map((doc) => Announcement.fromMap(doc.id, doc.data()))
+                  .toList();
+              emit();
+            },
+            onError: controller.addError,
+          ),
+        );
+      }
+      controller.onCancel = () async {
+        for (final s in subs) {
+          await s.cancel();
+        }
+      };
+    });
+  }
+
+  Future<Announcement?> fetchAnnouncement(String id) async {
+    if (id.isEmpty) return null;
+    final snap = await _firestore.collection('announcements').doc(id).get();
+    if (!snap.exists) return null;
+    return Announcement.fromMap(snap.id, snap.data() ?? {});
+  }
+
+  Future<CompetitionPublic?> fetchCompetitionPublic(String id) async {
+    if (id.isEmpty) return null;
+    final snap = await _firestore.collection('competitions').doc(id).get();
+    if (!snap.exists) return null;
+    return CompetitionPublic.fromMap(snap.id, snap.data() ?? {});
   }
 
   /// Live customer home ads. Queries each audience so Firestore rules can allow reads.

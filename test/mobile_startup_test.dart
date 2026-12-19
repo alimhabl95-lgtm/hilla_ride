@@ -34,22 +34,20 @@ void main() {
       buildSignature: '',
     );
   });
-  testWidgets('keeps the intro across Firebase init, then waits for auth', (
+  testWidgets('shows static startup during Firebase init, then waits for auth', (
     tester,
   ) async {
     final app = _App();
     final ready = ValueNotifier(false);
     addTearDown(ready.dispose);
     await tester.pumpWidget(_appWidget(app, ready: ready));
-    final intro = tester.state(find.byType(CustomerSplashScreen));
+    expect(find.byType(StartupSurface), findsOneWidget);
     expect(app.auth.authReads, 0);
 
     ready.value = true;
     await tester.pump();
-    expect(tester.state(find.byType(CustomerSplashScreen)), same(intro));
     app.config.updates.add(AppRemoteConfig.defaults);
     await tester.pumpAndSettle();
-    expect(find.byType(CustomerSplashScreen), findsNothing);
     expect(find.byType(StartupSurface), findsOneWidget);
     expect(find.byType(AppBar), findsNothing);
     expect(find.byType(LoginScreen), findsNothing);

@@ -382,7 +382,16 @@ function createCompetitionsModule({
       return null;
     });
 
-  async function notifyAudience({ audience, title, body, provinceId, districtId, subDistrictId }) {
+  async function notifyAudience({
+    audience,
+    title,
+    body,
+    provinceId,
+    districtId,
+    subDistrictId,
+    announcementId = "",
+    competitionId = "",
+  }) {
     const tokens = new Set();
     let provinceDistrictIds = null;
     if (audience === "driver" && provinceId && !districtId && !subDistrictId) {
@@ -427,7 +436,12 @@ function createCompetitionsModule({
             token,
             title,
             body,
-            { type: "admin_broadcast", audience },
+            {
+              type: "admin_broadcast",
+              audience: audience === "driver" ? "drivers" : "customers",
+              announcementId: String(announcementId || ""),
+              competitionId: String(competitionId || ""),
+            },
             "default",
           ),
         ),
@@ -566,15 +580,8 @@ function createCompetitionsModule({
         const title = titleAr;
         const body = bodyAr || bodyEn;
         const announcementAudience = audience === "driver" ? "drivers" : "customers";
-        sent = await notifyAudience({
-          audience,
-          title,
-          body,
-          provinceId: record.provinceId,
-          districtId: record.districtId,
-          subDistrictId: record.subDistrictId,
-        });
-        await db().collection("announcements").add({
+        const announcementRef = db().collection("announcements").doc();
+        await announcementRef.set({
           audience: announcementAudience,
           title,
           body,
@@ -590,6 +597,16 @@ function createCompetitionsModule({
           competitionId: ref.id,
           createdBy: context.auth.uid,
           createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        sent = await notifyAudience({
+          audience,
+          title,
+          body,
+          provinceId: record.provinceId,
+          districtId: record.districtId,
+          subDistrictId: record.subDistrictId,
+          announcementId: announcementRef.id,
+          competitionId: ref.id,
         });
         await ref.set(
           { announced: true, announcedAt: admin.firestore.FieldValue.serverTimestamp() },

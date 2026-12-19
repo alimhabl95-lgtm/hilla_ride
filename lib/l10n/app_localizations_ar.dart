@@ -1843,6 +1843,14 @@ class AppLocalizationsAr extends AppLocalizations {
       'إذا كنت مسجلاً الدخول، افتح الملف الشخصي → تعديل الملف → تغيير كلمة المرور.';
 
   @override
+  String customerHomeGreeting(String name) {
+    return 'مرحباً بك يا $name';
+  }
+
+  @override
+  String get customerHomeGreetingGeneric => 'مرحباً بك';
+
+  @override
   String get announcementsTitle => 'الإعلانات';
 
   @override
@@ -1868,5 +1876,39 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsTitle => 'الإعدادات';
 
   @override
-  String get announcementsEmpty => 'لا توجد إعلانات من المدير بعد.';
+  String get announcementsEmpty => 'لا توجد إعلانات من الإدارة حتى الآن.';
+
+  @override
+  String get notificationsCenterTitle => 'الإشعارات';
+
+  @override
+  String get announcementExpired => 'منتهية';
+
+  @override
+  String get announcementActive => 'نشطة';
+
+  @override
+  String get announcementUpcoming => 'قريباً';
+
+  @override
+  String get announcementDetailDescription => 'الوصف';
+
+  @override
+  String get announcementDetailPrizes => 'الجوائز والمكافآت';
+
+  @override
+  String get announcementDetailTerms => 'الشروط والأحكام';
+
+  @override
+  String get announcementDetailDates => 'المدة';
+
+  @override
+  String get announcementDateStart => 'تبدأ';
+
+  @override
+  String get announcementDateEnd => 'تنتهي';
+
+  @override
+  String get announcementLoadError =>
+      'تعذر تحميل هذا الإشعار. حاول مرة أخرى لاحقاً.';
 }

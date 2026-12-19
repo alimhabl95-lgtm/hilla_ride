@@ -752,8 +752,6 @@
   "openPasswordResetPage": "فتح صفحة إعادة التعيين",
   "resetLinkOpened": "تم فتح صفحة إعادة تعيين كلمة المرور. عيّن كلمة مرورك الجديدة هناك.",
   "resetWhileLoggedInHint": "إذا كنت مسجلاً الدخول، افتح الملف الشخصي → تعديل الملف → تغيير كلمة المرور.",
-  "announcementsTitle": "الإعلانات",
-  "announcementsEmpty": "لا توجد إعلانات من المدير بعد.",
   "rewardsTitle": "المكافآت",
   "rewardsOffersHeading": "المكافآت والعروض",
   "rewardsEmptyHint": "لا توجد مكافآت نشطة حالياً. راقب الإعلانات للعروض الجديدة.",
@@ -766,5 +764,27 @@
     }
   },
   "rewardsFooterHint": "احفظ الأماكن المفضلة واطلب رحلات أكثر لفتح عروض مستقبلية.",
-  "settingsTitle": "الإعدادات"
+  "settingsTitle": "الإعدادات",
+  "customerHomeGreeting": "مرحباً بك يا {name}",
+  "@customerHomeGreeting": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "customerHomeGreetingGeneric": "مرحباً بك",
+  "announcementsTitle": "الإعلانات",
+  "announcementsEmpty": "لا توجد إعلانات من الإدارة حتى الآن.",
+  "notificationsCenterTitle": "الإشعارات",
+  "announcementExpired": "منتهية",
+  "announcementActive": "نشطة",
+  "announcementUpcoming": "قريباً",
+  "announcementDetailDescription": "الوصف",
+  "announcementDetailPrizes": "الجوائز والمكافآت",
+  "announcementDetailTerms": "الشروط والأحكام",
+  "announcementDetailDates": "المدة",
+  "announcementDateStart": "تبدأ",
+  "announcementDateEnd": "تنتهي",
+  "announcementLoadError": "تعذر تحميل هذا الإشعار. حاول مرة أخرى لاحقاً."
 }

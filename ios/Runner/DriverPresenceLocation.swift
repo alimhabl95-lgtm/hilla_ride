@@ -40,8 +40,12 @@ final class DriverPresenceLocation: NSObject, CLLocationManagerDelegate {
     guard !driverId.isEmpty else {
       throw NSError(domain: "DriverPresence", code: 1, userInfo: [NSLocalizedDescriptionKey: "missing_driver"])
     }
-    if FirebaseApp.app() == nil {
-      FirebaseApp.configure()
+    guard FirebaseApp.app() != nil else {
+      throw NSError(
+        domain: "DriverPresence",
+        code: 4,
+        userInfo: [NSLocalizedDescriptionKey: "firebase_not_ready"]
+      )
     }
     guard CLLocationManager.locationServicesEnabled() else {
       throw NSError(domain: "DriverPresence", code: 2, userInfo: [NSLocalizedDescriptionKey: "location_disabled"])
@@ -78,6 +82,7 @@ final class DriverPresenceLocation: NSObject, CLLocationManagerDelegate {
   }
 
   func resumeIfNeeded() {
+    guard FirebaseApp.app() != nil else { return }
     guard driverId == nil,
           let stored = UserDefaults.standard.string(forKey: Self.driverKey),
           !stored.isEmpty else { return }
