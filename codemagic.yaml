@@ -292,7 +292,7 @@ workflows:
       android_signing:
         # Reference name in Team settings → Code signing identities → Android keystores.
         # Must match the Play upload keystore (alias upload, file upload-keystore.jks).
-        - upload
+        - upload-keystore
       vars:
         BUILD_NAME: "1.1.6"
         BUILD_NUMBER: "225"
@@ -304,7 +304,7 @@ workflows:
           if [ -z "${CM_KEYSTORE_PATH:-}" ]; then
             echo "ERROR: CM_KEYSTORE_PATH is empty."
             echo "Upload android/app/upload-keystore.jks in Codemagic Team settings →"
-            echo "Code signing identities → Android keystores with Reference name: upload"
+            echo "Code signing identities → Android keystores with Reference name: upload-keystore"
             echo "(Key alias: upload; passwords from your local android/key.properties — do not commit)."
             exit 1
           fi

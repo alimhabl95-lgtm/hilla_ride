@@ -1,42 +1,47 @@
 # Codemagic — register Play upload keystore (one-time)
 
-Staging and production Android **release** builds must use the same **Play upload** keystore as local builds (`android/app/upload-keystore.jks`). This is **not** stored in git.
+Use the **existing** Google Play upload keystore (same as local AAB/APK builds). Do **not** generate a new key.
 
-## Verify in Codemagic UI
+## Verified upload key (Builds 222 / 223 / local release)
 
-1. [Codemagic](https://codemagic.io) → **Teams** → your team → **Code signing identities**.
-2. Open **Android keystores**.
-3. Under **Available keystores**, check for reference **`upload`**.
-   - If it is listed, `codemagic.yaml` staging Android workflow is already aligned (`android_signing: upload`).
-   - If the list is **empty** or only shows another name, register the keystore below (or tell us the existing reference name so we can match `codemagic.yaml`).
+| Item | Value |
+|------|--------|
+| **Local keystore file** | `C:\Users\Bi\Projects\hilla_ride_hotfix_1.1.4\android\app\upload-keystore.jks` |
+| **Gradle path** | `android/app/upload-keystore.jks` (via `android/key.properties` → `storeFile`) |
+| **Key alias** | `upload` |
+| **Certificate SHA-1** | `40:52:5A:F2:4D:47:91:88:CF:CD:B2:6A:46:35:67:97:03:59:CB:23` |
+| **Certificate SHA-256** | `6A:A8:68:1E:9C:7B:E2:74:BE:A2:A5:24:90:FF:D5:47:BD:16:CB:05:04:BF:2B:16:D7:16:F2:E8:CB:BC:5A:08` |
+| **Keystore file SHA-256** | `A3D92CC16E6B3D1F721030E2CF596416CE9207217AE11D183D3687F56FC62A56` (2,792 bytes) |
 
-**iOS only:** `hilla_ride_distribution` is separate; do not change it for Android.
+The SHA-1 matches `lib/core/config/maps_config.dart` (**Release upload keystore SHA-1**). Identical `.jks` copies exist in `hilla_ride` and `hilla_presence_223` worktrees (same file hash).
 
-## Upload securely (one-time)
+Passwords: only in local `android/key.properties` (gitignored). Never commit or paste in chat.
 
-1. On your PC (already used for Play AABs), locate:
-   - Keystore file: `android/app/upload-keystore.jks`
-   - Credentials: `android/key.properties` (gitignored) — **do not paste passwords into chat or commit them.**
-2. In Codemagic **Android keystores** → **Upload a keystore**:
-   - **Keystore file:** `upload-keystore.jks`
-   - **Keystore password:** from `storePassword` in `key.properties`
-   - **Key alias:** `upload` (must match `keyAlias` in `key.properties`)
-   - **Key password:** from `keyPassword` in `key.properties`
-   - **Reference name:** `upload` ← must match `android_signing` in `codemagic.yaml`
-3. **Add keystore**.
+## Correct Codemagic account / team
 
-Codemagic cannot download the keystore back; keep your local `.jks` backup.
+Use the **same Codemagic team and app** that already builds this repo:
 
-## Retry Build 225 Android staging
+- **GitHub repo:** [github.com/alimhabl95-lgtm/hilla_ride](https://github.com/alimhabl95-lgtm/hilla_ride)
+- **Codemagic:** [codemagic.io/apps](https://codemagic.io/apps) → app tied to **`hilla_ride`** (yaml workflows such as **Hello Tuk-Tuk Flutter iOS** / **Hello Tuk-Tuk Flutter Android Staging 225**)
+- **Team settings** where **`hilla_ride_distribution`** (iOS) is already configured — add the Android keystore on **that same team**, not a different Codemagic account.
 
-After `upload` appears under **Available keystores**:
+If you open Codemagic and do not see those workflows, you are in the wrong team or app; switch team (top-left) or open the app linked to `alimhabl95-lgtm/hilla_ride`.
 
-1. **Start new build** → workflow **Hello Tuk-Tuk Flutter Android Staging 225**
-2. Branch: `internal/staging-build-225`
-3. Artifact: `hilla-staging-1.1.6-225.apk`
+## Register keystore (Android keystores was empty)
 
-Or push any commit to that branch (iOS staging will **not** run on Android-only commits thanks to `when: changeset` on the iOS staging workflow).
+1. Sign in to Codemagic → **Teams** → select the team above → **codemagic.yaml settings** → **Code signing identities**.
+2. Tab **Android keystores** → **Upload a keystore**.
+3. **Keystore file:** browse to  
+   `C:\Users\Bi\Projects\hilla_ride_hotfix_1.1.4\android\app\upload-keystore.jks`
+4. **Keystore password / Key alias / Key password:** from your local `android/key.properties` only.
+   - **Key alias** must be **`upload`** (not `upload-keystore`).
+5. **Reference name:** **`upload-keystore`** (must match `android_signing` in `codemagic.yaml`).
+6. **Add keystore** → confirm it appears under **Available keystores** as `upload-keystore`.
 
-## CI signing
+Do not change iOS **`hilla_ride_distribution`**.
 
-On Codemagic, Gradle reads `CM_KEYSTORE_*` (see `android/app/build.gradle.kts`). Local builds still use `android/key.properties`.
+## Retry Android Staging 225
+
+**Start new build** → **Hello Tuk-Tuk Flutter Android Staging 225** → branch **`internal/staging-build-225`**.
+
+Artifact: `hilla-staging-1.1.6-225.apk`
