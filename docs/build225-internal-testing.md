@@ -1,8 +1,20 @@
 # Build 225 — internal staging QA (driver gate + presence)
 
 **Date:** 19 Dec 2026  
+**Git branch (Codemagic):** `internal/staging-build-225` (commit `403c5a3`+)  
+**Notification center WIP:** `dev/notification-center-inbox` (not in this build)  
 **Production:** `hello-tiktok-57dc5` — **unchanged** (no hosting, functions, global mins, or mandatory activation).  
 **Staging backend:** `hilla-ride-stg-209` (driver-only enforcement UI + functions already deployed for gate tests).
+
+## Codemagic workflows (auto on push to `internal/staging-build-225`)
+
+| Workflow | Artifact |
+|----------|----------|
+| **Hello Tuk-Tuk Flutter Android Staging 225** | `hilla-staging-1.1.6-225.apk` |
+| **Hello Tuk-Tuk Flutter iOS Staging 225** | `build/ios/ipa/*.ipa` |
+
+Open [Codemagic → hilla_ride](https://codemagic.io/apps), select the build for branch **`internal/staging-build-225`**, then **Artifacts** for direct downloads.  
+iOS staging has **no** App Store Connect publishing block (artifacts only — not uploaded to the production listing).
 
 ## Staging admin
 
