@@ -59,6 +59,7 @@ class AnnouncementService {
       final latest = <String, List<Announcement>>{
         for (final a in audiences) a: const [],
       };
+      final received = <String>{};
       final subs = <StreamSubscription>[];
       void emit() {
         final merged = <String, Announcement>{};
@@ -80,15 +81,17 @@ class AnnouncementService {
               .snapshots()
               .listen(
             (snapshot) {
+              received.add(audience);
               latest[audience] = snapshot.docs
                   .map((doc) => Announcement.fromMap(doc.id, doc.data()))
                   .toList();
               emit();
             },
-            onError: controller.addError,
+            onError: (_) => emit(),
           ),
         );
       }
+      unawaited(_hydrateInboxFromCache(audiences, latest, received, emit));
       controller.onCancel = () async {
         for (final s in subs) {
           await s.cancel();
@@ -113,12 +116,16 @@ class AnnouncementService {
 
   /// Live customer home ads. Queries each audience so Firestore rules can allow reads.
   Stream<List<Announcement>> watchCustomerDashboardAnnouncements() {
-    return _watchMergedAudiences(const ['customers', 'customer', 'allCustomers']);
+    return _watchMergedAudiences(
+      const ['customers', 'customer', 'allCustomers'],
+    );
   }
 
   /// Live driver home ads.
   Stream<List<Announcement>> watchDriverDashboardAnnouncements() {
-    return _watchMergedAudiences(const ['drivers', 'driver', 'allDrivers']);
+    return _watchMergedAudiences(
+      const ['drivers', 'driver', 'allDrivers'],
+    );
   }
 
   Stream<List<Announcement>> _watchMergedAudiences(List<String> audiences) {
@@ -132,7 +139,7 @@ class AnnouncementService {
         final merged = <String, Announcement>{};
         for (final items in latest.values) {
           for (final item in items) {
-            if (!item.isLiveAt(now) || item.title.trim().isEmpty) continue;
+            if (!item.isLiveAt(now) || !item.hasDisplayTitle) continue;
             merged[item.id] = item;
           }
         }
@@ -153,7 +160,7 @@ class AnnouncementService {
                   .toList();
               emit();
             },
-            onError: controller.addError,
+            onError: (_) => emit(),
           ),
         );
       }
@@ -163,6 +170,29 @@ class AnnouncementService {
         }
       };
     });
+  }
+
+  Future<void> _hydrateInboxFromCache(
+    List<String> audiences,
+    Map<String, List<Announcement>> latest,
+    Set<String> received,
+    void Function() emit,
+  ) async {
+    try {
+      for (final audience in audiences) {
+        if (received.contains(audience)) continue;
+        final snap = await _firestore
+            .collection('announcements')
+            .where('audience', isEqualTo: audience)
+            .limit(60)
+            .get(const GetOptions(source: Source.cache));
+        if (received.contains(audience)) continue;
+        latest[audience] = snap.docs
+            .map((doc) => Announcement.fromMap(doc.id, doc.data()))
+            .toList();
+      }
+      emit();
+    } catch (_) {}
   }
 
   List<Announcement> _sortNewestFirst(List<Announcement> items) {

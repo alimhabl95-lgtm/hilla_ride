@@ -47,7 +47,7 @@ class CommercialAdsController extends ChangeNotifier {
   void resume() {
     start();
     _listen(FirebaseAuth.instance.currentUser != null);
-    unawaited(refresh());
+    unawaited(refresh(force: true));
   }
 
   void _listen(bool signedIn) {
@@ -66,6 +66,7 @@ class CommercialAdsController extends ChangeNotifier {
     if (raw == null || raw.isEmpty) return;
     try {
       final list = jsonDecode(raw) as List<dynamic>;
+      final now = DateTime.now().toUtc();
       ads = [
         for (final item in list)
           if (item is Map)
@@ -73,31 +74,37 @@ class CommercialAdsController extends ChangeNotifier {
               '${item['id'] ?? ''}',
               Map<String, dynamic>.from(item),
             ),
-      ].where((ad) => ad.id.isNotEmpty).toList();
+      ].where((ad) => ad.id.isNotEmpty && commercialAdMayRemainCached(ad, now)).toList();
       notifyListeners();
     } catch (_) {}
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool force = false}) async {
     if (_refreshing || FirebaseAuth.instance.currentUser == null) return;
     _refreshing = true;
     try {
       final remote = await FirebaseFirestore.instance
           .doc('config/commercialAdsCatalog')
-          .get();
+          .get(const GetOptions(source: Source.serverAndCache));
       final version = (remote.data()?['version'] as num?)?.toInt() ?? 0;
       final prefs = await SharedPreferences.getInstance();
-      if (version > 0 && prefs.getInt(_versionKey) == version && ads.isNotEmpty) {
+      final cachedVersion = prefs.getInt(_versionKey) ?? 0;
+      if (!force &&
+          version > 0 &&
+          cachedVersion == version &&
+          ads.isNotEmpty) {
         return;
       }
       final snap = await FirebaseFirestore.instance
           .collection('commercial_ads')
           .where('status', isEqualTo: 'active')
           .limit(40)
-          .get();
+          .get(const GetOptions(source: Source.serverAndCache));
+      final now = DateTime.now().toUtc();
       ads = [
         for (final doc in snap.docs) CommercialAd.fromMap(doc.id, doc.data()),
-      ]..sort((a, b) {
+      ].where((ad) => commercialAdMayRemainCached(ad, now)).toList()
+        ..sort((a, b) {
           final left = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           final right = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
           return right.compareTo(left);
@@ -106,7 +113,11 @@ class CommercialAdsController extends ChangeNotifier {
         _cacheKey,
         jsonEncode([for (final ad in ads) ad.toCache()]),
       );
-      if (version > 0) await prefs.setInt(_versionKey, version);
+      if (version > 0) {
+        await prefs.setInt(_versionKey, version);
+      } else {
+        await prefs.remove(_versionKey);
+      }
       notifyListeners();
     } catch (_) {
     } finally {

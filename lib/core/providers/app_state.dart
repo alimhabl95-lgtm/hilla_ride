@@ -98,11 +98,7 @@ class AppState extends ChangeNotifier {
     this.serviceAreaService.startCatalogSync();
     PlacesCatalogSync.start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(
-        Future<void>.delayed(const Duration(milliseconds: 1500), () {
-          CommercialAdsController.instance.start();
-        }),
-      );
+      CommercialAdsController.instance.start();
     });
   }
 

@@ -468,7 +468,13 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
         ? l10n.customerHomeGreetingGeneric
         : l10n.customerHomeGreeting(firstName);
 
-    return Scaffold(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: const SystemUiOverlayStyle(
+        statusBarBrightness: Brightness.light,
+        statusBarIconBrightness: Brightness.dark,
+        statusBarColor: Colors.transparent,
+      ),
+      child: Scaffold(
       backgroundColor: CustomerPalette.background,
       body: Column(
         children: [
@@ -615,6 +621,7 @@ class _CustomerBookingHomeScreenState extends State<CustomerBookingHomeScreen>
               ),
           ),
         ],
+      ),
       ),
     );
   }

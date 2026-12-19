@@ -4,6 +4,8 @@ import UIKit
 class SceneDelegate: FlutterSceneDelegate {
   override func sceneDidBecomeActive(_ scene: UIScene) {
     super.sceneDidBecomeActive(scene)
-    DriverPresenceLocation.shared.resumeIfNeeded()
+    DispatchQueue.main.async {
+      DriverPresenceLocation.shared.resumeIfNeeded()
+    }
   }
 }

@@ -134,6 +134,47 @@ void main() {
     );
   });
 
+  test('cached expired or paused advertisements cannot reappear', () {
+    expect(
+      commercialAdMayRemainCached(_ad(status: 'paused'), morning),
+      isFalse,
+    );
+    expect(
+      commercialAdMayRemainCached(
+        _ad(endsAt: DateTime.utc(2026, 12, 10)),
+        morning,
+      ),
+      isFalse,
+    );
+    expect(commercialAdMayRemainCached(_ad(), morning), isTrue);
+  });
+
+  test('all active service areas still require a resolved service area', () {
+    final ad = CommercialAd(
+      id: 'ad1',
+      titleAr: 'عنوان',
+      titleEn: 'Title',
+      advertiserName: 'Shop',
+      imageUrl: 'https://example.com/ad.jpg',
+      allCustomers: false,
+      allActiveAreas: true,
+      status: 'active',
+    );
+    expect(
+      commercialAdIsEligible(
+        ad: ad,
+        nowUtc: morning,
+        governorateId: '',
+        districtId: '',
+        areaId: '',
+        impressionsToday: 0,
+        popup: false,
+        popupSeenThisSession: false,
+      ),
+      isFalse,
+    );
+  });
+
   test('all active service areas include a newly activated area', () {
     final ad = _ad(allCustomers: false);
     expect(

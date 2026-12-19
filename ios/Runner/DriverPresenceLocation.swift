@@ -269,6 +269,5 @@ final class DriverPresenceLocation: NSObject, CLLocationManagerDelegate {
         result(FlutterMethodNotImplemented)
       }
     }
-    shared.resumeIfNeeded()
   }
 }

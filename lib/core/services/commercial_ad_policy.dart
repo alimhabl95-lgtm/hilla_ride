@@ -84,6 +84,15 @@ bool commercialAdIsEligible({
   return impressionsToday < limit;
 }
 
+/// Cached catalog rows that may still be shown after a restart.
+/// Expired or disabled campaigns are dropped so a stale cache cannot revive them.
+bool commercialAdMayRemainCached(CommercialAd ad, DateTime nowUtc) {
+  if (!ad.isActive || ad.imageUrl.isEmpty) return false;
+  final end = ad.endsAt?.toUtc();
+  if (end != null && nowUtc.toUtc().isAfter(end)) return false;
+  return true;
+}
+
 /// Image height in logical pixels. Small is the default.
 int commercialAdImageHeight(
   String size,

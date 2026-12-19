@@ -20,6 +20,16 @@ void main() {
       expect(item.isUpcomingAt(now), isFalse);
     });
 
+    test('hasDisplayTitle accepts legacy localized titles', () {
+      final item = Announcement.fromMap('a3', {
+        'audience': 'customers',
+        'titleAr': 'إعلان العام الجديد',
+        'isActive': true,
+      });
+      expect(item.hasDisplayTitle, isTrue);
+      expect(item.isLiveAt(DateTime(2026, 1, 1)), isTrue);
+    });
+
     test('detects upcoming announcements', () {
       final now = DateTime(2026, 6, 1);
       final item = Announcement.fromMap('a2', {

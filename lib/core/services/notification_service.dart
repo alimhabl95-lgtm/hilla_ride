@@ -447,19 +447,22 @@ class NotificationService {
 
   /// iOS cannot issue an FCM token until APNs has registered the device;
   /// calling getToken() earlier throws `apns-token-not-set`.
+  static var _iosApnsRegistered = false;
+
   static Future<String?> _getIosToken() async {
     try {
-      String? apnsToken;
-      for (var attempt = 0; attempt < 15 && apnsToken == null; attempt++) {
-        apnsToken = await _messaging.getAPNSToken();
-        if (apnsToken == null) {
+      var apnsToken = await _messaging.getAPNSToken();
+      if (apnsToken == null && !_iosApnsRegistered) {
+        for (var attempt = 0; attempt < 15 && apnsToken == null; attempt++) {
           await Future<void>.delayed(const Duration(seconds: 2));
+          apnsToken = await _messaging.getAPNSToken();
         }
       }
       if (apnsToken == null) {
         debugPrint('FCM: APNs token not available yet');
         return null;
       }
+      _iosApnsRegistered = true;
       return await _messaging.getToken();
     } catch (error) {
       debugPrint('FCM iOS getToken failed: $error');

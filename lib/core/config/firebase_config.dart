@@ -6,6 +6,8 @@ import 'package:hilla_ride/firebase_options_staging.dart';
 class FirebaseConfig {
   FirebaseConfig._();
 
+  static var _firestoreSettingsApplied = false;
+
   /// Compile-time switch for the isolated admin/backend staging project.
   /// Production Android/iOS 209 must not pass this define.
   static const useStaging = bool.fromEnvironment('HILLA_STAGING');
@@ -44,12 +46,16 @@ class FirebaseConfig {
   }
 
   /// Bound persistence so low-end phones do not keep an unbounded cache.
+  /// Settings are applied at most once per process; re-applying after the
+  /// native SDK has started Firestore can terminate the app on iOS.
   static void _configureFirestore() {
+    if (_firestoreSettingsApplied) return;
     try {
       FirebaseFirestore.instance.settings = const Settings(
         persistenceEnabled: true,
         cacheSizeBytes: 20 * 1024 * 1024,
       );
+      _firestoreSettingsApplied = true;
     } catch (_) {}
   }
 }
