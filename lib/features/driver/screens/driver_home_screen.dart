@@ -336,8 +336,16 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
               : 'Location permission is required to go online.')
           : error is StateError && error.message == 'location_permission_denied'
               ? (isAr
-                  ? 'لم يتم منح إذن الموقع. يمكنك تفعيله من إعدادات الهاتف.'
-                  : 'Location permission was not granted. Enable it in settings.')
+                  ? 'يلزم إذن الموقع دائماً حتى يبقى السائق متصلاً في الخلفية.'
+                  : 'Always location permission is required so the driver stays online in the background.')
+          : error is StateError && error.message == 'location_disabled'
+              ? (isAr
+                  ? 'فعّل خدمة الموقع في الهاتف قبل الاتصال.'
+                  : 'Turn on location services before going online.')
+          : error is StateError && error.message == 'location_unavailable'
+              ? (isAr
+                  ? 'تعذر قراءة موقع GPS حديث. حاول مرة أخرى في مكان مفتوح.'
+                  : 'A fresh GPS location could not be read. Try again in an open area.')
           : error is StateError && error.message == 'work_area_required'
               ? l10n.driverWorkDistrictRequired
               : error is StateError && error.message == 'wallet_blocked'

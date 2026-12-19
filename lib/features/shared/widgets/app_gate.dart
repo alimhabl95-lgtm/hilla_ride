@@ -204,13 +204,27 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
       stream: _activeRide(state, profile),
       builder: (context, rideSnapshot) {
         final lookupMatches = !kIsWeb && _storeKey == _storeLookupKey(config);
-        final decision = decideAppUpdate(
-          config: config,
-          ios: !kIsWeb && Platform.isIOS,
-          currentBuild: _currentBuildNumber(),
-          tripActive: _tripActive(rideSnapshot.data),
-          storeListsVersion: lookupMatches ? _storeListsVersion : null,
-        );
+        final ios = !kIsWeb && Platform.isIOS;
+        final build = _currentBuildNumber();
+        final tripActive = _tripActive(rideSnapshot.data);
+        final isDriver = profile?.role == UserRole.driver;
+        var decision = isDriver
+            ? decideDriverAppUpdate(
+                config: config,
+                ios: ios,
+                currentBuild: build,
+                tripActive: tripActive,
+              )
+            : AppUpdateDecision.none;
+        if (!isDriver || decision.prompt == AppUpdatePrompt.none) {
+          decision = decideAppUpdate(
+            config: config,
+            ios: ios,
+            currentBuild: build,
+            tripActive: tripActive,
+            storeListsVersion: lookupMatches ? _storeListsVersion : null,
+          );
+        }
         if (decision.prompt != AppUpdatePrompt.none && !lookupMatches) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) unawaited(_checkStore(config));

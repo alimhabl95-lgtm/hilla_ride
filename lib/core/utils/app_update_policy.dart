@@ -111,6 +111,52 @@ AppUpdateDecision decideAppUpdate({
   );
 }
 
+/// Driver-only minimums when [AppRemoteConfig.driverUpdateEnforcementEnabled]
+/// is true. Customers keep using [decideAppUpdate] on the global app settings.
+AppUpdateDecision decideDriverAppUpdate({
+  required AppRemoteConfig config,
+  required bool ios,
+  required int? currentBuild,
+  required bool tripActive,
+}) {
+  if (!config.driverUpdateEnforcementEnabled) {
+    return AppUpdateDecision.none;
+  }
+  if (currentBuild == null) return AppUpdateDecision.none;
+  final mode = ios ? config.driverIosUpdateMode : config.driverAndroidUpdateMode;
+  final minimumBuild =
+      ios ? config.driverMinIosBuild : config.driverMinAndroidBuild;
+  final storeUrl = ios ? config.iosStoreUrl : config.androidStoreUrl;
+  final mandatory = mode == AppUpdateMode.mandatory &&
+      minimumBuild > 0 &&
+      currentBuild < minimumBuild;
+  if (!mandatory) return AppUpdateDecision.none;
+
+  final fallbackAr = config.driverMandatoryMessageAr.trim().isNotEmpty
+      ? config.driverMandatoryMessageAr
+      : config.forceUpdateMessageAr;
+  final fallbackEn = config.driverMandatoryMessageEn.trim().isNotEmpty
+      ? config.driverMandatoryMessageEn
+      : config.forceUpdateMessageEn;
+
+  return AppUpdateDecision(
+    prompt: tripActive ? AppUpdatePrompt.deferred : AppUpdatePrompt.mandatory,
+    storeUrl: storeUrl.trim().isNotEmpty
+        ? storeUrl
+        : (ios
+            ? 'https://apps.apple.com/iq/app/hello-tuk-tuk/id6786867377'
+            : 'https://play.google.com/store/apps/details?id=com.hillaride.hilla_ride'),
+    titleAr: 'تحديث مطلوب للسائقين',
+    titleEn: 'Driver update required',
+    bodyAr: fallbackAr.trim().isNotEmpty
+        ? fallbackAr
+        : 'يلزم تحديث تطبيق السائق قبل استقبال طلبات جديدة.',
+    bodyEn: fallbackEn.trim().isNotEmpty
+        ? fallbackEn
+        : 'Update the driver app before going online or accepting rides.',
+  );
+}
+
 int compareVersionNames(String left, String right) {
   final a = left.split('.').map((part) => int.tryParse(part) ?? 0).toList();
   final b = right.split('.').map((part) => int.tryParse(part) ?? 0).toList();
