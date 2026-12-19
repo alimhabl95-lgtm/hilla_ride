@@ -7,8 +7,8 @@
 | Role | Phone | Password |
 |------|-------|----------|
 | Manager / admin | `7700000209` | `Staging209Hilla!` |
-| Customer A | `7700002151` | *(use staging OTP / known test password on file)* |
-| Customer B | `7700002152` | same |
+| Customer A | `7700002151` | `Staging215Test!` |
+| Customer B | `7700002152` | `Staging215Test!` |
 | Driver A | `7700002154` | `Staging215Test!` |
 | Driver B | `7700002153` | `Staging215Test!` |
 
