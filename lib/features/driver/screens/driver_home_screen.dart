@@ -23,6 +23,7 @@ import 'package:hilla_ride/features/driver/widgets/driver_dashboard_controls.dar
 import 'package:hilla_ride/features/driver/widgets/driver_incoming_offer_page.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_v115_dashboard.dart';
 import 'package:hilla_ride/features/driver/widgets/driver_ride_map_panel.dart';
+import 'package:hilla_ride/features/shared/screens/announcements_screen.dart';
 import 'package:hilla_ride/features/shared/screens/ride_chat_screen.dart';
 import 'package:hilla_ride/features/shared/widgets/profile_avatar_circle.dart';
 import 'package:hilla_ride/features/shared/widgets/ride_earnings_summary.dart';
@@ -418,10 +419,44 @@ class _DriverHomeScreenState extends State<DriverHomeScreen>
 
           return Column(
             children: [
-              DriverDashboardHeader(
-                onMenu: () => _scaffoldKey.currentState?.openEndDrawer(),
-                onWallet: () => _openWallet(driver),
-                onNotifications: () => setState(() => _requestsFocus++),
+              StreamBuilder(
+                stream: context
+                    .read<AppState>()
+                    .announcementService
+                    .watchDriverInbox(),
+                builder: (context, inboxSnapshot) {
+                  final items = inboxSnapshot.data ?? const [];
+                  return StreamBuilder<Set<String>>(
+                    stream: context
+                        .read<AppState>()
+                        .announcementService
+                        .watchReadIds(),
+                    builder: (context, readSnapshot) {
+                      final unread = context
+                          .read<AppState>()
+                          .announcementService
+                          .unreadCount(
+                            items,
+                            readSnapshot.data ?? const {},
+                          );
+                      return DriverDashboardHeader(
+                        onMenu: () =>
+                            _scaffoldKey.currentState?.openEndDrawer(),
+                        onWallet: () => _openWallet(driver),
+                        unreadNotifications: unread,
+                        onNotifications: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AnnouncementsScreen(
+                                audience: 'drivers',
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  );
+                },
               ),
               Expanded(
                 child: ValueListenableBuilder<String?>(

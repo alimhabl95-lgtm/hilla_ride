@@ -508,16 +508,38 @@ workflows:
       - build/app/outputs/flutter-apk/hilla-prod-*.apk
       - build/app/outputs/bundle/release/hilla-prod-*.aab
 
+  hello-tuk-tuk-flutter-android-release-228:
+    name: Hello Tuk-Tuk Flutter Android Release 228
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "228"
+        HILLA_STAGING: "false"
+      flutter: stable
+      android_signing:
+        - hilla_ride_keystore
+    scripts:
+      - name: Build production APK/AAB (228)
+        script: |
+          set -euo pipefail
+          test "${HILLA_STAGING}" = "false"
+          flutter pub get
+          python3 scripts/patch_cloud_firestore_settings.py "$PWD"
+          flutter test test/mobile_startup_test.dart test/customer_startup_flicker_test.dart test/announcement_notification_center_test.dart test/firestore_settings_once_test.dart test/commercial_ad_policy_test.dart
+          flutter build apk --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          flutter build appbundle --release --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/hilla-prod-${BUILD_NAME}-${BUILD_NUMBER}.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "build/app/outputs/bundle/release/hilla-prod-${BUILD_NAME}-${BUILD_NUMBER}.aab"
+    artifacts:
+      - build/app/outputs/flutter-apk/hilla-prod-*.apk
+      - build/app/outputs/bundle/release/hilla-prod-*.aab
+
   hello-tuk-tuk-flutter-ios-release-227-internal:
     name: Hello Tuk-Tuk Flutter iOS Release 227 Internal
     max_build_duration: 120
     instance_type: mac_mini_m2
-    triggering:
-      events:
-        - push
-      branch_patterns:
-        - pattern: release/public-inbox-presence
-          include: true
     integrations:
       app_store_connect: codemagic
     environment:
@@ -566,6 +588,79 @@ workflows:
           test "$BUILD" = "227"
     artifacts:
       - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true
+
+  hello-tuk-tuk-flutter-ios-release-228-internal:
+    name: Hello Tuk-Tuk Flutter iOS Release 228 Internal
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: release/public-inbox-presence
+          include: true
+    integrations:
+      app_store_connect: codemagic
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.hillaride.hillaRide
+        certificates:
+          - hilla_ride_distribution
+      vars:
+        BUNDLE_ID: com.hillaride.hillaRide
+        BUILD_NAME: "1.1.6"
+        BUILD_NUMBER: "228"
+        HILLA_STAGING: "false"
+        HILLA_RIDE_DIAGNOSTICS: "false"
+        APP_STORE_CONNECT_ALTOOL_ADDITIONAL_ARGUMENTS: '--use-old-altool'
+      flutter: stable
+      xcode: "27.2"
+    scripts:
+      - name: Verify production Firebase iOS
+        script: |
+          set -euo pipefail
+          test "${HILLA_STAGING}" = "false"
+          flutter pub get
+          python3 scripts/patch_cloud_firestore_settings.py "$PWD"
+          flutter test test/mobile_startup_test.dart test/customer_startup_flicker_test.dart test/announcement_notification_center_test.dart test/firestore_settings_once_test.dart test/commercial_ad_policy_test.dart
+      - name: Set up code signing
+        script: |
+          set -euo pipefail
+          keychain initialize
+          keychain add-certificates
+      - name: Build production IPA (228)
+        script: |
+          set -euo pipefail
+          cd "$CM_BUILD_DIR"
+          export BUILD_NAME="${BUILD_NAME}"
+          export BUILD_NUMBER="${BUILD_NUMBER}"
+          export HILLA_STAGING=false
+          bash ios/build_release_ipa.sh
+          IPA="$(ls build/ios/ipa/*.ipa | head -1)"
+          TMP="$(mktemp -d)"
+          unzip -q "$IPA" -d "$TMP"
+          GS="$(find "$TMP/Payload" -name GoogleService-Info.plist | head -1)"
+          PROJECT="$(/usr/libexec/PlistBuddy -c 'Print :PROJECT_ID' "$GS")"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$(find "$TMP/Payload" -maxdepth 2 -name Info.plist | head -1)")"
+          rm -rf "$TMP"
+          test "$PROJECT" = "hello-tiktok-57dc5"
+          test "$BUILD" = "228"
+          mkdir -p build/ios/retained
+          if [ -d build/ios/archive ]; then
+            cp -R build/ios/archive build/ios/retained/archive
+          fi
+          find build/ios -name '*.dSYM' -maxdepth 6 | head -50
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/ios/archive/**/Runner.xcarchive/**
+      - build/ios/archive/**/dSYMs/**
+      - build/ios/retained/**
       - /tmp/xcodebuild_logs/*.log
     publishing:
       app_store_connect:

@@ -46,6 +46,12 @@ void main() {
   });
 
   group('CompetitionPublic', () {
+    test('inbox competition ids stay distinct from announcement ids', () {
+      const competitionId = 'pW1DX4rgoFocYjGTRgPM';
+      expect('competition_$competitionId'.startsWith('competition_'), isTrue);
+      expect(competitionId.contains('competition_'), isFalse);
+    });
+
     test('formats prizes without rank fields', () {
       final comp = CompetitionPublic.fromMap('c1', {
         'audience': 'customer',

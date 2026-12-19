@@ -69,8 +69,12 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       MaterialPageRoute<void>(
         builder: (_) => AnnouncementDetailScreen(
           audience: widget.audience,
-          announcementId: item.id,
-          competitionId: item.competitionId,
+          announcementId: item.id.startsWith('competition_') ? '' : item.id,
+          competitionId: item.competitionId.isNotEmpty
+              ? item.competitionId
+              : (item.id.startsWith('competition_')
+                  ? item.id.substring('competition_'.length)
+                  : ''),
         ),
       ),
     );
@@ -87,6 +91,20 @@ class _AnnouncementsScreenState extends State<AnnouncementsScreen> {
       body: StreamBuilder<List<Announcement>>(
         stream: _announcementInboxStream(service, widget.audience),
         builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Text(
+                  isAr
+                      ? 'تعذر تحميل الإعلانات. تحقق من الاتصال ثم أعد المحاولة.'
+                      : 'Could not load announcements. Check the connection and try again.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            );
+          }
+
           if (snapshot.connectionState == ConnectionState.waiting &&
               !snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());

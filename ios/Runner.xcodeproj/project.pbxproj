@@ -10,6 +10,7 @@
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		B1SAFE012EC3CC0700C636F2 /* SafePluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = B1SAFE022EC3CC0700C636F2 /* SafePluginRegistrant.m */; };
 		B1VSYNC012EC3CC0700C636F2 /* VSyncWorkaround.m in Sources */ = {isa = PBXBuildFile; fileRef = B1VSYNC022EC3CC0700C636F2 /* VSyncWorkaround.m */; };
+		B4FSG012EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.m in Sources */ = {isa = PBXBuildFile; fileRef = B4FSG022EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
@@ -54,6 +55,8 @@
 		B1SAFE032EC3CC0700C636F2 /* SafePluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SafePluginRegistrant.h; sourceTree = "<group>"; };
 		B1VSYNC022EC3CC0700C636F2 /* VSyncWorkaround.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = VSyncWorkaround.m; sourceTree = "<group>"; };
 		B1VSYNC032EC3CC0700C636F2 /* VSyncWorkaround.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = VSyncWorkaround.h; sourceTree = "<group>"; };
+		B4FSG022EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = HillaFirestoreSettingsGuard.m; sourceTree = "<group>"; };
+		B4FSG032EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HillaFirestoreSettingsGuard.h; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
 		331C8081294A63A400263BE5 /* RunnerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = AppFrameworkInfo.plist; path = Flutter/AppFrameworkInfo.plist; sourceTree = "<group>"; };
@@ -144,6 +147,8 @@
 				B1SAFE022EC3CC0700C636F2 /* SafePluginRegistrant.m */,
 				B1VSYNC032EC3CC0700C636F2 /* VSyncWorkaround.h */,
 				B1VSYNC022EC3CC0700C636F2 /* VSyncWorkaround.m */,
+				B4FSG032EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.h */,
+				B4FSG022EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				B3PRES0112EC3CC0700C636F2 /* DriverPresenceLocation.swift */,
@@ -313,6 +318,7 @@
 				B3PRES0212EC3CC0700C636F2 /* DriverPresenceLocation.swift in Sources */,
 				B1SAFE012EC3CC0700C636F2 /* SafePluginRegistrant.m in Sources */,
 				B1VSYNC012EC3CC0700C636F2 /* VSyncWorkaround.m in Sources */,
+				B4FSG012EC3CC0700C636F2 /* HillaFirestoreSettingsGuard.m in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

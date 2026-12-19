@@ -28,6 +28,7 @@ flutter clean
 rm -rf build ios/build ios/.symlinks ios/Flutter/ephemeral ios/Flutter/Flutter.framework
 
 flutter pub get
+python3 scripts/patch_cloud_firestore_settings.py "$PWD"
 
 # Config-only must not require Apple certs on CI (signing happens at ipa export).
 flutter build ios --release --config-only --no-codesign \
@@ -53,6 +54,7 @@ echo "Release build mode confirmed (Release.xcconfig)"
 cd ios
 pod install
 cd ..
+python3 scripts/patch_cloud_firestore_settings.py "$PWD"
 
 EXPORT_PLIST="ios/exportOptions.plist"
 if [ -n "${CM_BUILD_DIR:-}" ] && command -v xcode-project >/dev/null 2>&1; then

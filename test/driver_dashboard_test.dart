@@ -43,6 +43,8 @@ void main() {
             DriverDashboardHeader(
               onMenu: () => events.add('menu'),
               onWallet: () => events.add('wallet'),
+              onNotifications: () => events.add('notifications'),
+              unreadNotifications: 3,
             ),
             const DriverDashboardGreeting(driver: _driver),
             DriverAvailabilityCard(
@@ -64,11 +66,14 @@ void main() {
     expect(find.text('Ali'), findsOneWidget);
     expect(find.text('غير متصل'), findsOneWidget);
     expect(find.byTooltip('المحفظة'), findsOneWidget);
+    expect(find.byTooltip('الإشعارات'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
     await tester.tap(find.byTooltip('المحفظة'));
+    await tester.tap(find.byTooltip('الإشعارات'));
     await tester.tap(find.byTooltip('القائمة'));
     await tester.tap(find.text('تغيير'));
     await tester.tap(find.text('مغلق'));
-    expect(events, ['wallet', 'menu', 'area', 'true']);
+    expect(events, ['wallet', 'notifications', 'menu', 'area', 'true']);
     expect(find.text('غير متصل'), findsOneWidget);
   });
 

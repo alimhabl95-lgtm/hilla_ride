@@ -49,6 +49,8 @@ class _AnnouncementDetailScreenState extends State<AnnouncementDetailScreen> {
           : await service.fetchCompetitionPublic(competitionId);
       if (announcement != null) {
         await service.markRead(announcement.id);
+      } else if (competitionId.isNotEmpty) {
+        await service.markRead('competition_$competitionId');
       }
       if (!mounted) return;
       setState(() {

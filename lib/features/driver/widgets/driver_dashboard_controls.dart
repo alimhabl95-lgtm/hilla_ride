@@ -9,11 +9,13 @@ class DriverDashboardHeader extends StatelessWidget {
     required this.onMenu,
     required this.onWallet,
     this.onNotifications,
+    this.unreadNotifications = 0,
   });
 
   final VoidCallback onMenu;
   final VoidCallback onWallet;
   final VoidCallback? onNotifications;
+  final int unreadNotifications;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +53,7 @@ class DriverDashboardHeader extends StatelessWidget {
             _DashboardIconButton(
               label: isAr ? 'الإشعارات' : 'Notifications',
               icon: Icons.notifications_none,
+              badgeCount: unreadNotifications,
               onPressed: onNotifications ?? onMenu,
             ),
             _DashboardIconButton(
@@ -70,11 +73,13 @@ class _DashboardIconButton extends StatelessWidget {
     required this.label,
     required this.icon,
     required this.onPressed,
+    this.badgeCount = 0,
   });
 
   final String label;
   final IconData icon;
   final VoidCallback onPressed;
+  final int badgeCount;
 
   @override
   Widget build(BuildContext context) => IconButton(
@@ -86,7 +91,12 @@ class _DashboardIconButton extends StatelessWidget {
       minimumSize: const Size.square(48),
     ),
     onPressed: onPressed,
-    icon: Icon(icon),
+    icon: Badge(
+      isLabelVisible: badgeCount > 0,
+      backgroundColor: const Color(0xFFE11D48),
+      label: Text(badgeCount > 9 ? '9+' : '$badgeCount'),
+      child: Icon(icon),
+    ),
   );
 }
 

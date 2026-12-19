@@ -1,3 +1,4 @@
+import FirebaseCore
 import Flutter
 import GoogleMaps
 import UIKit
@@ -11,12 +12,18 @@ import UserNotifications
   ) -> Bool {
     HillaRideInstallVSyncWorkaround()
 
+    if FirebaseApp.app() == nil {
+      FirebaseApp.configure()
+    }
+    HillaApplyFirestoreSettingsIfNeeded()
+
     if let apiKey = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String,
        !apiKey.isEmpty {
       GMSServices.provideAPIKey(apiKey)
     }
 
     let launched = super.application(application, didFinishLaunchingWithOptions: launchOptions)
+    HillaApplyFirestoreSettingsIfNeeded()
 
     if #available(iOS 10.0, *) {
       UNUserNotificationCenter.current().delegate = self

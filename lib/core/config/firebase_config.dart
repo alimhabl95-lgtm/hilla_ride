@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hilla_ride/firebase_options.dart';
 import 'package:hilla_ride/firebase_options_staging.dart';
 
@@ -46,16 +47,19 @@ class FirebaseConfig {
   }
 
   /// Bound persistence so low-end phones do not keep an unbounded cache.
-  /// Settings are applied at most once per process; re-applying after the
-  /// native SDK has started Firestore can terminate the app on iOS.
+  /// Android and iOS apply these settings once in native code before first use.
   static void _configureFirestore() {
     if (_firestoreSettingsApplied) return;
-    try {
-      FirebaseFirestore.instance.settings = const Settings(
-        persistenceEnabled: true,
-        cacheSizeBytes: 20 * 1024 * 1024,
-      );
+    if (!kIsWeb &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.android)) {
       _firestoreSettingsApplied = true;
-    } catch (_) {}
+      return;
+    }
+    FirebaseFirestore.instance.settings = const Settings(
+      persistenceEnabled: true,
+      cacheSizeBytes: 20 * 1024 * 1024,
+    );
+    _firestoreSettingsApplied = true;
   }
 }

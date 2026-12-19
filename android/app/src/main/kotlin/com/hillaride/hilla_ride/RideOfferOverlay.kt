@@ -305,6 +305,7 @@ object RideOfferOverlay {
     }
 
     private fun enrich(app: Context, rideId: String) {
+        HillaFirestoreSettings.applyIfNeeded()
         FirebaseFirestore.getInstance().collection("rides").document(rideId)
             .get()
             .addOnSuccessListener { snap ->
@@ -324,6 +325,7 @@ object RideOfferOverlay {
                     publishEnrichment(app, rideId, fareValue, pickup, destination, km, null, expires)
                     return@addOnSuccessListener
                 }
+                HillaFirestoreSettings.applyIfNeeded()
                 FirebaseFirestore.getInstance().collection("drivers").document(uid)
                     .get()
                     .addOnSuccessListener { driver ->

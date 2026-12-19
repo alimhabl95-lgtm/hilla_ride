@@ -47,6 +47,7 @@ final class DriverPresenceLocation: NSObject, CLLocationManagerDelegate {
         userInfo: [NSLocalizedDescriptionKey: "firebase_not_ready"]
       )
     }
+    HillaApplyFirestoreSettingsIfNeeded()
     guard CLLocationManager.locationServicesEnabled() else {
       throw NSError(domain: "DriverPresence", code: 2, userInfo: [NSLocalizedDescriptionKey: "location_disabled"])
     }

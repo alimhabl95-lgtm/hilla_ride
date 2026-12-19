@@ -21,7 +21,7 @@
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application
         android:label="Hello Tuk-Tuk"
-        android:name="${applicationName}"
+        android:name=".HillaApplication"
         android:icon="@mipmap/ic_launcher"
         android:hardwareAccelerated="true"
         android:supportsRtl="true"

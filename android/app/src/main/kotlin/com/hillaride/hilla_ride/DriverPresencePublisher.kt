@@ -11,6 +11,10 @@ import com.google.firebase.firestore.FirebaseFirestore
  * given a new locationUpdatedAt.
  */
 class DriverPresencePublisher(private val driverId: String) {
+    init {
+        HillaFirestoreSettings.applyIfNeeded()
+    }
+
     private val db = FirebaseFirestore.getInstance()
     @Volatile var pendingHeartbeat = false
     @Volatile var pendingLocation: Location? = null
